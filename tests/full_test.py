@@ -1122,6 +1122,71 @@ def test_interview_progress():
     check("and forbids agent names in the block",
           'Never "supervisor"' in _p, True)
 
+    # --- when no block arrives at all ------------------------------------
+    # The model stopped emitting one entirely and answered in prose. Nothing
+    # can be rescued from a reply that has no structure, so a second call
+    # with one job reads the conversation instead.
+    LONG = ("I run Nour Power. I need a monthly board pack, one Word document "
+            "of about four pages. I'll run it myself on the first working day "
+            "of each month. Never invent a number that isn't in the data. It "
+            "works when I can hand it to the board without checking the "
+            "arithmetic.")
+
+    class NoBlockEver:
+        def __init__(self): self.calls = []
+        def chat(self, messages, **kw):
+            self.calls.append(kw.get("stage") or kw.get("role"))
+            if "You extract facts" in messages[0]["content"]:
+                return ('sure:\n{"outcome": "a monthly board pack without two '
+                        'days of manual work", "deliverable": "one Word '
+                        'document, about four pages", "trigger": "on demand, '
+                        'first working day of each month", "limits": "never '
+                        'invent a number that is not in the data", "success": '
+                        '"can hand it to the board without checking the '
+                        'arithmetic", "sub_agents": "ignored"}')
+            return "Great! First, a few questions. How many months of data?"
+        def health(self): return {"ok": True}
+
+    rt = NoBlockEver()
+    txt, _, _, _, pr = Architect(rt).turn([], LONG)
+    check("a prose-only reply is rescued", len(pr["filled"]) >= 5, True, str(pr))
+    check("outcome is not a copy of the deliverable",
+          pr["filled"]["outcome"] != pr["filled"].get("deliverable"), True)
+    check("keys that are not slots are dropped",
+          "sub_agents" in pr["filled"], False)
+    check("what the user did not say stays open",
+          sorted(pr["missing"]), ["sources", "steps"])
+    check("it took one extra call", len(rt.calls), 2)
+    check("and the user still sees the question",
+          txt.startswith("Great!"), True, txt[:60])
+
+    rt2 = NoBlockEver()
+    Architect(rt2).turn([], "hello")
+    check("a short message does not pay for it", len(rt2.calls), 1)
+
+    class GoodBlock:
+        def __init__(self): self.calls = []
+        def chat(self, messages, **kw):
+            self.calls.append(1)
+            return ('<progress>{"filled": {"outcome": "a board pack"}, '
+                    '"missing": [], "ready": false}</progress>\nWhich steps?')
+        def health(self): return {"ok": True}
+
+    rt3 = GoodBlock()
+    _, _, _, _, p3 = Architect(rt3).turn([], LONG)
+    check("a working block costs nothing extra", len(rt3.calls), 1)
+    check("and is used as it stands", sorted(p3["filled"]), ["outcome"])
+
+    class Boom(NoBlockEver):
+        def chat(self, messages, **kw):
+            if "You extract facts" in messages[0]["content"]:
+                raise RuntimeError("extractor died")
+            return "a question?"
+
+    _, _, _, _, p4 = Architect(Boom()).turn([], LONG)
+    check("an extractor that dies does not break the turn", p4["filled"], {})
+    check("the turn still answers", p4["missing"], list(SLOTS))
+
     # --- a slot, once answered, stays answered ----------------------------
     a2 = Architect(Replay([
         block(outcome="a board pack", deliverable="a Word document"),

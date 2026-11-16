@@ -230,7 +230,8 @@ RULES
 """
 
 
-def _json_around(text: str, key: str) -> Optional[Tuple[dict, int, int]]:
+def _json_around(text: str, key: Optional[str] = None
+                 ) -> Optional[Tuple[dict, int, int]]:
     """Find the JSON object containing `key`, by balancing braces.
 
     A regex cannot do this: the object has nested objects inside it. Used to
@@ -238,12 +239,17 @@ def _json_around(text: str, key: str) -> Optional[Tuple[dict, int, int]]:
     worth rescuing, because otherwise the raw lines land in the chat as the
     architect's words and nothing is credited.
     """
-    at = text.find(f'"{key}"')
-    if at < 0:
-        return None
-    start = text.rfind("{", 0, at)
-    if start < 0:
-        return None
+    if key is None:
+        start = text.find("{")
+        if start < 0:
+            return None
+    else:
+        at = text.find(f'"{key}"')
+        if at < 0:
+            return None
+        start = text.rfind("{", 0, at)
+        if start < 0:
+            return None
     depth, instr, esc = 0, False, False
     for i in range(start, len(text)):
         c = text[i]
@@ -360,9 +366,67 @@ def strip_blocks(text: str) -> str:
 strip_spec = strip_blocks
 
 
+# One job, one call. Asking a turn to hold a conversation AND emit a strict
+# block is dual-tasking, and a small model drops whichever it is worse at —
+# which is the block. This prompt does nothing but read and report.
+_EXTRACT_PROMPT = """You extract facts from a conversation. You do not reply to \
+it, ask anything, or design anything.
+
+Decide which of these seven things the USER has told the assistant:
+
+  outcome      what they want to be true when the work is done
+  deliverable  the artifact or action that comes out, and its format
+  steps        the distinct stages of the work
+  sources      the data, files, systems or sites involved
+  trigger      on demand, on a schedule, or on an event
+  limits       rules, tone, budget, what must never happen
+  success      how they will tell a good result from a bad one
+
+Answer with ONE JSON object and nothing else — no prose, no tags, no code
+fence, no explanation:
+
+{"outcome": "...", "trigger": "..."}
+
+Include a key only when the USER has actually said it, in their own words
+condensed to one short line. Omit every key they have not answered. Do not
+infer, do not guess, and never invent a key that is not one of the seven."""
+
+
 class Architect:
     def __init__(self, runtime) -> None:
         self.runtime = runtime
+
+    def extract_slots(self, history: List[Dict[str, str]],
+                      owner: str = "") -> Dict[str, str]:
+        """Read the conversation and report which slots the user has answered.
+
+        A separate, cheap call with one job. Used when the conversational
+        turn produced nothing usable, so the panel never depends on the chat
+        model remembering a format while it is busy being conversational.
+        Failure is silent and returns nothing: this improves the answer, it
+        must never be able to break the turn.
+        """
+        convo = "\n\n".join(
+            f"{m['role'].upper()}: {m.get('content', '')}"
+            for m in history if m.get("role") in ("user", "assistant"))
+        if not convo.strip():
+            return {}
+        try:
+            reply = self.runtime.chat(
+                [{"role": "system", "content": _EXTRACT_PROMPT},
+                 {"role": "user", "content": convo[-12000:]}],
+                temperature=0, max_tokens=700,
+                role="interview", stage="interview", reasoning="low",
+                profile=(profiles.for_role(owner, "interview") or ""
+                         if owner else ""),
+            )
+        except Exception:
+            return {}
+        found = _json_around(reply or "")
+        if not found or not isinstance(found[0], dict):
+            return {}
+        return {k: v.strip() for k, v in found[0].items()
+                if k in SLOTS and isinstance(v, str) and v.strip()}
 
     @staticmethod
     def _designing(history: List[Dict[str, str]], user_message: str) -> bool:
@@ -456,11 +520,17 @@ class Architect:
         # The model may only add. A block that drops a slot, or repeats an
         # old one unchanged, cannot un-answer anything.
         fresh = (extract_progress(reply) or {}).get("filled") or {}
-        progress = as_progress({
+        merged = {
             **prior,
             **{k: v.strip() for k, v in fresh.items()
                if k in SLOTS and isinstance(v, str) and v.strip()},
-        })
+        }
+        # The turn credited nothing new, but the user clearly said something.
+        # Either the block never arrived or it missed what was in front of
+        # it; ask the extractor, whose only job is to read.
+        if len(merged) == len(prior) and len(user_message.strip()) >= 80:
+            merged.update(self.extract_slots(history, owner))
+        progress = as_progress(merged)
         raw = extract_spec(reply)
         if raw is None:
             return strip_blocks(reply), None, [], history, progress
