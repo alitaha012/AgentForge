@@ -380,9 +380,18 @@ def extract_spec(text: str) -> Optional[dict]:
 
 
 # Enough of these, in a long enough reply, to be a design rather than a
-# sentence that happens to mention one.
-_SPEC_MARKERS = ("sub_agents", "main_agent", "system_prompt", "toolsets",
-                 "handoff_rules", "model_tier", "reasoning")
+# sentence that happens to mention one. Matched against text with every
+# non-letter stripped, because the model writes these as JSON keys
+# ("sub_agents") one time and as prose labels ("Sub-Agent:", "Model Tier:")
+# the next, and both are the same mistake.
+_SPEC_MARKERS = ("subagent", "mainagent", "systemprompt", "toolset",
+                 "handoffrule", "modeltier", "reasoning", "delegationdepth")
+
+_NOT_LETTERS = re.compile(r"[^a-z]+")
+
+
+def _flatten(text: str) -> str:
+    return _NOT_LETTERS.sub("", text.lower())
 
 
 def looks_like_spec(text: str) -> bool:
@@ -399,11 +408,11 @@ def looks_like_spec(text: str) -> bool:
     a miss: a miss shows the user some stray text, a false positive
     manufactures a broken team out of nothing.
     """
-    low = text.lower()
-    hits = sum(1 for m in _SPEC_MARKERS if m in low)
+    flat = _flatten(text)
+    hits = sum(1 for m in _SPEC_MARKERS if m in flat)
     return (hits >= 4
             and len(text) >= 400
-            and "sub_agents" in low
+            and "subagent" in flat
             and extract_spec(text) is None)
 
 
@@ -638,6 +647,7 @@ class Architect:
         # re-asks things the user answered two messages ago, because its own
         # progress block is the only memory it has and it is not reliable.
         prior = progress_so_far(history)
+        still = [s for s in SLOTS if s not in prior]
         if prior:
             sys_text += (
                 "\n\nSLOTS ALREADY ANSWERED IN THIS CONVERSATION\n"
@@ -646,21 +656,23 @@ class Architect:
                   "Repeat them in your progress block's \"filled\" and add "
                   "whatever this message answers."
             )
-            still = [s for s in SLOTS if s not in prior]
-            if still:
-                # Put the hard constraint last, where it is most salient. The
-                # model proposed a roster with four slots still open, which
-                # contradicts the panel the user is looking at: it says
-                # "still gathering" and keeps Create team disabled, so a
-                # summary asking them to confirm is an invitation to nothing.
-                sys_text += (
-                    "\nStill missing: " + ", ".join(still) + "\n"
-                    "Ask about those and nothing else. You are GATHERING, not "
-                    "designing: do not propose a team, do not list agent "
-                    "names, and do not ask the user to confirm anything. The "
-                    f"interface is telling them {len(prior)} of 7 are "
-                    "answered and the build button is disabled — a roster now "
-                    "only confuses them. Ask your question and stop.")
+        if still and not force_design:
+            # Last, where it is most salient. This used to sit inside the
+            # `if prior:` branch, so on the very first turn — the one where
+            # nothing is known and the temptation is greatest — there was no
+            # constraint at all. The architect answered "hello" with a
+            # complete invented team about project tasks.
+            sys_text += (
+                "\n\nSTILL MISSING: " + ", ".join(still) + "\n"
+                "Ask about those and nothing else. You are GATHERING, not "
+                "designing: do not propose a team, do not name agents, do not "
+                "list roles or toolsets, and do not ask the user to confirm "
+                "anything. The interface is telling them "
+                f"{len(prior)} of 7 are answered and the build button is "
+                "disabled, so a roster now is an invitation to nothing.\n"
+                "If the user has told you nothing yet — a greeting, a "
+                "question about you — ask what they want done. Never invent "
+                "a job for them. Ask your question and stop.")
 
         messages = [{"role": "system", "content": sys_text}] + history
         reply = self.runtime.chat(

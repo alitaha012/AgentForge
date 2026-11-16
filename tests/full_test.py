@@ -1062,8 +1062,8 @@ def test_interview_progress():
     check("the next prompt lists what is answered",
           "SLOTS ALREADY ANSWERED" in sys2, True)
     check("it names only the open slots",
-          "Still missing: steps, sources, trigger, limits, success" in sys2,
-          True, [l for l in sys2.split("\n") if "Still missing" in l])
+          "STILL MISSING: steps, sources, trigger, limits, success" in sys2,
+          True, [l for l in sys2.split("\n") if "STILL MISSING" in l])
     check("and forbids re-asking",
           "Do not ask about any of them again" in sys2, True)
     # It proposed a roster with four slots still open, while the panel beside
@@ -1357,6 +1357,53 @@ def test_interview_progress():
                  'all into a four page document."\n  toolsets: [file]\n'
                  'handoff_rules: []\n')
     check("a real YAML design still is", _lls(real_yaml), True)
+
+    # It also writes the design as markdown bullets with prose labels —
+    # "Sub-Agent:", "Model Tier:" — which share no literal text with the
+    # JSON keys, so the rescue never fired and the whole roster landed in
+    # the chat.
+    markdown_spec = (
+        "Here's the proposed team structure to meet your requirements:\n"
+        "- Main Agent: `supervisor`\n"
+        "  - Goal: Manage the monthly board pack creation.\n"
+        "  - System Prompt: Coordinate sub-agents to read the CSVs and "
+        "write the document.\n  - Reasoning: High\n"
+        "  - Max Delegation Depth: 2\n"
+        "- Sub-Agent: `data_processor`\n"
+        "  - Role: Read and process the CSV files.\n"
+        "  - System Prompt: Compute subscriber growth from the CSVs.\n"
+        "  - Toolsets: [file]\n  - Model Tier: Capable\n"
+        "- Sub-Agent: `report_writer`\n"
+        "  - Role: Write the board pack document.\n"
+        "  - Toolsets: [file]\n  - Model Tier: Cheap\n"
+        "Are these details satisfactory?")
+    check("a markdown design is recognised too", _lls(markdown_spec), True)
+    check("a long sentence about agents is not",
+          _lls("I'll decide the sub-agents and their toolsets once I know "
+               "your steps, and set the reasoning per agent then. " * 5),
+          False)
+
+    # The constraint that stops it designing while gathering used to sit
+    # behind "if we already know something", so on the first turn — nothing
+    # known, temptation greatest — there was none. "hello" came back with a
+    # complete invented team about project tasks.
+    class Capture:
+        def __init__(self): self.prompts = []
+        def chat(self, messages, **kw):
+            self.prompts.append(messages[0]["content"]); return "hi"
+        def health(self): return {"ok": True}
+
+    cap = Capture()
+    Architect(cap).turn([], "hello")
+    first = cap.prompts[0]
+    check("the first turn is told it is gathering",
+          "STILL MISSING" in first, True)
+    check("it lists all seven as open",
+          all(sl in first.split("STILL MISSING")[1][:120] for sl in SLOTS),
+          True, first.split("STILL MISSING")[1][:120])
+    check("it forbids naming agents", "do not name agents" in first, True)
+    check("and forbids inventing work",
+          "Never invent a job for them" in first, True)
 
     hollow = {"team_name": "", "main_agent": {"name": "", "goal": ""},
               "sub_agents": [{"name": "", "manages": ""}],
