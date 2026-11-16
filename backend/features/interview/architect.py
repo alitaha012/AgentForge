@@ -90,6 +90,15 @@ Put only slots the user has actually answered in "filled", with their own words
 condensed. List every unanswered slot in "missing". "ready" is true only when
 "missing" is empty.
 
+Two things go wrong here, so be exact:
+  - The <progress> and </progress> tags are literal and required. Without them
+    the JSON is printed to the user as if it were your answer, which looks
+    broken and tells them nothing.
+  - The only names that may appear in "filled" or "missing" are the seven slot
+    names above. Never "supervisor", "sub_agents", an agent name or anything
+    from the spec — this block is about what the USER has told you, not about
+    the team you have in mind.
+
 While slots are missing: ask about the MOST IMPORTANT missing one first, at most
 3 short questions per message, in the user's language — three is a ceiling, not
 a target, and one good question usually beats three. Never re-ask something
@@ -221,19 +230,68 @@ RULES
 """
 
 
+def _json_around(text: str, key: str) -> Optional[Tuple[dict, int, int]]:
+    """Find the JSON object containing `key`, by balancing braces.
+
+    A regex cannot do this: the object has nested objects inside it. Used to
+    rescue a progress block from a model that forgot the tags — which is
+    worth rescuing, because otherwise the raw lines land in the chat as the
+    architect's words and nothing is credited.
+    """
+    at = text.find(f'"{key}"')
+    if at < 0:
+        return None
+    start = text.rfind("{", 0, at)
+    if start < 0:
+        return None
+    depth, instr, esc = 0, False, False
+    for i in range(start, len(text)):
+        c = text[i]
+        if esc:
+            esc = False
+            continue
+        if c == "\\":
+            esc = True
+            continue
+        if c == '"':
+            instr = not instr
+            continue
+        if instr:
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(text[start:i + 1]), start, i + 1
+                except json.JSONDecodeError:
+                    return None
+    return None
+
+
+def _shape(d: dict) -> dict:
+    """Only the seven slot names survive. A model that writes its own —
+    "supervisor", "sub_agents" — is confusing this block with the spec, and
+    those must not reach the panel."""
+    filled = {k: v.strip() for k, v in (d.get("filled") or {}).items()
+              if k in SLOTS and isinstance(v, str) and v.strip()}
+    return {
+        "filled": filled,
+        "missing": [s for s in SLOTS if s not in filled],
+        "ready": not [s for s in SLOTS if s not in filled],
+    }
+
+
 def extract_progress(text: str) -> Optional[dict]:
     m = _PROGRESS_BLOCK.search(text)
-    if not m:
-        return None
-    try:
-        d = json.loads(m.group(1))
-    except json.JSONDecodeError:
-        return None
-    return {
-        "filled": d.get("filled") or {},
-        "missing": [s for s in (d.get("missing") or []) if isinstance(s, str)],
-        "ready": bool(d.get("ready")),
-    }
+    if m:
+        try:
+            return _shape(json.loads(m.group(1)))
+        except json.JSONDecodeError:
+            pass
+    found = _json_around(text, "filled")
+    return _shape(found[0]) if found and isinstance(found[0], dict) else None
 
 
 # The seven things the interview has to learn. Kept here because the server,
@@ -280,11 +338,22 @@ def extract_spec(text: str) -> Optional[dict]:
         return None
 
 
+# Lines a model leaves behind when it half-remembers the format.
+_STRAY_KEY = re.compile(
+    r"^\s*\**\s*(filled|missing|ready)\s*\**\s*:.*$", re.M | re.I)
+
+
 def strip_blocks(text: str) -> str:
     text = _SPEC_BLOCK.sub("", text)
     text = _PROGRESS_BLOCK.sub("", text)
+    # An untagged progress object, removed where it actually sits rather
+    # than left in the chat pretending to be something the architect said.
+    found = _json_around(text, "filled")
+    if found:
+        text = text[:found[1]] + text[found[2]:]
     text = _JSON_FENCE.sub("", text)
-    return text.strip()
+    text = _STRAY_KEY.sub("", text)
+    return "\n".join(l for l in text.split("\n")).strip()
 
 
 # kept for callers that only strip the spec

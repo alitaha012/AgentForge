@@ -1081,6 +1081,47 @@ def test_interview_progress():
     check("outcome and deliverable are distinguished",
           "never carry the same words" in _p, True)
 
+    # --- a block the model mangles --------------------------------------
+    from backend.features.interview.architect import (
+        extract_progress as _ep, strip_blocks as _sb)
+
+    # It emitted the object with no tags, and invented its own slot names.
+    # The raw JSON was printed as the architect's reply and nothing counted.
+    leaked = ('{"filled": {"outcome": "a monthly board pack", '
+              '"deliverable": "one Word document"},\n'
+              ' "missing": ["supervisor", "sub_agents"],\n "ready": false}\n'
+              'What is the main goal of your team this month?')
+    lp = _ep(leaked)
+    check("an untagged block is still read", sorted(lp["filled"]),
+          ["deliverable", "outcome"], str(lp))
+    check("invented slot names are dropped",
+          [m for m in lp["missing"] if m not in SLOTS], [])
+    check("missing is the real seven minus filled",
+          lp["missing"], [s for s in SLOTS if s not in lp["filled"]])
+    shown = _sb(leaked)
+    check("the json does not reach the user", "filled" in shown, False, shown)
+    check("but the question does",
+          shown.startswith("What is the main goal"), True, shown)
+
+    # Half-remembered key lines, no JSON at all.
+    stray = ('filled: {"outcome": "x"}\nmissing: ["supervisor"]\n'
+             'ready: false\nWhat is the main goal?')
+    check("stray key lines are stripped", _sb(stray), "What is the main goal?")
+
+    # A correct block must still behave.
+    good = ('<progress>\n{"filled": {"outcome": "a board pack"}, '
+            '"missing": [], "ready": true}\n</progress>\nWhich steps?')
+    gp = _ep(good)
+    check("a tagged block still reads", sorted(gp["filled"]), ["outcome"])
+    check("a ready claim with one slot filled is not believed",
+          gp["ready"], False)
+    check("a tagged block is stripped", _sb(good), "Which steps?")
+
+    check("the prompt insists on the tags",
+          "tags are literal and required" in _p, True)
+    check("and forbids agent names in the block",
+          'Never "supervisor"' in _p, True)
+
     # --- a slot, once answered, stays answered ----------------------------
     a2 = Architect(Replay([
         block(outcome="a board pack", deliverable="a Word document"),
