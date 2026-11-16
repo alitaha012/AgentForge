@@ -1017,6 +1017,101 @@ def main() -> int:
     return 1 if FAIL else 0
 
 
+def test_interview_progress():
+    """The interview must not stall when the model under-credits or repeats.
+
+    A small model at low reasoning either misses slots a long first message
+    answered, or copies its own previous progress block verbatim. Either way
+    the interview asked the same question forever, because the model's block
+    was the only record of what had been answered. The server accumulates it
+    now, so the model can only ever add.
+    """
+    section("21. Interview progress")
+    from backend.features.interview.architect import (
+        Architect, SLOTS, progress_so_far, as_progress)
+
+    def block(ready=False, **filled):
+        return ("<progress>\n" + json.dumps(
+            {"filled": filled, "missing": [], "ready": ready}) +
+            "\n</progress>\nnext question?")
+
+    class Replay:
+        """Replies scripted in advance; keeps each system prompt it saw."""
+        def __init__(self, replies):
+            self.replies, self.seen = list(replies), []
+        def chat(self, messages, **kw):
+            self.seen.append(messages[0]["content"])
+            return self.replies.pop(0) if self.replies else block()
+        def health(self):
+            return {"ok": True}
+
+    # --- the failure as it happened: the same block twice -----------------
+    stuck = block(outcome="a board pack", deliverable="a Word document")
+    a = Architect(Replay([stuck, stuck]))
+    h = []
+    _, _, _, h, p1 = a.turn(h, "a long first message answering several things")
+    _, _, _, h, p2 = a.turn(h, "steps and sources, in detail")
+    check("a repeated block does not lose a slot",
+          set(p2["filled"]) >= set(p1["filled"]), True, str(p2))
+    check("missing is derived from filled, not taken from the model",
+          p2["missing"], [s for s in SLOTS if s not in p2["filled"]])
+
+    # --- the model is told what is already settled ------------------------
+    sys2 = a.runtime.seen[1]
+    check("the next prompt lists what is answered",
+          "SLOTS ALREADY ANSWERED" in sys2, True)
+    check("it names only the open slots",
+          "Still missing: steps, sources, trigger, limits, success" in sys2,
+          True, [l for l in sys2.split("\n") if "Still missing" in l])
+    check("and forbids re-asking",
+          "Do not ask about any of them again" in sys2, True)
+
+    # --- a slot, once answered, stays answered ----------------------------
+    a2 = Architect(Replay([
+        block(outcome="a board pack", deliverable="a Word document"),
+        block(steps="read, compute, write"),        # drops the first two
+        block(sources="CSVs and the web"),          # drops everything again
+    ]))
+    h2 = []
+    for msg in ("first", "second", "third"):
+        _, _, _, h2, q = a2.turn(h2, msg)
+    check("dropped slots are not un-answered", sorted(q["filled"]),
+          ["deliverable", "outcome", "sources", "steps"], str(q))
+    check("still not ready while three are open", q["ready"], False)
+
+    # --- all seven -------------------------------------------------------
+    a3 = Architect(Replay([block(**{s: f"the user's {s}" for s in SLOTS})]))
+    _, _, _, h3, q4 = a3.turn([], "everything at once")
+    check("seven answers fill seven slots", len(q4["filled"]), 7)
+    check("nothing is missing", q4["missing"], [])
+    check("ready", q4["ready"], True)
+    check("the next turn designs", Architect._designing(h3, "ok"), True)
+
+    # --- junk cannot poison the state ------------------------------------
+    a4 = Architect(Replay([
+        block(outcome="good"),
+        '<progress>\n{"filled": {"steps": 42, "sources": null, "limits": "  "}}\n</progress>ok',
+        "no progress block at all, just prose",
+    ]))
+    h4 = []
+    _, _, _, h4, _ = a4.turn(h4, "a")
+    _, _, _, h4, r2 = a4.turn(h4, "b")
+    check("non-string values are ignored", sorted(r2["filled"]), ["outcome"])
+    _, _, _, h4, r3 = a4.turn(h4, "c")
+    check("a reply with no block keeps what we had",
+          sorted(r3["filled"]), ["outcome"])
+
+    # --- the helpers on their own ----------------------------------------
+    hist = [{"role": "assistant", "content": block(outcome="x")},
+            {"role": "user", "content": "ignored"},
+            {"role": "assistant", "content": block(trigger="monthly")}]
+    check("progress_so_far merges across turns",
+          sorted(progress_so_far(hist)), ["outcome", "trigger"])
+    check("as_progress derives missing",
+          as_progress({"outcome": "x"})["missing"],
+          [s for s in SLOTS if s != "outcome"])
+
+
 def run_all(base: str, tmp: Path, args) -> None:
     # ---------------------------------------------------------- unit checks
     section("1. Units (no server)")
@@ -1164,11 +1259,20 @@ def run_all(base: str, tmp: Path, args) -> None:
           all(n in lean for n in REGISTRY.toolset_names()), True)
     mid = [{"role": "assistant",
             "content": 'q<progress>{"filled":{},"missing":["x"],"ready":false}</progress>'}]
+    from backend.features.interview.architect import SLOTS as _SLOTS
+    _all = json.dumps({s: f"the user's {s}" for s in _SLOTS})
     done = [{"role": "assistant",
+             "content": 'q<progress>{"filled":' + _all +
+                        ',"missing":[],"ready":true}</progress>'}]
+    # A block that claims it is ready while having filled nothing. The server
+    # derives `missing` from `filled`, so the claim carries no weight.
+    liar = [{"role": "assistant",
              "content": 'q<progress>{"filled":{},"missing":[],"ready":true}</progress>'}]
     check("mid-interview thinks lightly", _A._designing(mid, "a markdown file"), False)
     check("a confirmation switches to full effort", _A._designing(mid, "confirm, build it"), True)
     check("all-slots-answered switches to full effort", _A._designing(done, "ok"), True)
+    check("a block claiming ready with nothing filled is not believed",
+          _A._designing(liar, "ok"), False)
 
     # --- personality, nicknames, per-agent memory --------------------------
     from backend.features.teams import builder as _b
@@ -1686,6 +1790,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_workspace(base, tmp)
     test_worker_sees_files(tmp)
     test_trust()
+    test_interview_progress()
     test_secrets()
     test_login_limits(base)
     test_hardening(base, ali, tmp)

@@ -200,6 +200,40 @@ def extract_progress(text: str) -> Optional[dict]:
     }
 
 
+# The seven things the interview has to learn. Kept here because the server,
+# not the model, is now the thing that remembers which are answered.
+SLOTS = ("outcome", "deliverable", "steps", "sources", "trigger", "limits",
+         "success")
+
+
+def progress_so_far(history: List[Dict[str, str]]) -> Dict[str, str]:
+    """Every slot any earlier turn credited, merged oldest-first.
+
+    The model used to be the only record of what had been answered, and a
+    small one at low reasoning either under-credits a long first message or
+    copies its previous block verbatim — either way the interview asks the
+    same question forever. Accumulating here means a slot, once answered,
+    stays answered: the model can only ever add.
+    """
+    filled: Dict[str, str] = {}
+    for m in history:
+        if m.get("role") != "assistant":
+            continue
+        p = extract_progress(m.get("content", ""))
+        if not p:
+            continue
+        for k, v in (p.get("filled") or {}).items():
+            if k in SLOTS and isinstance(v, str) and v.strip():
+                filled[k] = v.strip()
+    return filled
+
+
+def as_progress(filled: Dict[str, str]) -> dict:
+    """The shape the interface expects, with `missing` derived, not trusted."""
+    missing = [s for s in SLOTS if s not in filled]
+    return {"filled": filled, "missing": missing, "ready": not missing}
+
+
 def extract_spec(text: str) -> Optional[dict]:
     m = _SPEC_BLOCK.search(text) or _JSON_FENCE.search(text)
     if not m:
@@ -235,13 +269,8 @@ class Architect:
         said_go = any(w in user_message.lower() for w in
                       ("confirm", "build it", "go ahead", "looks good",
                        "that's right", "yes please", "do it"))
-        last_ready = False
-        for m in reversed(history):
-            if m["role"] == "assistant":
-                p = extract_progress(m["content"])
-                last_ready = bool(p and p.get("ready"))
-                break
-        return said_go or last_ready
+        # Accumulated, not "whatever the last block happened to say".
+        return said_go or as_progress(progress_so_far(history))["ready"]
 
     def turn(self, history: List[Dict[str, str]], user_message: str,
              owner: str = "", files: Optional[List[dict]] = None,
@@ -281,6 +310,23 @@ class Architect:
                          "\nDo not give any agent a toolset outside this list. "
                          "If the work seems to need one, say so in words and "
                          "design the team without it.")
+        # What earlier turns already established. Without this the model
+        # re-asks things the user answered two messages ago, because its own
+        # progress block is the only memory it has and it is not reliable.
+        prior = progress_so_far(history)
+        if prior:
+            sys_text += (
+                "\n\nSLOTS ALREADY ANSWERED IN THIS CONVERSATION\n"
+                + "\n".join(f"- {k}: {v}" for k, v in prior.items())
+                + "\nThese are settled. Do not ask about any of them again. "
+                  "Repeat them in your progress block's \"filled\" and add "
+                  "whatever this message answers."
+            )
+            still = [s for s in SLOTS if s not in prior]
+            if still:
+                sys_text += ("\nStill missing: " + ", ".join(still) +
+                             ". Ask about those only.")
+
         messages = [{"role": "system", "content": sys_text}] + history
         reply = self.runtime.chat(
             messages, temperature=0.4, max_tokens=2500,
@@ -291,7 +337,14 @@ class Architect:
         )
         history = history + [{"role": "assistant", "content": reply}]
 
-        progress = extract_progress(reply)
+        # The model may only add. A block that drops a slot, or repeats an
+        # old one unchanged, cannot un-answer anything.
+        fresh = (extract_progress(reply) or {}).get("filled") or {}
+        progress = as_progress({
+            **prior,
+            **{k: v.strip() for k, v in fresh.items()
+               if k in SLOTS and isinstance(v, str) and v.strip()},
+        })
         raw = extract_spec(reply)
         if raw is None:
             return strip_blocks(reply), None, [], history, progress
