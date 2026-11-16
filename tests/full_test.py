@@ -1069,7 +1069,7 @@ def test_interview_progress():
     # It proposed a roster with four slots still open, while the panel beside
     # it said "still gathering" and kept the build button disabled.
     check("while gathering, it is told not to propose a team",
-          "do not propose a team" in sys2, True)
+          "not propose a team" in sys2, True)
     check("nor to ask for confirmation",
           "do not ask the user to confirm anything" in sys2, True)
     check("and is told what the user is looking at",
@@ -1401,9 +1401,18 @@ def test_interview_progress():
     check("it lists all seven as open",
           all(sl in first.split("STILL MISSING")[1][:120] for sl in SLOTS),
           True, first.split("STILL MISSING")[1][:120])
-    check("it forbids naming agents", "do not name agents" in first, True)
+    check("it forbids naming agents", "not name agents" in first, True)
     check("and forbids inventing work",
-          "Never invent a job for them" in first, True)
+          "Never invent a job the user has not described" in first, True)
+    # Too blunt a rule turned it into a machine: it answered "hello", "what
+    # is your role" and "do you do chitchat" with the same sentence three
+    # times. Gathering is a constraint on what it designs, not on whether
+    # it behaves like a person.
+    check("but it may still greet", "greet them back" in first, True)
+    check("and may say what it is",
+          "answer in a sentence" in first, True)
+    check("and must not repeat itself",
+          "same sentence twice" in first, True)
 
     hollow = {"team_name": "", "main_agent": {"name": "", "goal": ""},
               "sub_agents": [{"name": "", "manages": ""}],

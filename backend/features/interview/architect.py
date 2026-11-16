@@ -664,15 +664,20 @@ class Architect:
             # complete invented team about project tasks.
             sys_text += (
                 "\n\nSTILL MISSING: " + ", ".join(still) + "\n"
-                "Ask about those and nothing else. You are GATHERING, not "
-                "designing: do not propose a team, do not name agents, do not "
-                "list roles or toolsets, and do not ask the user to confirm "
-                "anything. The interface is telling them "
-                f"{len(prior)} of 7 are answered and the build button is "
-                "disabled, so a roster now is an invitation to nothing.\n"
-                "If the user has told you nothing yet — a greeting, a "
-                "question about you — ask what they want done. Never invent "
-                "a job for them. Ask your question and stop.")
+                "You are GATHERING, not designing. Do not propose a team, do "
+                "not name agents, do not list roles or toolsets, and do not "
+                "ask the user to confirm anything. The interface is telling "
+                f"them {len(prior)} of 7 are answered and the build button is "
+                "disabled, so a roster now is an invitation to nothing. Never "
+                "invent a job the user has not described.\n"
+                "Within that, be a person. If they greet you, greet them "
+                "back. If they ask who or what you are, answer in a sentence "
+                "or two — you design teams of agents for whatever work they "
+                "describe — and then ask. Never send the same sentence twice "
+                "in a row; if you have already asked what they want and they "
+                "have not said, ask differently, or offer an example of the "
+                "kind of work a team can do. A question repeated word for "
+                "word reads as a broken machine, and they will leave.")
 
         messages = [{"role": "system", "content": sys_text}] + history
         reply = self.runtime.chat(
