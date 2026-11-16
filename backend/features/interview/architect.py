@@ -34,8 +34,14 @@ team built on assumptions wastes the user's time more than another question does
 
 Track these seven slots. Each is "filled" only when the USER has told you, not
 when you have inferred it:
-  outcome      - what the user wants to be true when the team is done
+  outcome      - what the user wants to be TRUE when the team is done
   deliverable  - the concrete artifact or action, and its format
+                 These two are different and must never carry the same words.
+                 The outcome is the state of the world they are after ("a board
+                 pack each month without two days of manual work"); the
+                 deliverable is the thing that comes out ("one Word document,
+                 about four pages"). If you can only think of the artifact, the
+                 outcome is why they want it.
   steps        - the distinct stages of work (this is what becomes the agents)
   sources      - the data, systems, files or sites involved
                  (file NAMES only - never ask where a file lives on the
@@ -354,8 +360,19 @@ class Architect:
             )
             still = [s for s in SLOTS if s not in prior]
             if still:
-                sys_text += ("\nStill missing: " + ", ".join(still) +
-                             ". Ask about those only.")
+                # Put the hard constraint last, where it is most salient. The
+                # model proposed a roster with four slots still open, which
+                # contradicts the panel the user is looking at: it says
+                # "still gathering" and keeps Create team disabled, so a
+                # summary asking them to confirm is an invitation to nothing.
+                sys_text += (
+                    "\nStill missing: " + ", ".join(still) + "\n"
+                    "Ask about those and nothing else. You are GATHERING, not "
+                    "designing: do not propose a team, do not list agent "
+                    "names, and do not ask the user to confirm anything. The "
+                    f"interface is telling them {len(prior)} of 7 are "
+                    "answered and the build button is disabled — a roster now "
+                    "only confuses them. Ask your question and stop.")
 
         messages = [{"role": "system", "content": sys_text}] + history
         reply = self.runtime.chat(

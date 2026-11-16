@@ -1028,7 +1028,8 @@ def test_interview_progress():
     """
     section("21. Interview progress")
     from backend.features.interview.architect import (
-        Architect, SLOTS, progress_so_far, as_progress)
+        Architect, SLOTS, progress_so_far, as_progress,
+        system_prompt as _sp)
 
     def block(ready=False, **filled):
         return ("<progress>\n" + json.dumps(
@@ -1065,6 +1066,20 @@ def test_interview_progress():
           True, [l for l in sys2.split("\n") if "Still missing" in l])
     check("and forbids re-asking",
           "Do not ask about any of them again" in sys2, True)
+    # It proposed a roster with four slots still open, while the panel beside
+    # it said "still gathering" and kept the build button disabled.
+    check("while gathering, it is told not to propose a team",
+          "do not propose a team" in sys2, True)
+    check("nor to ask for confirmation",
+          "do not ask the user to confirm anything" in sys2, True)
+    check("and is told what the user is looking at",
+          "2 of 7 are answered" in sys2, True,
+          [l for l in sys2.split("\n") if "of 7" in l])
+
+    # outcome and deliverable came back carrying identical text.
+    _p = _sp(False)
+    check("outcome and deliverable are distinguished",
+          "never carry the same words" in _p, True)
 
     # --- a slot, once answered, stays answered ----------------------------
     a2 = Architect(Replay([
