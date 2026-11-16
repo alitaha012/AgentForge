@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AgentForge — build an agent team by talking</title>
+  <link rel="stylesheet" href="/static/styles/tokens.css">
+  <link rel="stylesheet" href="/static/styles/topbar.css">
+  <link rel="stylesheet" href="/static/styles/layout.css">
+  <link rel="stylesheet" href="/static/styles/conversation.css">
+  <link rel="stylesheet" href="/static/styles/composer.css">
+  <link rel="stylesheet" href="/static/styles/footers.css">
+  <link rel="stylesheet" href="/static/styles/requirements.css">
+  <link rel="stylesheet" href="/static/styles/team.css">
+  <link rel="stylesheet" href="/static/styles/trace.css">
+  <link rel="stylesheet" href="/static/styles/panels.css">
+  <link rel="stylesheet" href="/static/styles/notices.css">
+  <link rel="stylesheet" href="/static/styles/admin.css">
+  <link rel="stylesheet" href="/static/styles/auth.css">
+  <link rel="stylesheet" href="/static/styles/agent.css">
+  <link rel="stylesheet" href="/static/styles/keeper.css">
+  <link rel="stylesheet" href="/static/styles/editor.css">
+  <link rel="stylesheet" href="/static/styles/activity.css">
+</head>
+<body>
+<div id="gate" class="gate">
+  <div class="gate-inner">
+    <svg id="keeper" class="keeper" viewBox="0 0 160 136" aria-hidden="true">
+      <!-- a doorkeeper from the same family as the agents: it watches the
+           cursor, and covers its eyes while you type a password -->
+      <ellipse class="k-shadow" cx="80" cy="128" rx="40" ry="5"/>
+      <path class="k-body" d="M38 134 q0 -40 42 -40 q42 0 42 40 z"/>
+      <rect class="k-head" x="46" y="26" width="68" height="60" rx="22"/>
+      <circle class="k-ear" cx="46" cy="52" r="7"/>
+      <circle class="k-ear" cx="114" cy="52" r="7"/>
+      <g class="k-eyes">
+        <circle class="k-white" cx="66" cy="54" r="11"/>
+        <circle class="k-white" cx="94" cy="54" r="11"/>
+        <circle class="k-pupil" cx="66" cy="54" r="4.6"/>
+        <circle class="k-pupil" cx="94" cy="54" r="4.6"/>
+        <rect class="k-lid" x="54" y="42" width="24" height="0" rx="2"/>
+        <rect class="k-lid" x="82" y="42" width="24" height="0" rx="2"/>
+      </g>
+      <path class="k-mouth" d="M72 72 q8 6 16 0"/>
+      <g class="k-arm k-arm-l">
+        <path d="M40 104 q-6 -26 22 -34 q10 -3 14 4 q4 7 -4 11 q-18 7 -14 22 z"/>
+      </g>
+      <g class="k-arm k-arm-r">
+        <path d="M120 104 q6 -26 -22 -34 q-10 -3 -14 4 q-4 7 4 11 q18 7 14 22 z"/>
+      </g>
+    </svg>
+
+    <form id="authform" class="authcard">
+      <h2 id="auth-title">Sign in</h2>
+      <p class="authsub" id="auth-sub">Your teams and their work stay in your account.</p>
+      <label>Username
+        <input id="au-user" autocomplete="username" autocapitalize="off"
+               spellcheck="false" placeholder="your name" />
+      </label>
+      <label>Password
+        <span class="pw">
+          <input id="au-pass" type="password" autocomplete="current-password"
+                 placeholder="at least 10 characters" />
+          <button type="button" id="au-peek" class="peek"
+                  aria-label="Show password" aria-pressed="false" title="Show password">
+            <svg viewBox="0 0 22 22" width="19" height="19" aria-hidden="true">
+              <path class="pk-open" d="M1.6 11s3.6-6 9.4-6 9.4 6 9.4 6-3.6 6-9.4 6-9.4-6-9.4-6Z"/>
+              <circle class="pk-open" cx="11" cy="11" r="2.9"/>
+              <line class="pk-slash" x1="3.6" y1="18.4" x2="18.4" y2="3.6"/>
+            </svg>
+          </button>
+        </span>
+      </label>
+      <div class="autherr" id="au-err"></div>
+      <button class="primary" id="au-go" type="submit">Sign in</button>
+      <div class="authswap">
+        <span id="au-swaptext">No account yet?</span>
+        <a href="#" id="au-swap">Create one</a>
+      </div>
+    </form>
+  </div>
+</div>
+<header>
+  <h1>AgentForge</h1>
+  <span class="pill"><span class="dot" id="d-rt"></span>
+    <span id="t-rt" aria-live="polite">runtime…</span></span>
+  <span class="pill"><span class="dot" id="d-or"></span>
+    <span id="t-or" aria-live="polite">manager…</span></span>
+  <div class="tabs" role="tablist" aria-label="Mode">
+    <button id="tab-build" class="on" role="tab" aria-selected="true">Build</button>
+    <button id="tab-run" role="tab" aria-selected="false">Run</button>
+    <button id="tab-admin" role="tab" aria-selected="false"
+            style="display:none">Admin</button>
+  </div>
+</header>
+
+<div class="shell">
+<nav class="rail" aria-label="Account">
+  <span id="whoami" hidden></span>
+  <button id="rail-acct" type="button" aria-haspopup="menu"
+          aria-expanded="false" aria-label="Account and appearance"
+          title="Account and appearance">
+    <span class="initial" id="rail-initial">·</span>
+  </button>
+  <span class="spacer"></span>
+</nav>
+<main>
+  <!-- LEFT: conversation -->
+  <section id="chat-pane">
+    <div class="shead"><span id="left-title">Describe the work</span></div>
+    <div class="stage" id="stage">
+      <div id="stage-fig"></div>
+      <div class="says">
+        <p class="line" id="stage-line">Tell me what you want done.</p>
+        <div class="hint" id="stage-hint"></div>
+        <div class="meter" id="stage-meter"></div>
+      </div>
+    </div>
+    <div class="scroll" id="chat"></div>
+    <form class="composer" id="composer">
+      <textarea id="input" rows="1" aria-label="Message"
+                placeholder="Describe the work in your own words"></textarea>
+      <button class="attach" id="attach" type="button"
+              aria-haspopup="menu" aria-expanded="false"
+              aria-label="Add files or a folder" title="Add files or a folder">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
+             fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.4 11.1 12.2 20.3a5.2 5.2 0 0 1-7.4-7.4l9.2-9.2a3.5 3.5
+                   0 0 1 4.9 4.9l-9.2 9.2a1.7 1.7 0 0 1-2.5-2.5l8.5-8.5"/>
+        </svg>
+      </button>
+      <button class="mic" id="mic" type="button" title="Record a message"
+              aria-label="Record a message" aria-pressed="false">
+        <span class="recdot" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+          <path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"
+                fill="currentColor"/>
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="primary" id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <div class="divider" id="divider" role="separator" aria-orientation="vertical"
+       aria-label="Resize panels" tabindex="0"></div>
+
+  <!-- RIGHT: team preview / run trace -->
+  <section id="right-pane">
+    <div class="shead" id="right-head">
+      <span id="right-title">The team</span>
+      <span class="tag" id="right-tag" style="margin-left:auto"></span>
+    </div>
+    <div class="crew" id="crew"><div class="crew-empty">No agents yet.</div></div>
+    <div class="tfilter" id="tfilter" hidden></div>
+    <div class="scroll" id="right" aria-live="polite" aria-relevant="additions"
+         ><div class="empty">Describe the work on the left. The team takes shape here as the picture gets clearer.</div></div>
+    <div class="bar" id="buildbar">
+      <span class="grow" id="buildnote">Nothing drafted yet.</span>
+      <button class="ghost" id="btn-reset">Start over</button>
+      <button class="primary" id="btn-create" disabled>Create team</button>
+    </div>
+    <div class="files" id="files" style="display:none">
+      <div class="files-head">
+        <span class="files-title">Workspace</span>
+        <span class="files-note" id="files-note">the only folder this team can reach</span>
+        <input type="file" id="upl" multiple hidden>
+        <input type="file" id="upl-dir" webkitdirectory directory multiple hidden>
+      </div>
+      <div class="stranded" id="stranded" hidden></div>
+      <div class="files-list" id="files-list"></div>
+    </div>
+    <div class="bar" id="runbar" style="display:none">
+      <select id="teamsel"></select>
+      <span class="grow" id="runnote"></span>
+      <button class="ghost" id="btn-retry" style="display:none">Retry what failed</button>
+      <button class="ghost" id="btn-export">Download spec</button>
+      <button class="danger" id="btn-del-team">Delete team</button>
+    </div>
+  </section>
+</main>
+</div>
+
+<div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">
+  <div class="who">
+    <b id="acct-name">—</b>
+    <span id="acct-role">signed in on this device</span>
+  </div>
+  <div class="label">Appearance</div>
+  <div class="seg" id="theme-seg">
+    <button type="button" data-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme="dark"  aria-pressed="false">Dark</button>
+  </div>
+  <div class="sep"></div>
+  <div class="label" id="acct-switch-label">Switch account</div>
+  <div class="acct-list" id="acct-list"></div>
+  <button class="row" id="acct-add" type="button" role="menuitem">
+    Sign in as someone else
+  </button>
+  <div class="sep"></div>
+  <div class="label" id="sess-label">Signed in on 1 device</div>
+  <button class="row" id="acct-revoke" type="button" role="menuitem">
+    Sign out everywhere else
+  </button>
+  <div class="sep"></div>
+  <button class="row danger-row" id="acct-out" type="button" role="menuitem">
+    Sign out
+  </button>
+</div>
+
+<div class="pop" id="attach-menu" hidden role="menu" aria-label="Add to workspace">
+  <button class="row" id="attach-files" type="button" role="menuitem">
+    Add files…
+  </button>
+  <button class="row" id="attach-folder" type="button" role="menuitem">
+    Add a folder…
+  </button>
+  <div class="label" style="padding-top:6px">
+    Or drop them anywhere on the conversation.
+  </div>
+</div>
+
+<div class="keys" id="keys" hidden role="dialog" aria-label="Keyboard shortcuts">
+  <button class="close" id="keys-close" aria-label="Close">×</button>
+  <h4>Keyboard</h4>
+  <dl>
+    <dt>Enter</dt><dd>send</dd>
+    <dt>Shift+Enter</dt><dd>new line</dd>
+    <dt>Ctrl/⌘ K</dt><dd>focus the message box</dd>
+    <dt>1 2 3</dt><dd>Build, Run, Admin</dd>
+    <dt>Esc</dt><dd>close a panel, or disarm a delete</dd>
+    <dt>?</dt><dd>this list</dd>
+  </dl>
+</div>
+
+<script src="/static/js/core/state.js"></script>
+<script src="/static/js/core/dom.js"></script>
+<script src="/static/js/core/api.js"></script>
+<script src="/static/js/core/storage.js"></script>
+<script src="/static/js/core/theme.js"></script>
+<script src="/static/js/core/popover.js"></script>
+<script src="/static/js/core/split.js"></script>
+<script src="/static/js/core/ui.js"></script>
+<script src="/static/js/features/figures.js"></script>
+<script src="/static/js/features/chat.js"></script>
+<script src="/static/js/features/auth.js"></script>
+<script src="/static/js/features/account.js"></script>
+<script src="/static/js/features/voice.js"></script>
+<script src="/static/js/features/workspace.js"></script>
+<script src="/static/js/features/teams.js"></script>
+<script src="/static/js/features/agents.js"></script>
+<script src="/static/js/features/trace.js"></script>
+<script src="/static/js/features/interview.js"></script>
+<script src="/static/js/features/runs.js"></script>
+<script src="/static/js/features/system.js"></script>
+<script src="/static/js/features/admin.js"></script>
+<script src="/static/js/core/modes.js"></script>
+<script src="/static/js/main.js"></script>
+</body>
+</html>

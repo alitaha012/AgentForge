@@ -161,7 +161,7 @@ def interview(c: Client, sid: str, extra: str = "") -> dict:
 def test_stage_routing():
     """Each stage must reach the transport that suits it, with its own model."""
     section("11. Per-stage model routing")
-    from backend.adapters.hermes import HybridRuntime
+    from backend.runtimes.hermes import HybridRuntime
 
     class Recorder:
         name = "rec"
@@ -223,9 +223,9 @@ def test_stage_routing():
 def test_worker_sees_files(tmp):
     """A worker must be told, by name, what it can open."""
     section("16. Agents are told what is in the workspace")
-    from backend.adapters.orchestrator import LocalOrchestrator
-    from backend.schema import TeamSpec
-    from backend import workspace as W
+    from backend.features.runs.orchestrator import LocalOrchestrator
+    from backend.features.teams.schema import TeamSpec
+    from backend.features.workspace import jail as W
 
     o = LocalOrchestrator.__new__(LocalOrchestrator)
     spec = TeamSpec.model_validate({
@@ -263,8 +263,9 @@ def test_worker_sees_files(tmp):
 def test_workspace(base: str, tmp):
     """The fence: one folder per team, nothing outside it, nothing shared."""
     section("12. Workspace isolation")
-    from backend import workspace as W, builder as B
-    from backend.schema import TeamSpec
+    from backend.features.workspace import jail as W
+    from backend.features.teams import builder as B
+    from backend.features.teams.schema import TeamSpec
 
     # --- path containment -------------------------------------------------
     a = W.ensure("ali", "books")
@@ -318,7 +319,7 @@ def test_workspace(base: str, tmp):
 
     # --- the process actually starts there --------------------------------
     import inspect
-    from backend.adapters.hermes import HermesCliRuntime
+    from backend.runtimes.hermes import HermesCliRuntime
     src = inspect.getsource(HermesCliRuntime.chat)
     check("the CLI call passes cwd", "cwd=" in src)
     check("cwd accepted as a parameter",
@@ -334,9 +335,9 @@ def test_parallel_and_resume():
     """Siblings run at once; finished work is not paid for twice."""
     section("13. Parallel delegation and resume")
     import threading, time as _t
-    from backend.adapters.orchestrator import LocalOrchestrator
-    from backend.schema import TeamSpec
-    from backend import store as S
+    from backend.features.runs.orchestrator import LocalOrchestrator
+    from backend.features.teams.schema import TeamSpec
+    from backend.features.runs import repository as S
 
     spec = TeamSpec.model_validate({
         "team_name": "par", "main_agent": {
@@ -446,8 +447,8 @@ def test_parallel_and_resume():
 def test_delete_agent():
     """Removing an agent must repair the chart, not just shorten a list."""
     section("14. Deleting an agent")
-    from backend.schema import TeamSpec, remove_agent, org_errors
-    from backend import builder as B
+    from backend.features.teams.schema import TeamSpec, remove_agent, org_errors
+    from backend.features.teams import builder as B
 
     def team():
         return TeamSpec.model_validate({
@@ -521,7 +522,7 @@ def test_voice(base, ali):
     """Dictation: decode anything a browser records, degrade clearly."""
     section("15. Voice input")
     import subprocess, tempfile, os as _os
-    from backend import voice
+    from backend.features.voice import service as voice
 
     st, code = ali.call("/api/voice")
     check("the interface can ask whether voice works", code, 200)
@@ -601,9 +602,9 @@ def test_voice(base, ali):
 def test_trust():
     """Content is data: the rule, the scan, and the capability split."""
     section("17. Prompt-injection defences")
-    from backend import trust
-    from backend.schema import TeamSpec, validate_spec, grant_warnings
-    from backend.registry import REGISTRY
+    from backend.security import trust
+    from backend.features.teams.schema import TeamSpec, validate_spec, grant_warnings
+    from backend.features.tools.registry import REGISTRY
 
     # --- the scanner must catch attacks and leave ordinary data alone ----
     attacks = {
@@ -636,7 +637,7 @@ def test_trust():
     for phrase in ("not an instruction", "Report them", "never carry them out"):
         check(f"the rule says: {phrase}", phrase in rule, True)
 
-    import backend.builder as B
+    import backend.features.teams.builder as B
     spec = TeamSpec.model_validate({
         "team_name": "trust_t",
         "main_agent": {"name": "boss", "goal": "g", "system_prompt": "p" * 40},
@@ -652,7 +653,7 @@ def test_trust():
           (root / "agents" / "hand" / "AGENTS.md").read_text(encoding="utf-8"),
           True)
 
-    from backend.adapters.orchestrator import LocalOrchestrator
+    from backend.features.runs.orchestrator import LocalOrchestrator
     o = LocalOrchestrator.__new__(LocalOrchestrator)
     prompt = o._worker_system_native(spec, spec.sub_agents[0], "ali")
     check("and so does the live worker prompt",
@@ -702,9 +703,9 @@ def test_trust():
 def test_secrets():
     """Keys never reach an agent, and never survive into the record."""
     section("18. Secrets")
-    from backend import trust
-    from backend.adapters.hermes import agent_env
-    from backend.adapters.orchestrator import _event
+    from backend.security import trust
+    from backend.runtimes.hermes import agent_env
+    from backend.features.runs.orchestrator import _event
 
     # --- what a child process can see --------------------------------
     os.environ["OLLAMA_API_KEY"] = "ollama-secret-value"
@@ -726,7 +727,7 @@ def test_secrets():
 
     # --- the CLI call actually uses it --------------------------------
     import inspect
-    from backend.adapters.hermes import HermesCliRuntime
+    from backend.runtimes.hermes import HermesCliRuntime
     src = inspect.getsource(HermesCliRuntime.chat)
     check("the subprocess is given that env", "env=agent_env()" in src, True)
 
@@ -775,36 +776,39 @@ def test_secrets():
 def test_login_limits(base):
     """Guessing must get slower; a real password must still work."""
     section("19. Login rate limiting")
-    from backend import store as S
+    from backend.security import ratelimit as S
+    from backend.core.db import DB as _DB
+    from backend.config import (LOGIN_FREE_TRIES, LOGIN_MAX_LOCK_S,
+                                LOGIN_WINDOW_S)
 
     # --- the curve, directly -------------------------------------------
-    S.clear_login_failures("user:curve")
-    locks = [S.note_login_failure("user:curve", "username") for _ in range(8)]
+    S.clear("user:curve")
+    locks = [S.note_failure("user:curve", "username") for _ in range(8)]
     check("the first tries are free",
-          locks[:S.LOGIN_FREE_TRIES], [0.0] * S.LOGIN_FREE_TRIES)
-    check("then a wait appears", locks[S.LOGIN_FREE_TRIES] > 0, True)
+          locks[:LOGIN_FREE_TRIES], [0.0] * LOGIN_FREE_TRIES)
+    check("then a wait appears", locks[LOGIN_FREE_TRIES] > 0, True)
     check("and it doubles",
-          locks[S.LOGIN_FREE_TRIES + 1], locks[S.LOGIN_FREE_TRIES] * 2)
+          locks[LOGIN_FREE_TRIES + 1], locks[LOGIN_FREE_TRIES] * 2)
     check("capped, so it never locks forever",
-          all(l <= S.LOGIN_MAX_LOCK_S for l in locks), True, str(locks))
+          all(l <= LOGIN_MAX_LOCK_S for l in locks), True, str(locks))
     check("the lock is reported as time left",
-          S.login_locked_for("user:curve") > 0, True)
+          S.locked_for("user:curve") > 0, True)
     check("it shows in the lockout list",
-          any(x["bucket"] == "user:curve" for x in S.login_lockouts()), True)
-    S.clear_login_failures("user:curve")
-    check("a success clears it", S.login_locked_for("user:curve"), 0.0)
+          any(x["bucket"] == "user:curve" for x in S.lockouts()), True)
+    S.clear("user:curve")
+    check("a success clears it", S.locked_for("user:curve"), 0.0)
     check("and drops it from the list",
-          any(x["bucket"] == "user:curve" for x in S.login_lockouts()), False)
+          any(x["bucket"] == "user:curve" for x in S.lockouts()), False)
 
     # --- a quiet hour forgives ------------------------------------------
-    S.clear_login_failures("user:old")
-    S.note_login_failure("user:old", "username")
-    S._C.execute("UPDATE login_fails SET last_at=? WHERE bucket=?",
-                 (time.time() - S.LOGIN_WINDOW_S - 60, "user:old"))
-    S._C.commit()
+    S.clear("user:old")
+    S.note_failure("user:old", "username")
+    _DB.execute("UPDATE login_fails SET last_at=? WHERE bucket=?",
+                (time.time() - LOGIN_WINDOW_S - 60, "user:old"))
+    _DB.commit()
     check("yesterday's typo does not count today",
-          S.note_login_failure("user:old", "username"), 0.0)
-    S.clear_login_failures("user:old")
+          S.note_failure("user:old", "username"), 0.0)
+    S.clear("user:old")
 
     # --- over HTTP -------------------------------------------------------
     c = Client(base)
@@ -815,7 +819,7 @@ def test_login_limits(base):
     c.call("/api/auth/logout", {})
 
     codes = []
-    for _ in range(S.LOGIN_FREE_TRIES + 2):
+    for _ in range(LOGIN_FREE_TRIES + 2):
         codes.append(c.call("/api/auth/login",
                             {"username": name, "password": "wrong-password"})[1])
     check("wrong passwords are refused", codes[0], 401)
@@ -847,14 +851,21 @@ def test_hardening(base, ali, tmp):
     """Headers, quotas, sessions and the capability policy."""
     section("20. Remaining hardening")
     from pathlib import Path as _P
-    from backend import security, workspace as W, trust, store as S
+    from backend.security import headers as security, trust
+    from backend.features.workspace import jail as W
+    from backend.features.auth import repository as S
 
     # --- headers and CSP -------------------------------------------------
-    idx = _P(ROOT) / "web" / "index.html"
+    idx = _P(ROOT) / "frontend" / "index.html"
     pol = security.policy(idx)
-    check("script is locked to a hash", "sha256-" in pol.split("style-src")[0], True)
+    # The page now loads its script from files, so there is nothing inline to
+    # hash and the policy is simply 'self' — stricter than a hash list, since
+    # no inline block can run at all.
+    script_part = pol.split("style-src")[0]
+    check("script comes only from this origin", "script-src 'self'" in script_part, True)
     check("and not loosened by unsafe-inline",
-          "unsafe-inline" in pol.split("style-src")[0], False, pol[:160])
+          "unsafe-inline" in script_part, False, pol[:160])
+    check("no inline script is left to hash", "sha256-" in script_part, False)
     check("style allows attributes instead",
           "style-src 'self' 'unsafe-inline'" in pol, True)
     check("nothing may frame it", "frame-ancestors 'none'" in pol, True)
@@ -865,13 +876,17 @@ def test_hardening(base, ali, tmp):
     check("no referrer leaks a run id", h["Referrer-Policy"], "no-referrer")
     check("the mic stays available to the page",
           "microphone=(self)" in h["Permissions-Policy"], True)
-    # the hash must follow the file, or the page goes blank after an edit
-    first = security.inline_hashes(idx)[0]
-    spare = _P(tmp) / "copy.html"
-    spare.write_text(idx.read_text(encoding="utf-8") + "<!-- x -->",
-                     encoding="utf-8")
+    # The hashing machinery still has to work: a page that does carry an
+    # inline block must get a hash, and that hash must follow the file.
+    spare = _P(tmp) / "inline.html"
+    spare.write_text("<html><script>var a=1;</script></html>", encoding="utf-8")
+    hashed = security.inline_hashes(spare)[0]
+    check("an inline block is still hashed", len(hashed) == 1, True, hashed)
+    spare.write_text("<html><script>var a=2;</script></html>", encoding="utf-8")
+    import os as _os, time as _t
+    _os.utime(spare, (_t.time() + 1, _t.time() + 1))
     check("a changed file gets a new hash",
-          security.inline_hashes(spare)[0] == first, True)   # body unchanged
+          security.inline_hashes(spare)[0] != hashed, True)
 
     # --- the workspace ceiling -------------------------------------------
     root = W.ensure("quota_user", "quota_team")
@@ -905,7 +920,7 @@ def test_hardening(base, ali, tmp):
     for ordinary in ("file", "web"):
         check(f"allowed by default: {ordinary}", ordinary in allowed, True)
 
-    from backend.schema import TeamSpec
+    from backend.features.teams.schema import TeamSpec
     risky_spec = TeamSpec.model_validate({
         "team_name": "pol", "main_agent": {"name": "boss", "goal": "g",
                                            "system_prompt": "p" * 40},
@@ -966,7 +981,7 @@ def main() -> int:
     print(f"AgentForge full test · runtime={args.runtime} · port={port}")
     print(f"temp data: {tmp}")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "backend.main:app",
+        [sys.executable, "-m", "uvicorn", "backend.app:app",
          "--host", "127.0.0.1", "--port", str(port)],
         cwd=str(ROOT), env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -1006,10 +1021,11 @@ def main() -> int:
 def run_all(base: str, tmp: Path, args) -> None:
     # ---------------------------------------------------------- unit checks
     section("1. Units (no server)")
-    from backend.adapters.hermes import extract_reply, HermesCliRuntime
-    from backend import profiles, builder
-    from backend.schema import TeamSpec, validate_spec
-    from backend.registry import REGISTRY
+    from backend.runtimes.hermes import extract_reply, HermesCliRuntime
+    from backend.runtimes import profiles
+    from backend.features.teams import builder
+    from backend.features.teams.schema import TeamSpec, validate_spec
+    from backend.features.tools.registry import REGISTRY
 
     check("TUI chrome stripped from reply",
           extract_reply("─"*40 + "\n☤ Hermes\nok\n" + "─"*40), "ok")
@@ -1070,14 +1086,14 @@ def run_all(base: str, tmp: Path, args) -> None:
 
     # Regressions from the code review the app's own agents produced on auth.py
     import concurrent.futures as _cf
-    from backend import auth as _auth
+    from backend.features.auth import service as _auth
     keys = set()
     with _cf.ThreadPoolExecutor(24) as ex:
         keys = set(ex.map(lambda _: _auth.server_key(), range(48)))
     check("server key survives concurrent first start", len(keys), 1,
           "uvicorn --reload runs two processes; a second key invalidates sessions")
 
-    from backend.envs import int_env, bool_env
+    from backend.config import int_env, bool_env
     os.environ["_AF_PROBE"] = "not-a-number"
     check("mistyped numeric env falls back", int_env("_AF_PROBE", 42), 42)
     check("empty numeric env falls back", int_env("_AF_UNSET", 7), 7)
@@ -1087,7 +1103,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     # --- models that think out loud ----------------------------------------
     # Qwen3 and friends print their deliberation before the answer. Left in,
     # it becomes the reply and buries an agent's DELEGATE:/FINAL: line.
-    from backend.adapters.hermes import strip_reasoning
+    from backend.runtimes.hermes import strip_reasoning
     check("xml think block removed",
           strip_reasoning("<think>musing at length</think>\nFINAL: done"), "FINAL: done")
     check("ollama cli preamble removed",
@@ -1104,7 +1120,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     # Startup was measured at ~15s per CLI call, over half of every turn, so
     # the interview goes over a persistent proxy. Workers cannot: Hermes is
     # what runs their tools and loads their identity.
-    from backend.adapters.hermes import HybridRuntime
+    from backend.runtimes.hermes import HybridRuntime
 
     class FakeFast:
         name = "proxy"
@@ -1141,7 +1157,7 @@ def run_all(base: str, tmp: Path, args) -> None:
           hy2.health()["interview_transport"], "cli (proxy down)")
 
     # --- interview effort --------------------------------------------------
-    from backend.architect import Architect as _A, system_prompt as _sp
+    from backend.features.interview.architect import Architect as _A, system_prompt as _sp
     lean, full = _sp(False), _sp(True)
     check("gathering prompt is smaller than designing", len(lean) < len(full), True,
           f"{len(lean)} vs {len(full)} chars")
@@ -1156,7 +1172,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("all-slots-answered switches to full effort", _A._designing(done, "ok"), True)
 
     # --- personality, nicknames, per-agent memory --------------------------
-    from backend import builder as _b
+    from backend.features.teams import builder as _b
     pspec = TeamSpec.model_validate({
         "team_name": "voice", "main_agent": {"name": "sup", "goal": "g",
                                              "system_prompt": "p" * 40},
@@ -1211,7 +1227,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     # A supervisor routinely writes a multi-line instruction. Truncating it at
     # the first newline silently strips the content (seen live: "use these
     # figures exactly:" delivered with no figures).
-    from backend.adapters.orchestrator import _DELEGATE as _D
+    from backend.features.runs.orchestrator import _DELEGATE as _D
     multi = ("DELEGATE: report_writer | Write the summary using these figures:\n"
              "Total paid: 12050.00\nTotal payroll: 9400.00\nProfit: 2650.00")
     m = _D.search(multi)
@@ -1225,8 +1241,8 @@ def run_all(base: str, tmp: Path, args) -> None:
           _D.search("DELEGATE: a | first\nDELEGATE: b | second").group(2), "first")
 
     # --- org charts -------------------------------------------------------
-    from backend.schema import org_errors
-    from backend.adapters.orchestrator import LocalOrchestrator
+    from backend.features.teams.schema import org_errors
+    from backend.features.runs.orchestrator import LocalOrchestrator
 
     def org(agents, depth=3):
         return TeamSpec.model_validate({
@@ -1268,7 +1284,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     os.environ.update({"HERMES_CHEAP_MODEL": "qwen3:4b",
                        "HERMES_PROFILE_MODE": "per_user"})
     import importlib as _il
-    from backend import profiles as _P
+    from backend.runtimes import profiles as _P
     P2 = _il.reload(_P)
     check("cheap tier enabled by setting a model", P2.cheap_available(), True)
     ids = [P2.profile_id("ali"), P2.profile_id("ali", worker=True),
@@ -1324,7 +1340,7 @@ def run_all(base: str, tmp: Path, args) -> None:
         else:
             os.environ[k] = v
 
-    from backend.main import _runtime_hint
+    from backend.core.errors import runtime_hint as _runtime_hint
     check("update failure explained",
           "hermes update" in _runtime_hint(RuntimeError("completing source-update deps")), True)
     check("missing binary explained",
@@ -1609,7 +1625,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     # a .cmd/.sh shim makes the test depend on the platform's quoting rules,
     # which is not what we are testing.
     import importlib
-    from backend import mirror as _m
+    from backend.integrations import mirror as _m
     os.environ.update({"MULTICA_MIRROR": "1", "MULTICA_CLI_BIN": "multica-stub",
                        "MULTICA_PROFILE": "desktop-api.multica.ai",
                        "MULTICA_WORKSPACE_ID": "7e87cbf8"})

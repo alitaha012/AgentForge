@@ -1,0 +1,40 @@
+  /* ---- an agent you can open -------------------------------------------- */
+  .fig-wrap:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .fig-wrap.picked { background:var(--sunk); box-shadow:var(--lift); }
+  .fig-wrap.picked .nm { color:var(--ink); font-weight:550; }
+
+  .brief {
+    border:1px solid var(--rule-strong); border-radius:var(--radius);
+    background:var(--surface); padding:16px 18px; margin-bottom:16px;
+    box-shadow:var(--lift); animation:open .2s ease-out;
+  }
+  @keyframes open { from { opacity:0; transform:translateY(-4px); } }
+  .brief header {
+    all:unset; display:flex; align-items:center; gap:12px; margin-bottom:10px;
+  }
+  .brief h3 { margin:0; font-size:16px; font-weight:600; }
+  .brief .who-role { color:var(--muted); font-size:13.5px; margin-top:1px; }
+  .brief .close {
+    margin-left:auto; background:none; border:0; cursor:pointer;
+    color:var(--muted); font-size:18px; line-height:1; padding:2px 6px;
+    border-radius:8px;
+  }
+  .brief .close:hover { background:var(--sunk); color:var(--ink); }
+  .brief dl { margin:0; display:grid; grid-template-columns:92px 1fr; gap:7px 14px;
+              font-size:13.5px; }
+  .brief dt { color:var(--muted); }
+  .brief dd { margin:0; color:var(--ink-soft); }
+  .brief .say {
+    margin-top:12px; padding-top:12px; border-top:1px solid var(--rule);
+    font:14.5px/1.6 var(--serif); color:var(--ink-soft);
+    max-height:150px; overflow:auto; white-space:pre-wrap;
+  }
+  .filterbar {
+    display:flex; align-items:center; gap:9px; margin-bottom:12px;
+    font-size:13px; color:var(--muted);
+  }
+  .filterbar button {
+    background:none; border:1px solid var(--rule-strong); border-radius:999px;
+    padding:4px 12px; font-size:12.5px; cursor:pointer; color:var(--ink-soft);
+  }
+  .filterbar button:hover { border-color:var(--ink); color:var(--ink); }

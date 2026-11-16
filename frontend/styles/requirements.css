@@ -1,0 +1,15 @@
+  /* ---------- requirements ---------- */
+  .slots { margin-bottom:22px; }
+  .slots h3 {
+    margin:0 0 10px; font-size:13px; font-weight:550; color:var(--ink);
+  }
+  .slot {
+    display:flex; gap:10px; align-items:baseline;
+    padding:5px 0; border-bottom:1px solid var(--rule); font-size:13.5px;
+  }
+  .slot:last-child { border-bottom:0; }
+  .slot .mark { flex:none; width:12px; color:var(--faint); }
+  .slot .nm { flex:none; width:86px; color:var(--muted); }
+  .slot .val { color:var(--ink-soft); }
+  .slot.done .mark { color:var(--running); }
+  .slot.todo .val { color:var(--faint); }

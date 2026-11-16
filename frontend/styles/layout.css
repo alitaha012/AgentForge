@@ -1,0 +1,31 @@
+  /* ---------- two surfaces ---------- */
+  main {
+    flex:1; display:grid;
+    /* --split is set by the drag handle and restored from localStorage */
+    grid-template-columns:minmax(0,var(--split,1.6fr)) 1px minmax(0,1fr);
+    min-height:0; background:var(--paper); gap:0;
+  }
+  /* The divider is the only chrome between the two panes: a hairline that
+     happens to be grabbable, not a visible scrollbar-like control. */
+  .divider {
+    background:var(--rule); cursor:col-resize; position:relative;
+  }
+  .divider::before {
+    content:""; position:absolute; inset:0 -4px;   /* a forgiving hit area */
+  }
+  .divider:hover, .divider.dragging { background:var(--accent); }
+  main.dragging { user-select:none; }
+
+  /* A visible focus ring on everything, never removed. */
+  :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline:2px solid var(--accent); outline-offset:2px; border-radius:4px;
+  }
+  section { background:var(--paper); display:flex; flex-direction:column; min-height:0; }
+  section:last-child { background:var(--surface); }
+  .shead {
+    flex:none; display:flex; align-items:baseline; gap:10px;
+    padding:14px var(--pad) 10px; font-size:13.5px; font-weight:550;
+    color:var(--ink); border-bottom:1px solid var(--rule);
+  }
+  .shead .tag { margin-left:auto; }
+  .scroll { flex:1; overflow-y:auto; padding:var(--pad); min-height:0; }

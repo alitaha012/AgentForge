@@ -1,0 +1,21 @@
+  /* ---- editing an agent -------------------------------------------------- */
+  .brief .edit { display:grid; gap:10px; margin-top:12px; padding-top:12px;
+                 border-top:1px solid var(--rule); }
+  .brief .edit label { display:flex; flex-direction:column; gap:4px;
+                       font-size:12.5px; color:var(--muted); }
+  .brief .edit input, .brief .edit textarea {
+    background:var(--paper); border:1px solid var(--rule-strong);
+    border-radius:var(--radius-sm); padding:9px 11px; font-size:14px;
+    color:var(--ink); font-family:var(--sans);
+  }
+  .brief .edit textarea { min-height:62px; resize:vertical; line-height:1.5; }
+  .brief .edit .row { display:flex; gap:9px; align-items:center; }
+  .brief .edit .row .grow { flex:1; font-size:12.5px; color:var(--muted); }
+  .brief .edit .check { display:flex; flex-direction:row; align-items:center;
+                        gap:8px; font-size:13px; color:var(--ink-soft); }
+  .memview {
+    font:12.5px/1.6 var(--mono); background:var(--paper);
+    border:1px solid var(--rule-strong); border-radius:var(--radius-sm);
+    padding:10px 12px; min-height:90px; max-height:200px; overflow:auto;
+    white-space:pre-wrap; width:100%; color:var(--ink-soft); resize:vertical;
+  }

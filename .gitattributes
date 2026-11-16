@@ -1,0 +1,15 @@
+# One line ending in the repository, so a clone on Windows and one on Linux
+# produce the same diff. Without this every file shows as fully rewritten.
+* text=auto eol=lf
+
+# Windows needs CRLF in these or PowerShell can misread them.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Never touched.
+*.png binary
+*.jpg binary
+*.docx binary
+*.db binary
+*.tar.gz binary

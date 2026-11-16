@@ -1,0 +1,31 @@
+  /* ---------- the team, as an org list on a spine ---------- */
+  .card {
+    position:relative; padding:11px 0 11px 16px; margin:0;
+    border-left:2px solid var(--rule-strong);
+  }
+  .card + .card { border-top:1px solid var(--rule); }
+  .card.sup { border-left-color:var(--ink); }
+  .card h3 {
+    margin:0 0 2px; font-size:14px; font-weight:600;
+    display:flex; align-items:baseline; gap:9px;
+  }
+  .card .role { color:var(--muted); font-size:13px; margin-bottom:7px; }
+  .tool {
+    display:inline-block; font:11.5px/1.5 var(--mono);
+    border:1px solid var(--rule-strong); color:var(--ink-soft);
+    padding:1px 6px; border-radius:5px; margin:2px 4px 2px 0;
+  }
+  .tag {
+    font-size:11.5px; color:var(--muted); font-weight:400;
+    border:1px solid var(--rule); border-radius:5px; padding:1px 6px;
+  }
+  details.prompt { margin-top:8px; }
+  details.prompt summary {
+    cursor:pointer; color:var(--muted); font-size:12.5px; list-style:none;
+  }
+  details.prompt summary::before { content:"+ "; color:var(--faint); }
+  details.prompt[open] summary::before { content:"– "; }
+  details.prompt textarea {
+    width:100%; min-height:110px; margin-top:8px;
+    font:13px/1.5 var(--mono);
+  }

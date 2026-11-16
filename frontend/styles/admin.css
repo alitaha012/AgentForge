@@ -1,0 +1,21 @@
+  /* ---------- admin ---------- */
+  .kpis { display:flex; flex-wrap:wrap; gap:28px; margin-bottom:26px; }
+  .kpi .n { font-size:27px; font-weight:600; letter-spacing:-0.02em; line-height:1.1; }
+  .kpi .l { font-size:12.5px; color:var(--muted); margin-top:1px; }
+  .kpi.live .n { color:var(--running); }
+  h4.admh {
+    margin:22px 0 8px; font-size:13px; font-weight:550; color:var(--ink);
+  }
+  table.adm { width:100%; border-collapse:collapse; font-size:13.5px; }
+  table.adm th {
+    text-align:left; font-weight:500; color:var(--muted); font-size:12.5px;
+    padding:0 10px 6px 0; border-bottom:1px solid var(--rule-strong);
+  }
+  table.adm td {
+    padding:7px 10px 7px 0; border-bottom:1px solid var(--rule);
+    vertical-align:top; color:var(--ink-soft);
+  }
+  .pill-s { font-size:12px; }
+  .pill-s.running { color:var(--running); }
+  .pill-s.failed  { color:var(--fault); }
+  .pill-s.done    { color:var(--muted); }

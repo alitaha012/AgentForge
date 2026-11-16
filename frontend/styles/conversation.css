@@ -1,0 +1,15 @@
+  /* ---------- conversation ---------- */
+  .msg { display:flex; gap:14px; margin-bottom:18px; }
+  .msg .who {
+    flex:none; width:62px; padding-top:2px; text-align:right;
+    font-size:12px; color:var(--faint);
+  }
+  .msg .body {
+    flex:1; min-width:0; max-width:62ch; white-space:pre-wrap;
+    font:16.5px/1.68 var(--serif); color:var(--ink-soft);
+  }
+  .msg.me .body {
+    font-family:var(--sans); font-size:14.5px; line-height:1.55;
+    color:var(--ink); background:var(--sunk);
+    border-radius:var(--radius); padding:10px 15px;
+  }
