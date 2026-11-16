@@ -499,8 +499,14 @@ it, ask anything, or design anything.
 
 Decide which of these seven things the USER has told the assistant:
 
-  outcome      what they want to be true when the work is done
+  outcome      what they want to be TRUE when the work is done — the state
+               of the world, not the thing produced
   deliverable  the artifact or action that comes out, and its format
+
+These first two are different and must never carry the same words. "a
+monthly board pack without two days of manual work" is the outcome; "one
+Word document, about four pages" is the deliverable. If you can only find
+the artifact, the outcome is the reason they want it.
   steps        the distinct stages of the work
   sources      the data, files, systems or sites involved
   trigger      on demand, on a schedule, or on an event
@@ -514,7 +520,12 @@ fence, no explanation:
 
 Include a key only when the USER has actually said it, in their own words
 condensed to one short line. Omit every key they have not answered. Do not
-infer, do not guess, and never invent a key that is not one of the seven."""
+infer, do not guess, and never invent a key that is not one of the seven.
+
+People often label the parts themselves — "Deliverable:", "Steps:",
+"Limits:", "Success:". When they do, take each label at its word and fill
+that key. A labelled answer you left out is the worst mistake you can make
+here: they wrote it down and watched you ignore it."""
 
 
 # The model wrote a real design in the wrong shape. Asking it to think again
@@ -697,11 +708,17 @@ class Architect:
             **{k: v.strip() for k, v in fresh.items()
                if k in SLOTS and isinstance(v, str) and v.strip()},
         }
-        # The turn credited nothing new, but the user clearly said something.
-        # Either the block never arrived or it missed what was in front of
-        # it; ask the extractor, whose only job is to read.
+        # Ask the extractor whenever the user said something substantial and
+        # the panel is still incomplete.
+        #
+        # This used to run only when the turn credited NOTHING new, which
+        # missed the case that matters most: a message with every slot
+        # labelled — "Deliverable:", "Steps:", "Limits:" — came back with
+        # two credited, so the gate saw progress and stayed shut while five
+        # labelled answers sat unread. Crediting one slot out of seven is
+        # not a reason to stop reading.
         if (not force_design
-                and len(merged) == len(prior)
+                and [k for k in SLOTS if k not in merged]
                 and len(user_message.strip()) >= 80):
             merged.update(self.extract_slots(history, owner))
         progress = as_progress(merged)

@@ -1168,18 +1168,42 @@ def test_interview_progress():
     Architect(rt2).turn([], "hello")
     check("a short message does not pay for it", len(rt2.calls), 1)
 
-    class GoodBlock:
+    # A block that answers everything ends the turn: there is nothing left
+    # for the extractor to look for, so it does not run.
+    class CompleteBlock:
         def __init__(self): self.calls = []
         def chat(self, messages, **kw):
             self.calls.append(1)
+            full = json.dumps({s: f"the user's {s}" for s in SLOTS})
+            return ('<progress>{"filled": ' + full +
+                    ', "missing": [], "ready": true}</progress>\nReady?')
+        def health(self): return {"ok": True}
+
+    rt3 = CompleteBlock()
+    _, _, _, _, p3 = Architect(rt3).turn([], LONG)
+    check("a complete block costs nothing extra", len(rt3.calls), 1)
+    check("and fills every slot", len(p3["filled"]), 7)
+
+    # A block that answers one of seven does NOT end it. This gate used to
+    # ask "did this turn credit anything?" and stayed shut on a message
+    # with all seven labelled, because two were credited. One slot out of
+    # seven is not a reason to stop reading.
+    class PartialBlock:
+        def __init__(self): self.calls = []
+        def chat(self, messages, **kw):
+            self.calls.append(1)
+            if "You extract facts" in messages[0]["content"]:
+                return json.dumps({s: f"the user's {s}" for s in SLOTS})
             return ('<progress>{"filled": {"outcome": "a board pack"}, '
                     '"missing": [], "ready": false}</progress>\nWhich steps?')
         def health(self): return {"ok": True}
 
-    rt3 = GoodBlock()
-    _, _, _, _, p3 = Architect(rt3).turn([], LONG)
-    check("a working block costs nothing extra", len(rt3.calls), 1)
-    check("and is used as it stands", sorted(p3["filled"]), ["outcome"])
+    rt4 = PartialBlock()
+    _, _, _, _, p4b = Architect(rt4).turn([], LONG)
+    check("a partial block still asks the extractor", len(rt4.calls), 2)
+    check("and the panel ends up complete", len(p4b["filled"]), 7, str(p4b))
+    check("the extractor's reading wins over a wrong one",
+          p4b["filled"]["outcome"], "the user's outcome")
 
     class Boom(NoBlockEver):
         def chat(self, messages, **kw):
