@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from typing import Dict, List, Optional, Tuple
@@ -11,6 +12,8 @@ from ..tools.registry import REGISTRY
 from ..teams.schema import TeamSpec, ValidationIssue, validate_spec
 
 # Effort while gathering requirements, and while designing the team.
+_log = logging.getLogger("agentforge.interview")
+
 ASK_REASONING = os.getenv("HERMES_INTERVIEW_REASONING", "low").strip()
 DESIGN_REASONING = os.getenv("HERMES_DESIGN_REASONING", "high").strip()
 
@@ -411,7 +414,8 @@ def extract_spec(text: str) -> Optional[dict]:
 # ("sub_agents") one time and as prose labels ("Sub-Agent:", "Model Tier:")
 # the next, and both are the same mistake.
 _SPEC_MARKERS = ("subagent", "mainagent", "systemprompt", "toolset",
-                 "handoffrule", "modeltier", "reasoning", "delegationdepth")
+                 "handoffrule", "modeltier", "reasoning", "delegationdepth",
+                 "manages", "supervisor", "worker")
 
 _NOT_LETTERS = re.compile(r"[^a-z]+")
 
@@ -454,9 +458,16 @@ def looks_like_spec(text: str) -> bool:
     """
     flat = _flatten(text)
     hits = sum(1 for m in _SPEC_MARKERS if m in flat)
+    # One of these has to be there, or it is prose about agents rather than
+    # a roster. "sub_agents" is the obvious one, but the model also writes
+    # an indented outline that never uses the word — naming a supervisor,
+    # who manages whom, and each agent's model_tier. That is a design.
+    structural = ("subagent" in flat
+                  or ("manages" in flat and "modeltier" in flat)
+                  or ("supervisor" in flat and "modeltier" in flat))
     return (hits >= 4
             and len(text) >= 400
-            and "subagent" in flat
+            and structural
             and extract_spec(text) is None)
 
 
@@ -635,13 +646,22 @@ class Architect:
                 profile=(profiles.for_role(owner, "interview") or ""
                          if owner else ""),
             )
-        except Exception:
+        except Exception as e:
+            _log.warning("slot extraction call failed: %s", e)
             return {}
         found = _json_around(reply or "")
         if not found or not isinstance(found[0], dict):
+            # The one failure that is invisible from the outside: the call
+            # worked, the model answered in prose, and the panel silently
+            # stays where it was. Say so where it can be seen.
+            _log.warning("slot extraction returned no JSON; first 200 chars: %r",
+                         (reply or "")[:200])
             return {}
-        return {k: v.strip() for k, v in found[0].items()
-                if k in SLOTS and isinstance(v, str) and v.strip()}
+        got = {k: v.strip() for k, v in found[0].items()
+               if k in SLOTS and isinstance(v, str) and v.strip()}
+        _log.info("slot extraction found %d of %d: %s",
+                  len(got), len(SLOTS), ", ".join(sorted(got)) or "nothing")
+        return got
 
     def reformat_spec(self, text: str, owner: str = "") -> Optional[dict]:
         """Ask for the same design back as JSON. One cheap call, no redesign.

@@ -1504,6 +1504,31 @@ def test_interview_progress():
         "  - Toolsets: [file]\n  - Model Tier: Cheap\n"
         "Are these details satisfactory?")
     check("a markdown design is recognised too", _lls(markdown_spec), True)
+
+    # And an indented outline that never uses the word "sub-agent" at all —
+    # it names a supervisor, who manages whom, and each agent's model_tier.
+    outline_spec = (
+        "Understood. Let's build the team based on your requirements.\n"
+        "supervisor        the entry point\n"
+        "finance           manages: [\"revenue\", \"costs\"]\n"
+        "  revenue         a worker, with file, reasoning: medium, "
+        "model_tier: capable\n"
+        "  costs           a worker, with file, reasoning: medium, "
+        "model_tier: capable\n"
+        "operations        manages: [\"stock\"]\n"
+        "  stock           a worker, with file, reasoning: medium, "
+        "model_tier: capable\n"
+        "market_research   manages: []\n"
+        "  research        a worker, with browser, reasoning: high, "
+        "model_tier: capable\n"
+        "writing           manages: []\n"
+        "  writer          a worker, with file, reasoning: medium, "
+        "model_tier: capable\n"
+        "Would this structure meet your needs?")
+    check("an indented outline is recognised", _lls(outline_spec), True)
+    check("prose about picking toolsets is not",
+          _lls("I will pick the toolsets and reasoning for each agent once "
+               "I know your steps. " * 6), False)
     check("a long sentence about agents is not",
           _lls("I'll decide the sub-agents and their toolsets once I know "
                "your steps, and set the reasoning per agent then. " * 5),
