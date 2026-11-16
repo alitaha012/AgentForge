@@ -346,12 +346,32 @@ def as_progress(filled: Dict[str, str]) -> dict:
 
 def extract_spec(text: str) -> Optional[dict]:
     m = _SPEC_BLOCK.search(text) or _JSON_FENCE.search(text)
-    if not m:
-        return None
-    try:
-        return json.loads(m.group(1))
-    except json.JSONDecodeError:
-        return None
+    if m:
+        try:
+            return json.loads(m.group(1))
+        except json.JSONDecodeError:
+            pass
+    # Tags forgotten, but the JSON is there. Same rescue as the progress
+    # block: brace-match around a key only a spec has.
+    for key in ("main_agent", "team_name"):
+        found = _json_around(text, key)
+        if found and isinstance(found[0], dict) and found[0].get("main_agent"):
+            return found[0]
+    return None
+
+
+def looks_like_spec(text: str) -> bool:
+    """A reply that is plainly a team design but is not JSON.
+
+    The model has written the spec out as YAML, or as a prose outline, with
+    no tags. There is nothing to parse, and left alone the whole thing is
+    printed into the chat as the architect's answer — which is what the user
+    sees instead of a team.
+    """
+    low = text.lower()
+    return ("sub_agents" in low
+            and ("system_prompt" in low or "main_agent" in low)
+            and extract_spec(text) is None)
 
 
 # Lines a model leaves behind when it half-remembers the format.
@@ -364,9 +384,10 @@ def strip_blocks(text: str) -> str:
     text = _PROGRESS_BLOCK.sub("", text)
     # An untagged progress object, removed where it actually sits rather
     # than left in the chat pretending to be something the architect said.
-    found = _json_around(text, "filled")
-    if found:
-        text = text[:found[1]] + text[found[2]:]
+    for key in ("filled", "main_agent"):
+        found = _json_around(text, key)
+        if found:
+            text = text[:found[1]] + text[found[2]:]
     text = _JSON_FENCE.sub("", text)
     text = _STRAY_KEY.sub("", text)
     return "\n".join(l for l in text.split("\n")).strip()
@@ -400,6 +421,26 @@ fence, no explanation:
 Include a key only when the USER has actually said it, in their own words
 condensed to one short line. Omit every key they have not answered. Do not
 infer, do not guess, and never invent a key that is not one of the seven."""
+
+
+# The model wrote a real design in the wrong shape. Asking it to think again
+# would throw the design away; asking it to retype the same thing as JSON
+# keeps the work and fixes only the packaging.
+_REFORMAT_PROMPT = """Below is a team specification written in the wrong \
+format. Re-emit exactly the same specification as ONE JSON object inside \
+<spec></spec> tags.
+
+Keep every name, prompt, toolset, skill and number exactly as written. Do not
+add agents, remove agents, rename anything or improve any wording. You are
+reformatting, not designing.
+
+Required keys: team_name, summary, main_agent {name, goal, system_prompt,
+reasoning, max_delegation_depth, max_turns_per_run}, sub_agents [{name, role,
+system_prompt, toolsets, skills, reasoning, model_tier, timeout_s, manages,
+inputs, outputs}], handoff_rules [{from, to, when}], missing_credentials,
+unsupported_requests.
+
+Output the tags and the JSON, nothing else."""
 
 
 class Architect:
@@ -437,6 +478,25 @@ class Architect:
             return {}
         return {k: v.strip() for k, v in found[0].items()
                 if k in SLOTS and isinstance(v, str) and v.strip()}
+
+    def reformat_spec(self, text: str, owner: str = "") -> Optional[dict]:
+        """Ask for the same design back as JSON. One cheap call, no redesign.
+
+        Silent on failure: this is a rescue, and a rescue that raises is
+        worse than the problem it was sent to fix.
+        """
+        try:
+            reply = self.runtime.chat(
+                [{"role": "system", "content": _REFORMAT_PROMPT},
+                 {"role": "user", "content": text[:16000]}],
+                temperature=0, max_tokens=3000,
+                role="interview", stage="design", reasoning="low",
+                profile=(profiles.for_role(owner, "interview") or ""
+                         if owner else ""),
+            )
+        except Exception:
+            return None
+        return extract_spec(reply or "")
 
     @staticmethod
     def _designing(history: List[Dict[str, str]], user_message: str) -> bool:
@@ -542,6 +602,12 @@ class Architect:
             merged.update(self.extract_slots(history, owner))
         progress = as_progress(merged)
         raw = extract_spec(reply)
+        rescued = False
+        if raw is None and looks_like_spec(reply):
+            # A real design, written as YAML or an outline. Without this the
+            # whole thing is printed into the chat and no team is built.
+            raw = self.reformat_spec(reply, owner)
+            rescued = raw is not None
         if raw is None:
             return strip_blocks(reply), None, [], history, progress
 
@@ -553,7 +619,11 @@ class Architect:
                     history, progress)
 
         issues = validate_spec(spec, REGISTRY)
-        text = strip_blocks(reply) or f"Here is the team I propose for '{spec.team_name}'."
+        # When the reply WAS the spec in the wrong shape, there is no prose
+        # in it to show — printing it would put the raw YAML in the chat,
+        # which is the thing we just rescued the user from.
+        leftover = "" if rescued else strip_blocks(reply)
+        text = leftover or f"Here is the team I propose for '{spec.team_name}'."
         return text, spec, issues, history, progress
 
     def repair(self, history: List[Dict[str, str]], issues: List[ValidationIssue],

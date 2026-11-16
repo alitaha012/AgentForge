@@ -1191,6 +1191,78 @@ def test_interview_progress():
     check("an extractor that dies does not break the turn", p4["filled"], {})
     check("the turn still answers", p4["missing"], list(SLOTS))
 
+    # --- a spec written in the wrong shape -------------------------------
+    # It emitted the whole design as YAML with no <spec> tags, so nothing
+    # parsed, no team was built, and the raw outline was printed into the
+    # chat as the architect's answer.
+    from backend.features.interview.architect import (
+        looks_like_spec as _lls, extract_spec as _es)
+
+    YAML_SPEC = ('you decide\nmain_agent: supervisor\n'
+                 'system_prompt: "Generate the board pack."\nreasoning: high\n'
+                 'sub_agents:\n- name: data_analyst\n  role: Analyze CSVs\n'
+                 '  system_prompt: "Analyze them."\n  toolsets: [file]\n'
+                 '  skills: [csv_analytics]\nhandoff_rules: []\n')
+    check("a YAML spec is recognised, not parsed", _lls(YAML_SPEC), True)
+    check("and nothing is extracted from it", _es(YAML_SPEC), None)
+
+    GOOD = {"team_name": "nour_power_board_pack", "summary": "x",
+            "main_agent": {"name": "supervisor", "goal": "g",
+                           "system_prompt": "s" * 40},
+            "sub_agents": [{"name": "data_analyst", "role": "r",
+                            "system_prompt": "s" * 40, "toolsets": ["file"],
+                            "skills": ["microsoft-office"]}]}
+
+    class Yamler:
+        def __init__(self): self.calls = []
+        def chat(self, messages, **kw):
+            self.calls.append(1)
+            if "wrong format" in messages[0]["content"]:
+                return "<spec>" + json.dumps(GOOD) + "</spec>"
+            return YAML_SPEC
+        def health(self): return {"ok": True}
+
+    ry = Yamler()
+    txt, sp, _, _, _ = Architect(ry).turn([], "you decide")
+    check("the design is rescued", sp is not None and sp.team_name,
+          "nour_power_board_pack")
+    check("it cost one reformat call", len(ry.calls), 2)
+    check("and the YAML does not reach the chat",
+          "sub_agents" in txt, False, txt[:80])
+    check("the user is told what was proposed",
+          txt.startswith("Here is the team"), True, txt[:60])
+
+    class Untagged:
+        def __init__(self): self.calls = []
+        def chat(self, messages, **kw):
+            self.calls.append(1)
+            return "Here it is:\n" + json.dumps(GOOD)
+        def health(self): return {"ok": True}
+
+    ru = Untagged()
+    _, sp2, _, _, _ = Architect(ru).turn([], "you decide")
+    check("untagged JSON needs no reformat", sp2 is not None, True)
+    check("and costs nothing extra", len(ru.calls), 1)
+
+    # --- invented skills ---------------------------------------------------
+    # Toolsets were checked; skills were not, so "csv_analytics" passed
+    # validation and failed later as `-s csv_analytics` on the command line.
+    from backend.features.teams.schema import (TeamSpec as _TS,
+                                               validate_spec as _vs)
+    from backend.features.tools.registry import REGISTRY as _R
+    bad = _TS.model_validate({
+        "team_name": "t",
+        "main_agent": {"name": "supervisor", "goal": "g",
+                       "system_prompt": "s" * 40},
+        "sub_agents": [{"name": "data_analyst", "role": "r",
+                        "system_prompt": "s" * 40, "toolsets": ["file"],
+                        "skills": ["csv_analytics", "microsoft-office"]}]})
+    errs = [i.message for i in _vs(bad, _R) if i.level == "error"]
+    check("an invented skill is an error",
+          any("csv_analytics" in e for e in errs), True, str(errs))
+    check("a real skill beside it is not",
+          any("microsoft-office" in e for e in errs), False, str(errs))
+
     # --- a slot, once answered, stays answered ----------------------------
     a2 = Architect(Replay([
         block(outcome="a board pack", deliverable="a Word document"),

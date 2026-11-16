@@ -194,6 +194,7 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
 
     known = set(registry.tool_names())
     known_toolsets = set(registry.toolset_names())
+    known_skills = set(getattr(registry, "skill_names", lambda: [])())
     for a in spec.sub_agents:
         for t in a.tools:
             if t not in known:
@@ -208,6 +209,22 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
                     ValidationIssue(
                         level="error",
                         message=f"{a.name} requests unknown Hermes toolset '{ts}'",
+                    )
+                )
+        # Skills were never checked, so an invented one — "csv_analytics",
+        # "word_document" — passed validation and failed later as `-s <name>`
+        # on the command line, where the reason is much harder to see.
+        for sk in a.skills:
+            if known_skills and sk not in known_skills:
+                near = [k for k in sorted(known_skills)
+                        if sk.replace("_", "-").lower() in k
+                        or k in sk.replace("_", "-").lower()]
+                hint = f" Did you mean {near[0]}?" if near else ""
+                issues.append(
+                    ValidationIssue(
+                        level="error",
+                        message=f"{a.name} requests unknown Hermes skill "
+                                f"'{sk}'.{hint}",
                     )
                 )
         if a.memory_enabled and a.toolsets and "file" not in a.toolsets:
