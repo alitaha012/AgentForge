@@ -121,6 +121,36 @@ class ValidationIssue(BaseModel):
     message: str
 
 
+# The names a model invents are almost always a toolset it already has.
+# Saying which one turns a dead end into a one-word correction.
+_SKILL_IS_REALLY_A_TOOLSET = {
+    "file": ("file_read", "file_write", "read_file", "write_file", "filesystem",
+             "file_access", "csv_read", "csv_analytics", "csv_analysis"),
+    "web": ("web_search", "search", "websearch", "internet_search",
+            "web_browsing", "news_search"),
+    "code_execution": ("data_calculation", "calculation", "compute", "python",
+                       "code", "math", "analytics", "data_analysis"),
+    "vision": ("image_analysis", "image_read", "ocr", "photo_analysis",
+               "vision_analysis"),
+    "browser": ("browser_automation", "navigate", "scraping"),
+}
+
+
+def _skill_hint(name: str, known: set) -> str:
+    """Why an invented skill name is wrong, and what to use instead."""
+    flat = name.strip().lower().replace("-", "_")
+    for toolset, aliases in _SKILL_IS_REALLY_A_TOOLSET.items():
+        if flat in aliases:
+            return (f" That is not a skill — it is the '{toolset}' toolset. "
+                    f"Put '{toolset}' in toolsets and leave it out of skills.")
+    dashed = flat.replace("_", "-")
+    near = [k for k in sorted(known) if dashed in k or k in dashed]
+    if near:
+        return f" Did you mean '{near[0]}'?"
+    return (" Skills are optional: leave the field empty unless a listed "
+            "skill applies.")
+
+
 def org_errors(spec: "TeamSpec") -> List[str]:
     """Check the management tree: every edge real, one boss each, no cycles,
     and no deeper than the supervisor allows."""
@@ -216,15 +246,11 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
         # on the command line, where the reason is much harder to see.
         for sk in a.skills:
             if known_skills and sk not in known_skills:
-                near = [k for k in sorted(known_skills)
-                        if sk.replace("_", "-").lower() in k
-                        or k in sk.replace("_", "-").lower()]
-                hint = f" Did you mean {near[0]}?" if near else ""
                 issues.append(
                     ValidationIssue(
                         level="error",
                         message=f"{a.name} requests unknown Hermes skill "
-                                f"'{sk}'.{hint}",
+                                f"'{sk}'.{_skill_hint(sk, known_skills)}",
                     )
                 )
         if a.memory_enabled and a.toolsets and "file" not in a.toolsets:

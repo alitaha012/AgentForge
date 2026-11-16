@@ -1276,6 +1276,60 @@ def test_interview_progress():
     check("a real skill beside it is not",
           any("microsoft-office" in e for e in errs), False, str(errs))
 
+    # The names a model invents are almost always a toolset it already has.
+    # "unknown skill 'file_read'" alone is a dead end; naming the toolset
+    # turns it into a one-word correction.
+    confused = _TS.model_validate({
+        "team_name": "t",
+        "main_agent": {"name": "supervisor", "goal": "g",
+                       "system_prompt": "s" * 40},
+        "sub_agents": [{"name": "data_gatherer", "role": "r",
+                        "system_prompt": "s" * 40, "toolsets": ["file"],
+                        "skills": ["file_read", "data_calculation",
+                                   "web_search", "image_analysis"]}]})
+    msgs = " ".join(i.message for i in _vs(confused, _R) if i.level == "error")
+    check("file_read points at the file toolset",
+          "it is the 'file' toolset" in msgs, True, msgs[:120])
+    check("data_calculation points at code_execution",
+          "it is the 'code_execution' toolset" in msgs, True)
+    check("web_search points at web", "it is the 'web' toolset" in msgs, True)
+    check("image_analysis points at vision",
+          "it is the 'vision' toolset" in msgs, True)
+
+    unknown = _TS.model_validate({
+        "team_name": "t",
+        "main_agent": {"name": "supervisor", "goal": "g",
+                       "system_prompt": "s" * 40},
+        "sub_agents": [{"name": "w", "role": "r", "system_prompt": "s" * 40,
+                        "toolsets": ["file"], "skills": ["document_creation"]}]})
+    um = " ".join(i.message for i in _vs(unknown, _R) if i.level == "error")
+    check("an unrecognised one says skills are optional",
+          "Skills are optional" in um, True, um[:120])
+
+    # A repair has to see the full catalogue. It was running on the lean
+    # prompt — names with no descriptions — because progress was 2 of 7, so
+    # it re-emitted the same invented names it had just been told were wrong.
+    class Repairer:
+        def __init__(self): self.prompts = []
+        def chat(self, messages, **kw):
+            self.prompts.append(messages[0]["content"])
+            return "ok"
+        def health(self): return {"ok": True}
+
+    rp = Repairer()
+    arch = Architect(rp)
+    arch.repair([], [type("I", (), {"level": "error",
+                                    "message": "w requests unknown Hermes "
+                                               "skill 'file_read'."})()])
+    check("a repair makes exactly one call", len(rp.prompts), 1,
+          "the slot extractor must not run on our own repair message")
+    sent = rp.prompts[0]
+    check("a repair gets the full catalogue",
+          "TOOLSETS (grant with" in sent, True, sent[:120])
+    check("the prompt explains toolsets are not skills",
+          "TOOLSETS ARE NOT SKILLS" in sent, True)
+    check("and warns about tts", "text to SPEECH" in sent, True)
+
     # --- the rescue must not fire on a greeting --------------------------
     # The first version asked only for "sub_agents" plus one other word, so
     # the reply to "hello" was sent off to be reformatted and came back an

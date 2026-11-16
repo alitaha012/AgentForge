@@ -155,6 +155,25 @@ SPEC FORMAT (exact keys):
 }}
 </spec>
 
+TOOLSETS ARE NOT SKILLS
+A toolset is a capability the agent is granted. A skill is a packaged
+procedure from the list above, and it is optional — most agents need none.
+
+The common mistake is inventing a skill for something that is already a
+toolset. Reading a file is the "file" toolset, not a "file_read" skill.
+Searching the web is the "web" toolset, not a "web_search" skill. Doing
+arithmetic is the "code_execution" toolset, not a "data_calculation" skill.
+Writing a document is the "file" toolset, with the "microsoft-office" skill
+only if it must be a .docx or .xlsx.
+
+Only ever use a skill name that appears in the list above, copied exactly.
+If nothing in the list fits, leave "skills" empty. An invented name is not a
+near miss — it is passed to Hermes as `-s <name>` and the agent fails.
+
+Watch two in particular: "tts" is text to SPEECH, for making audio, and has
+nothing to do with writing documents. "skills" as a toolset only lets an
+agent browse the skill catalogue; it does not grant any skill.
+
 MEMORY
 An agent's memory is a file beside its instructions, so "memory_enabled": true
 is only meaningful on an agent that also has the "file" toolset. Give it both,
@@ -579,7 +598,7 @@ class Architect:
 
     def turn(self, history: List[Dict[str, str]], user_message: str,
              owner: str = "", files: Optional[List[dict]] = None,
-             allowed: Optional[set] = None
+             allowed: Optional[set] = None, force_design: bool = False
              ) -> Tuple[str, Optional[TeamSpec], List[ValidationIssue],
                         List[Dict[str, str]], Optional[dict]]:
         """Returns (assistant_text, spec_or_None, issues, history, progress)."""
@@ -587,7 +606,7 @@ class Architect:
         # Asking the next question is cheap thinking; designing the team is not.
         # Spending full reasoning effort on "what format do you want?" is what
         # made the interview feel slow.
-        designing = self._designing(history, user_message)
+        designing = force_design or self._designing(history, user_message)
         # Files the person has already dropped in. Telling the architect what
         # exists stops it asking for names the user has literally handed over,
         # and lets it grant `vision` to whoever has to look at an image.
@@ -664,7 +683,9 @@ class Architect:
         # The turn credited nothing new, but the user clearly said something.
         # Either the block never arrived or it missed what was in front of
         # it; ask the extractor, whose only job is to read.
-        if len(merged) == len(prior) and len(user_message.strip()) >= 80:
+        if (not force_design
+                and len(merged) == len(prior)
+                and len(user_message.strip()) >= 80):
             merged.update(self.extract_slots(history, owner))
         progress = as_progress(merged)
         raw = extract_spec(reply)
@@ -701,9 +722,24 @@ class Architect:
                           List[Dict[str, str]], Optional[dict]]:
         """Feed validation errors back to the Architect for one correction pass."""
         problems = "\n".join(f"- {i.message}" for i in issues if i.level == "error")
+        note = ""
+        joined = problems.lower()
+        if "unknown hermes skill" in joined:
+            note += ("\n\nThe ONLY skill names that exist are:\n"
+                     + ", ".join(sorted(REGISTRY.skill_names()))
+                     + "\nCopy one of those exactly, or leave \"skills\" empty. "
+                       "Do not invent a name for something that is already a "
+                       "toolset — reading files is the \"file\" toolset, "
+                       "searching is \"web\", arithmetic is \"code_execution\".")
+        if "unknown hermes toolset" in joined:
+            note += ("\n\nThe ONLY toolset names that exist are:\n"
+                     + ", ".join(sorted(REGISTRY.toolset_names())))
         return self.turn(
             history,
-            "The spec you produced failed validation:\n" + problems +
-            "\nEmit the full corrected spec inside <spec></spec>. Do not ask me anything.",
+            "The spec you produced failed validation:\n" + problems + note +
+            "\n\nEmit the full corrected spec inside <spec></spec>. Change only "
+            "what the problems above name; keep every other value as it was. "
+            "Do not ask me anything.",
             owner,
+            force_design=True,   # a correction needs the full catalogue
         )
