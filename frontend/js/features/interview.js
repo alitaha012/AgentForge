@@ -15,6 +15,18 @@ function stageProgress() {
 }
 
 /* ---------------------------------------------------------------- build mode */
+/* A session id, opening one if the page does not have it.
+
+   newSession() clears the conversation, which is right when the user asks
+   to start over and wrong when we are halfway through sending a message.
+   This only fetches an id. */
+async function ensureSession() {
+  if (sessionId) return sessionId;
+  const r = await jpost("/api/session", {});
+  sessionId = r.session_id;
+  return sessionId;
+}
+
 async function newSession() {
   const r = await jpost("/api/session", {});
   sessionId = r.session_id; spec = null; issues = []; progress = null; built = null;
@@ -36,7 +48,23 @@ async function sendBuild(text) {
   const ph = bubble("architect", "…");
   stage("thinking", "Thinking that through…", "");
   try {
-    const r = await jpost("/api/chat", { session_id: sessionId, message: text });
+    await ensureSession();
+    let r;
+    try {
+      r = await jpost("/api/chat", { session_id: sessionId, message: text });
+    } catch (e) {
+      // The server does not know this session: it restarted, or the
+      // database was replaced under us. Open a fresh one and send again
+      // rather than leaving the person with a dead composer. Say so,
+      // because the architect has lost the thread and they need to know
+      // why it is suddenly asking from the start.
+      if (e.status !== 404 && e.status !== 422) throw e;
+      sessionId = null;
+      await ensureSession();
+      bubble("system", "The server had lost this conversation, so I started a "
+                     + "fresh one. You may need to repeat the last thing you said.");
+      r = await jpost("/api/chat", { session_id: sessionId, message: text });
+    }
     ph.textContent = r.reply || "(no reply)";
     if (r.took_ms) {
       const s = (r.took_ms / 1000).toFixed(1);

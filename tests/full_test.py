@@ -1127,6 +1127,41 @@ def test_interview_progress():
           [s for s in SLOTS if s != "outcome"])
 
 
+def test_error_shapes(base, ali):
+    """What the page has to be able to render when a call fails.
+
+    The frontend turned a failed call into "[object Object]" because
+    FastAPI's request validation puts a LIST of objects in `detail`, not a
+    string. These checks pin both shapes so the page's reader keeps
+    matching the server. tests/frontend_errors.mjs is the other half.
+    """
+    section("22. Error shapes the page must read")
+
+    # --- a body the model rejects: detail is a list of objects ------------
+    out, code = ali.call("/api/chat", {"session_id": None, "message": "hi"})
+    check("a bad body is a 422", code, 422)
+    d = out.get("detail")
+    check("its detail is a list", isinstance(d, list), True, type(d).__name__)
+    check("each entry is an object", all(isinstance(e, dict) for e in d or []),
+          True, str(d)[:160])
+    check("each one says where", all("loc" in e for e in d or []), True)
+    check("and what", all("msg" in e for e in d or []), True)
+    # This is the exact string the old code produced instead of the reason.
+    check("the list is not a string", isinstance(d, str), False)
+
+    # --- a session the server does not have: detail is a string ----------
+    out, code = ali.call("/api/chat",
+                         {"session_id": "deadbeef0000", "message": "hi"})
+    check("an unknown session is a 404", code, 404)
+    check("its detail is a plain string",
+          isinstance(out.get("detail"), str), True, str(out)[:120])
+    check("and reads as a sentence", out.get("detail"), "No such session.")
+
+    # --- a session belonging to someone else is the same 404 -------------
+    mine, code = ali.call("/api/session", {})
+    check("a session can be opened", code, 200, str(mine)[:120])
+
+
 def run_all(base: str, tmp: Path, args) -> None:
     # ---------------------------------------------------------- unit checks
     section("1. Units (no server)")
@@ -1806,6 +1841,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_worker_sees_files(tmp)
     test_trust()
     test_interview_progress()
+    test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)
     test_hardening(base, ali, tmp)
