@@ -1198,11 +1198,24 @@ def test_interview_progress():
     from backend.features.interview.architect import (
         looks_like_spec as _lls, extract_spec as _es)
 
+    # Long enough and marked enough to be a design rather than a sentence
+    # that mentions one — the detector is deliberately hard to trigger.
     YAML_SPEC = ('you decide\nmain_agent: supervisor\n'
-                 'system_prompt: "Generate the board pack."\nreasoning: high\n'
-                 'sub_agents:\n- name: data_analyst\n  role: Analyze CSVs\n'
-                 '  system_prompt: "Analyze them."\n  toolsets: [file]\n'
-                 '  skills: [csv_analytics]\nhandoff_rules: []\n')
+                 'system_prompt: "Generate the board pack for Nour Power by '
+                 'reading the CSV files and the meter photos."\n'
+                 'reasoning: high\nmodel_tier: capable\n'
+                 'max_delegation_depth: 2\n'
+                 'sub_agents:\n- name: data_analyst\n'
+                 '  role: Analyze the CSV files and the meter photos\n'
+                 '  system_prompt: "Read every CSV in the workspace and '
+                 'report the rows behind each figure."\n'
+                 '  toolsets: [file]\n  skills: [csv_analytics]\n'
+                 '  reasoning: medium\n  model_tier: capable\n'
+                 '- name: report_writer\n  role: Write the board pack\n'
+                 '  system_prompt: "Compile the figures into a four page '
+                 'document and leave it in the workspace."\n'
+                 '  toolsets: [file]\n  reasoning: high\n'
+                 'handoff_rules: []\n')
     check("a YAML spec is recognised, not parsed", _lls(YAML_SPEC), True)
     check("and nothing is extracted from it", _es(YAML_SPEC), None)
 
@@ -1262,6 +1275,73 @@ def test_interview_progress():
           any("csv_analytics" in e for e in errs), True, str(errs))
     check("a real skill beside it is not",
           any("microsoft-office" in e for e in errs), False, str(errs))
+
+    # --- the rescue must not fire on a greeting --------------------------
+    # The first version asked only for "sub_agents" plus one other word, so
+    # the reply to "hello" was sent off to be reformatted and came back an
+    # empty skeleton. The user was shown four Pydantic errors and a link to
+    # pydantic.dev for a team they never asked for. A false positive here is
+    # worse than a miss: a miss shows stray text, this manufactures a broken
+    # team out of nothing.
+    from backend.features.interview.architect import (
+        _spec_has_substance as _subst, _parse_problems as _probs)
+
+    check("a greeting is not a spec",
+          _lls("Hi! Let's start. What outcome are you aiming for?"), False)
+    check("merely naming sub_agents is not a spec",
+          _lls("I'll work out the sub_agents once I know the steps."), False)
+    check("a two-line fragment is not a spec",
+          _lls("main_agent: supervisor\nsub_agents: []"), False)
+    real_yaml = ('main_agent: supervisor\nsystem_prompt: "Generate the board '
+                 'pack for Nour Power by reading the CSVs."\nreasoning: high\n'
+                 'model_tier: capable\nsub_agents:\n- name: data_analyst\n'
+                 '  role: Analyze the CSV files\n  system_prompt: "Read every '
+                 'CSV in the workspace and report the rows."\n'
+                 '  toolsets: [file]\n  skills: [microsoft-office]\n'
+                 '  reasoning: medium\n- name: report_writer\n'
+                 '  role: Write the document\n  system_prompt: "Compile it '
+                 'all into a four page document."\n  toolsets: [file]\n'
+                 'handoff_rules: []\n')
+    check("a real YAML design still is", _lls(real_yaml), True)
+
+    hollow = {"team_name": "", "main_agent": {"name": "", "goal": ""},
+              "sub_agents": [{"name": "", "manages": ""}],
+              "missing_credentials": False, "unsupported_requests": False}
+    check("a hollow reformat is rejected", _subst(hollow), False)
+    check("a reformat with no sub-agents is rejected",
+          _subst({"main_agent": {"name": "s"}, "sub_agents": []}), False)
+    check("a real one is accepted",
+          _subst({"main_agent": {"name": "supervisor"},
+                  "sub_agents": [{"name": "analyst"}]}), True)
+
+    try:
+        _TS.model_validate(hollow)
+        msgs = []
+    except Exception as exc:
+        msgs = _probs(exc)
+    check("a parse failure reads as sentences", len(msgs) > 0, True)
+    check("with no pydantic links",
+          any("pydantic.dev" in m for m in msgs), False, str(msgs[:2]))
+    check("and no type= noise",
+          any("[type=" in m for m in msgs), False, str(msgs[:2]))
+
+    class Greeter:
+        def __init__(self): self.calls = []
+        def chat(self, messages, **kw):
+            self.calls.append(1)
+            if "wrong format" in messages[0]["content"]:
+                return ('<spec>{"team_name":"","main_agent":{"name":""},'
+                        '"sub_agents":[{"name":""}]}</spec>')
+            return "Hi there! What outcome are you aiming for with this team?"
+        def health(self): return {"ok": True}
+
+    rg = Greeter()
+    gtext, gspec, gissues, _, _ = Architect(rg).turn([], "hello")
+    check("a greeting builds no team", gspec is None, True)
+    check("and raises no errors", gissues, [])
+    check("and costs no reformat call", len(rg.calls), 1)
+    check("the user just sees the greeting",
+          gtext.startswith("Hi there!"), True, gtext[:50])
 
     # --- a slot, once answered, stays answered ----------------------------
     a2 = Architect(Replay([

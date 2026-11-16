@@ -360,18 +360,52 @@ def extract_spec(text: str) -> Optional[dict]:
     return None
 
 
+# Enough of these, in a long enough reply, to be a design rather than a
+# sentence that happens to mention one.
+_SPEC_MARKERS = ("sub_agents", "main_agent", "system_prompt", "toolsets",
+                 "handoff_rules", "model_tier", "reasoning")
+
+
 def looks_like_spec(text: str) -> bool:
     """A reply that is plainly a team design but is not JSON.
 
     The model has written the spec out as YAML, or as a prose outline, with
-    no tags. There is nothing to parse, and left alone the whole thing is
-    printed into the chat as the architect's answer — which is what the user
-    sees instead of a team.
+    no tags. Left alone the whole thing is printed into the chat as the
+    architect's answer, and no team is built.
+
+    Deliberately hard to trigger. An earlier version asked only for
+    "sub_agents" and one other word, and fired on the reply to "hello" —
+    which sent a greeting off to be reformatted and came back as an empty
+    skeleton full of validation errors. A false positive here is worse than
+    a miss: a miss shows the user some stray text, a false positive
+    manufactures a broken team out of nothing.
     """
     low = text.lower()
-    return ("sub_agents" in low
-            and ("system_prompt" in low or "main_agent" in low)
+    hits = sum(1 for m in _SPEC_MARKERS if m in low)
+    return (hits >= 4
+            and len(text) >= 400
+            and "sub_agents" in low
             and extract_spec(text) is None)
+
+
+def _spec_has_substance(raw) -> bool:
+    """A reformat that came back hollow is not a rescue.
+
+    The model will happily fill the template with empty strings and `false`
+    when it has nothing to say. That parses as an object, fails Pydantic,
+    and the user is shown a wall of validation errors for a team they never
+    asked for.
+    """
+    if not isinstance(raw, dict):
+        return False
+    main = raw.get("main_agent")
+    if not isinstance(main, dict) or not str(main.get("name") or "").strip():
+        return False
+    subs = raw.get("sub_agents")
+    if not isinstance(subs, list) or not subs:
+        return False
+    return all(isinstance(a, dict) and str(a.get("name") or "").strip()
+               for a in subs)
 
 
 # Lines a model leaves behind when it half-remembers the format.
@@ -395,6 +429,38 @@ def strip_blocks(text: str) -> str:
 
 # kept for callers that only strip the spec
 strip_spec = strip_blocks
+
+
+def _parse_problems(e: Exception) -> List[str]:
+    """Pydantic's complaint, as sentences.
+
+    Its own rendering is four paragraphs of type names and links to
+    pydantic.dev, which is the right thing for a developer reading a
+    traceback and the wrong thing in a chat panel.
+    """
+    errs = getattr(e, "errors", None)
+    if not callable(errs):
+        return [f"The team description could not be read: {str(e)[:200]}"]
+    try:
+        raw = errs()
+    except Exception:
+        return [f"The team description could not be read: {str(e)[:200]}"]
+
+    out: List[str] = []
+    for err in raw[:6]:
+        loc = ".".join(str(p) for p in err.get("loc", ()))
+        kind = err.get("type", "")
+        if kind == "missing":
+            out.append(f"{loc or 'the spec'} is missing")
+        elif kind.endswith("_type"):
+            got = err.get("input")
+            shown = "nothing" if got in ("", None) else repr(got)[:40]
+            out.append(f"{loc} has the wrong kind of value ({shown})")
+        else:
+            out.append(f"{loc}: {err.get('msg', 'is not valid')}")
+    if len(raw) > 6:
+        out.append(f"...and {len(raw) - 6} more")
+    return out or [f"The team description could not be read: {str(e)[:200]}"]
 
 
 # One job, one call. Asking a turn to hold a conversation AND emit a strict
@@ -607,6 +673,8 @@ class Architect:
             # A real design, written as YAML or an outline. Without this the
             # whole thing is printed into the chat and no team is built.
             raw = self.reformat_spec(reply, owner)
+            if not _spec_has_substance(raw):
+                raw = None
             rescued = raw is not None
         if raw is None:
             return strip_blocks(reply), None, [], history, progress
@@ -614,7 +682,8 @@ class Architect:
         try:
             spec = TeamSpec.model_validate(raw)
         except Exception as e:
-            issues = [ValidationIssue(level="error", message=f"spec did not parse: {e}")]
+            issues = [ValidationIssue(level="error", message=m)
+                      for m in _parse_problems(e)]
             return (strip_blocks(reply) or "Let me correct that.", None, issues,
                     history, progress)
 
