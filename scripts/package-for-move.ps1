@@ -49,9 +49,9 @@ Write-Host "$copied files collected."
 # What went, so you can check before you carry it anywhere
 Write-Host ""
 Write-Host "Included:" -ForegroundColor Cyan
-foreach ($p in @("backend", "web", "tests", "teams", ".secrets",
-                 "agentforge.db", ".env", "requirements.txt",
-                 "hermes_catalogue.json", "run.ps1")) {
+foreach ($p in @("backend", "frontend", "tests", "scripts", "docs", "data",
+                 "teams", ".secrets", "backend\agentforge.db", ".env",
+                 "requirements.txt", "requirements", "run.ps1")) {
   $there = Test-Path (Join-Path $out $p)
   $mark  = if ($there) { "  yes" } else { "  --  (not present)" }
   "{0,-26} {1}" -f $p, $mark | Write-Host
