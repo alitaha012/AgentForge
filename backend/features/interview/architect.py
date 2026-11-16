@@ -155,6 +155,16 @@ SPEC FORMAT (exact keys):
 }}
 </spec>
 
+MEMORY
+An agent's memory is a file beside its instructions, so "memory_enabled": true
+is only meaningful on an agent that also has the "file" toolset. Give it both,
+or set "memory_enabled": false. An agent that holds memory it cannot open is
+the commonest thing to get wrong here.
+
+Most workers do not need memory at all. It earns its place when the agent
+should carry something between runs — a convention it learned, a correction
+the user made. A pure calculator or formatter should have it off.
+
 ORGANISATION SHAPE
 Most teams are flat: one supervisor and a few workers. Use a flat team unless
 the work genuinely has layers.

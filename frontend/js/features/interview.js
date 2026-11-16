@@ -125,6 +125,26 @@ function slotsHtml() {
   return `<div class="slots"><h3>Answered ${n} of ${SLOTS.length}</h3>${rows}</div>`;
 }
 
+/* The same checklist, once a team exists.
+
+   A finished team with "Answered 2 of 7" underneath it reads as a
+   contradiction — the panel looks like it is still gathering while the
+   build button is live. Either the questions were all answered, in which
+   case the list has done its job and goes away, or the architect designed
+   from less than it had, which is worth saying plainly once rather than
+   leaving the user to count checkmarks. */
+function slotsAfterSpec() {
+  if (!progress) return "";
+  const f = progress.filled || {}, missing = progress.missing || [];
+  const open = SLOTS.filter(s => !Object.prototype.hasOwnProperty.call(f, s)
+                                 || missing.includes(s));
+  if (!open.length) return "";
+  return `<div class="issue warning">Designed from ${SLOTS.length - open.length}
+    of ${SLOTS.length} answered — nothing was recorded for
+    ${open.map(esc).join(", ")}. Read the agents below before you create the
+    team, and say so in the chat if something is wrong.</div>`;
+}
+
 function wireSlots() {
   document.querySelectorAll(".slot.done").forEach(el =>
     el.addEventListener("click", () => el.classList.toggle("open")));
@@ -178,7 +198,8 @@ function renderSpec() {
   const gaps = (spec.unsupported_requests || []).length ? `
     <div class="issue warning">Not covered by available tools: ${spec.unsupported_requests.map(esc).join("; ")}</div>` : "";
   const openBrief = picked ? briefHtml(agentByName(spec, picked) || {}) : "";
-  $("right").innerHTML = openBrief + builtBox + iss + gaps + slotsHtml() + sup + subs + rules;
+  $("right").innerHTML = openBrief + builtBox + iss + gaps + slotsAfterSpec()
+                       + sup + subs + rules;
   wireSlots(); wireBrief();
 
   $("right").querySelectorAll("textarea[data-path]").forEach(ta => {

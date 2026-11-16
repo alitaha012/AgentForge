@@ -1119,6 +1119,10 @@ def test_interview_progress():
 
     check("the prompt insists on the tags",
           "tags are literal and required" in _p, True)
+    # Five agents came back with memory and no way to read it.
+    check("the prompt explains what memory needs",
+          'only meaningful on an agent that also has the "file" toolset' in _p,
+          True)
     check("and forbids agent names in the block",
           'Never "supervisor"' in _p, True)
 
