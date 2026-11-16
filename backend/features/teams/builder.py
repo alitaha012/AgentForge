@@ -230,7 +230,12 @@ def build(spec: TeamSpec, owner: str = "shared") -> Dict[str, object]:
 
     agent_dirs: Dict[str, str] = {}
     for a in spec.sub_agents:
-        d = root / "agents" / a.name
+        # safe_name, like every other path in this module. Without it an
+        # agent whose name is a valid identifier but not plain ASCII —
+        # "café_analyste", an Arabic name — got a folder that agent_dir()
+        # and remove_agent_dir() could not find, so its memory 404'd and
+        # deleting it failed silently.
+        d = root / "agents" / safe_name(a.name)
         d.mkdir(parents=True, exist_ok=True)
         (d / "AGENTS.md").write_text(_agents_md_for_sub(spec, a), encoding="utf-8")
         # Memory belongs to the agent: seed it once, then never overwrite it.

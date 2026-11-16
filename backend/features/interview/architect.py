@@ -363,6 +363,32 @@ def as_progress(filled: Dict[str, str]) -> dict:
     return {"filled": filled, "missing": missing, "ready": not missing}
 
 
+def with_progress(reply: str, filled: Dict[str, str]) -> str:
+    """The assistant's message, carrying the progress the SERVER settled on.
+
+    progress_so_far() rebuilds the panel each turn by re-reading the
+    progress blocks in history, so anything not written there does not
+    survive. The extractor's findings were only ever returned to the
+    caller, never stored — so a turn could show 7 of 7 and the next short
+    message would drop it to 0 of 7, because the chat model had never
+    emitted a block of its own.
+
+    Replacing the model's block with the merged one also means history
+    holds one authoritative record per turn rather than the model's guess.
+    """
+    body = _PROGRESS_BLOCK.sub("", reply)
+    found = _json_around(body, "filled")
+    if found:
+        body = body[:found[1]] + body[found[2]:]
+    block = ("<progress>\n"
+             + json.dumps({"filled": filled,
+                           "missing": [s for s in SLOTS if s not in filled],
+                           "ready": not [s for s in SLOTS if s not in filled]},
+                          ensure_ascii=False)
+             + "\n</progress>")
+    return body.rstrip() + "\n" + block
+
+
 def extract_spec(text: str) -> Optional[dict]:
     m = _SPEC_BLOCK.search(text) or _JSON_FENCE.search(text)
     if m:
@@ -388,6 +414,24 @@ _SPEC_MARKERS = ("subagent", "mainagent", "systemprompt", "toolset",
                  "handoffrule", "modeltier", "reasoning", "delegationdepth")
 
 _NOT_LETTERS = re.compile(r"[^a-z]+")
+
+# A confirmation is the whole message, not a phrase inside one. Anchored
+# for that reason: "I don't do it that way, and it needs confirmation from
+# finance" contains two of these and means the opposite of go.
+_AFFIRM = r"(ok(ay)?|yes|yep|yeah|sure|right|alright|great|perfect|absolutely)"
+_GO = (r"(confirm(ed|s)?|build( it| the team| them)?|go ahead|looks good|"
+       r"that'?s right|do it|make it|create it|proceed|go for it|ship it|"
+       r"sounds good)")
+_TAIL = r"[\s,.!]*(please|now|then|thanks|thank you)?[\s,.!]*$"
+
+# An explicit instruction to build, optionally prefixed by an affirmation:
+# "build it", "ok, confirm, build it". A bare "ok" or "yes" is deliberately
+# NOT enough — it is just as likely to be answering the question that was
+# asked, and when the requirements really are complete `ready` already makes
+# this a design turn without having to guess.
+_SAID_GO = re.compile(
+    r"^" + _AFFIRM + r"?[\s,.!]*" + _GO
+    + r"(?:[\s,.!]+" + _GO + r")*" + _TAIL)
 
 
 def _flatten(text: str) -> str:
@@ -452,7 +496,9 @@ def strip_blocks(text: str) -> str:
             text = text[:found[1]] + text[found[2]:]
     text = _JSON_FENCE.sub("", text)
     text = _STRAY_KEY.sub("", text)
-    return "\n".join(l for l in text.split("\n")).strip()
+    # Removing a block leaves the hole it was sitting in. Collapse runs of
+    # blank lines so the reply does not arrive full of gaps.
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 # kept for callers that only strip the spec
@@ -502,16 +548,16 @@ Decide which of these seven things the USER has told the assistant:
   outcome      what they want to be TRUE when the work is done — the state
                of the world, not the thing produced
   deliverable  the artifact or action that comes out, and its format
-
-These first two are different and must never carry the same words. "a
-monthly board pack without two days of manual work" is the outcome; "one
-Word document, about four pages" is the deliverable. If you can only find
-the artifact, the outcome is the reason they want it.
   steps        the distinct stages of the work
   sources      the data, files, systems or sites involved
   trigger      on demand, on a schedule, or on an event
   limits       rules, tone, budget, what must never happen
   success      how they will tell a good result from a bad one
+
+outcome and deliverable are different and must never carry the same words.
+"a monthly board pack without two days of manual work" is the outcome; "one
+Word document, about four pages" is the deliverable. If you can only find
+the artifact, the outcome is the reason they want it.
 
 Answer with ONE JSON object and nothing else — no prose, no tags, no code
 fence, no explanation:
@@ -562,15 +608,28 @@ class Architect:
         Failure is silent and returns nothing: this improves the answer, it
         must never be able to break the turn.
         """
-        convo = "\n\n".join(
-            f"{m['role'].upper()}: {m.get('content', '')}"
-            for m in history if m.get("role") in ("user", "assistant"))
+        # The user's messages are what this call is for, so they are kept
+        # whole and the assistant's are clipped. Truncating the transcript
+        # from the left — the obvious thing — throws away the FIRST message,
+        # which in practice is the long one where most slots were answered.
+        parts: List[str] = []
+        for m in history:
+            role = m.get("role")
+            if role == "user":
+                parts.append("USER: " + (m.get("content") or ""))
+            elif role == "assistant":
+                said = strip_blocks(m.get("content") or "")[:600]
+                if said:
+                    parts.append("ASSISTANT: " + said)
+        convo = "\n\n".join(parts)
+        if len(convo) > 14000:                 # keep the head, not the tail
+            convo = convo[:14000] + "\n\n[...later turns omitted]"
         if not convo.strip():
             return {}
         try:
             reply = self.runtime.chat(
                 [{"role": "system", "content": _EXTRACT_PROMPT},
-                 {"role": "user", "content": convo[-12000:]}],
+                 {"role": "user", "content": convo}],
                 temperature=0, max_tokens=700,
                 role="interview", stage="interview", reasoning="low",
                 profile=(profiles.for_role(owner, "interview") or ""
@@ -610,9 +669,12 @@ class Architect:
         Either the last progress block said every slot was answered, or the
         user is plainly telling us to go ahead.
         """
-        said_go = any(w in user_message.lower() for w in
-                      ("confirm", "build it", "go ahead", "looks good",
-                       "that's right", "yes please", "do it"))
+        # Whole words only, and only in a short message. As substrings these
+        # matched inside ordinary sentences — "I don't do it that way",
+        # "needs confirmation" — and quietly switched a gathering turn to
+        # full design effort.
+        said = user_message.strip().lower()
+        said_go = len(said) <= 60 and bool(_SAID_GO.match(said))
         # Accumulated, not "whatever the last block happened to say".
         return said_go or as_progress(progress_so_far(history))["ready"]
 
@@ -722,6 +784,9 @@ class Architect:
                 and len(user_message.strip()) >= 80):
             merged.update(self.extract_slots(history, owner))
         progress = as_progress(merged)
+        # Write what we settled on back into the turn we just stored, so the
+        # next turn starts from it instead of re-reading the model's guess.
+        history[-1]["content"] = with_progress(reply, merged)
         raw = extract_spec(reply)
         rescued = False
         if raw is None and looks_like_spec(reply):
@@ -768,7 +833,7 @@ class Architect:
         if "unknown hermes toolset" in joined:
             note += ("\n\nThe ONLY toolset names that exist are:\n"
                      + ", ".join(sorted(REGISTRY.toolset_names())))
-        return self.turn(
+        text, spec, new_issues, after, progress = self.turn(
             history,
             "The spec you produced failed validation:\n" + problems + note +
             "\n\nEmit the full corrected spec inside <spec></spec>. Change only "
@@ -777,3 +842,10 @@ class Architect:
             owner,
             force_design=True,   # a correction needs the full catalogue
         )
+        # The instruction above is ours, not the user's. Left in history it
+        # becomes something they appear to have said: it is replayed to the
+        # model every turn, read by the extractor as if it were a
+        # requirement, and shown back to them if the chat is ever reloaded.
+        # Keep the corrected answer, drop our side of the exchange.
+        kept = [m for m in after if m is not after[-2]]
+        return text, spec, new_issues, kept, progress

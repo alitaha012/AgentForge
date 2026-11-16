@@ -1017,6 +1017,46 @@ def main() -> int:
     return 1 if FAIL else 0
 
 
+def test_agent_name_paths():
+    """build() must write the folder the other helpers will look for.
+
+    It was the one place that used the raw agent name while agent_dir(),
+    remove_agent_dir() and the orchestrator all applied safe_name(). A name
+    the schema accepts but safe_name rewrites — any identifier that is not
+    plain ASCII — got a folder nobody else could find, so that agent's
+    memory 404'd and deleting it failed silently.
+    """
+    section("23. Agent folders")
+    import shutil
+    from pathlib import Path as _P
+    from backend.features.teams import builder as B
+    from backend.features.teams.schema import TeamSpec as _T
+
+    root = _P(tempfile.mkdtemp(prefix="af-names-"))
+    old_dir = B.TEAMS_DIR
+    B.TEAMS_DIR = root
+    try:
+        for name in ("data_reader", "café_analyste", "محلل_البيانات"):
+            spec = _T.model_validate({
+                "team_name": "t",
+                "main_agent": {"name": "supervisor", "goal": "g",
+                               "system_prompt": "s" * 40},
+                "sub_agents": [{"name": name, "role": "r",
+                                "system_prompt": "s" * 40,
+                                "toolsets": ["file"]}]})
+            B.build(spec, "ali")
+            d = _P(B.agent_dir("t", name, "ali"))
+            check(f"{name}: build and agent_dir agree", d.is_dir(), True,
+                  str(d))
+            check(f"{name}: its memory is findable",
+                  (d / B.MEMORY_FILE).is_file(), True)
+            check(f"{name}: it can be deleted",
+                  B.remove_agent_dir("t", name, "ali"), True)
+    finally:
+        B.TEAMS_DIR = old_dir
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def test_interview_progress():
     """The interview must not stall when the model under-credits or repeats.
 
@@ -1204,6 +1244,68 @@ def test_interview_progress():
     check("and the panel ends up complete", len(p4b["filled"]), 7, str(p4b))
     check("the extractor's reading wins over a wrong one",
           p4b["filled"]["outcome"], "the user's outcome")
+
+    # --- what the extractor found must survive the turn -------------------
+    # The panel is rebuilt each turn from the progress blocks in history, so
+    # anything not written there is gone. The extractor's findings were only
+    # returned to the caller: a turn showed 7 of 7 and the next short message
+    # dropped it to 0 of 7, because the chat model had never emitted a block.
+    from backend.features.interview.architect import (
+        progress_so_far as _psf, with_progress as _wp)
+
+    class SilentButExtracts:
+        def __init__(self): self.extracts = 0
+        def chat(self, messages, **kw):
+            if "You extract facts" in messages[0]["content"]:
+                self.extracts += 1
+                return json.dumps({s: f"the user's {s}" for s in SLOTS})
+            return "Thanks. Anything else?"          # never a progress block
+        def health(self): return {"ok": True}
+
+    se = SilentButExtracts()
+    ar = Architect(se)
+    hh = []
+    _, _, _, hh, s1 = ar.turn(hh, LONG)
+    check("the extractor fills the panel", len(s1["filled"]), 7)
+    check("and it is written into history", len(_psf(hh)), 7,
+          "otherwise the next turn starts from nothing")
+    _, _, _, hh, s2 = ar.turn(hh, "ok")
+    check("a short next turn keeps all seven", len(s2["filled"]), 7, str(s2))
+    check("and does not re-run the extractor", se.extracts, 1)
+
+    check("with_progress keeps the prose",
+          _wp("Some reply.", {"outcome": "x"}).startswith("Some reply."), True)
+    check("and the block reads back",
+          list(_psf([{"role": "assistant",
+                      "content": _wp("hi", {"outcome": "x"})}])), ["outcome"])
+
+    # --- a repair is ours, not something the user said --------------------
+    class Fixer:
+        def chat(self, messages, **kw): return "<spec>{}</spec>"
+        def health(self): return {"ok": True}
+
+    class OneIssue:
+        level = "error"
+        message = "w requests unknown Hermes skill 'file_read'."
+
+    before = [{"role": "user", "content": "build me a team"},
+              {"role": "assistant", "content": "here"}]
+    _, _, _, after, _ = Architect(Fixer()).repair(list(before), [OneIssue()])
+    said = [m["content"] for m in after if m["role"] == "user"]
+    check("the repair instruction is not left in history",
+          any("failed validation" in u for u in said), False, str(said)[:160])
+    check("the user's own message survives", "build me a team" in said, True)
+
+    # --- a confirmation is the whole message, not a phrase inside one -----
+    for msg, want in (("build it", True), ("ok go ahead", True),
+                      ("Looks good!", True), ("confirm", True),
+                      ("ok", False), ("yes please", False),
+                      ("I don't do it that way, it needs confirmation first",
+                       False),
+                      ("Can you confirm the agent will not do it twice?",
+                       False),
+                      ("Steps: read the CSVs and do it in order", False)):
+        check(f"said-go: {msg[:38]!r}", Architect._designing([], msg), want)
 
     class Boom(NoBlockEver):
         def chat(self, messages, **kw):
@@ -2237,6 +2339,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_worker_sees_files(tmp)
     test_trust()
     test_interview_progress()
+    test_agent_name_paths()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)
