@@ -23,7 +23,6 @@
 | `hermes_catalogue.json` | yes | the closed tool registry |
 | `.venv/` | **no** | Windows binaries built against that machine's Python |
 | `__pycache__/` | **no** | bytecode for the old build |
-| `.multica-outbox/` | **no** | transient staging |
 
 Nothing in the database or in `team.json` holds an absolute path — every path
 is derived at runtime from the teams directory, the owner and the team name.

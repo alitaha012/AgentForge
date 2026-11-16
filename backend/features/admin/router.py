@@ -5,7 +5,6 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...integrations import mirror
 from ...security import ratelimit, trust
 from ..auth import repository as accounts
 from ..auth.dependencies import current_admin
@@ -22,7 +21,6 @@ def overview(user: dict = Depends(current_admin)) -> Dict[str, Any]:
         "users": repository.users(),
         "teams": repository.teams(),
         "runs": repository.runs(60),
-        "mirror": mirror.status(),
         "lockouts": ratelimit.lockouts(),
     }
 

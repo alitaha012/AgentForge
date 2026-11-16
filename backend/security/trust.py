@@ -227,7 +227,7 @@ _SECRET_PATTERNS: List[tuple] = [
     (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), "slack token"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"),
      "signed token"),
-    # The shape Ollama and Multica use: hex, a dot, then more.
+    # The shape Ollama uses: hex, a dot, then more.
     (re.compile(r"\b[0-9a-f]{32}\.[A-Za-z0-9]{16,}\b"), "api key"),
     # Anything a human labelled as a secret, whatever its shape.
     (re.compile(r"(?i)\b([a-z0-9_]*(?:key|token|secret|password|passwd|pwd)"

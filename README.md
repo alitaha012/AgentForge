@@ -41,7 +41,6 @@ backend/            the API
     auth/  admin/  interview/  teams/  runs/  workspace/  voice/  tools/  system/
   security/           cross-cutting: headers, trust, rate limiting
   runtimes/           how we talk to Hermes
-  integrations/       outside systems (the Multica mirror)
 
 frontend/           the page
   index.html          markup only

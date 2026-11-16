@@ -965,7 +965,6 @@ def main() -> int:
         "HERMES_TRANSPORT": args.runtime,
         "AGENTFORGE_FALLBACK_MOCK": "1" if args.runtime == "mock" else "0",
         "HERMES_PROFILE_MODE": "off",      # don't create real profiles in a test
-        "MULTICA_MIRROR": "0",             # don't push test data to Multica
         "AGENTFORGE_MAX_MODEL_CALLS_PER_RUN": "25",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
@@ -1617,110 +1616,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     runs = adm.get("runs") or []
     check("admin sees run status", runs and runs[0].get("status"), "done")
     check("admin counts agent calls", runs and runs[0].get("agent_calls", 0) > 0, True)
-    check("mirror status reported", "enabled" in (adm.get("mirror") or {}), True)
-
-    # ---------------------------------------------------------- mirror
-    section("8. Multica mirror")
-    # Intercept subprocess.run instead of faking a CLI through a shell script:
-    # a .cmd/.sh shim makes the test depend on the platform's quoting rules,
-    # which is not what we are testing.
-    import importlib
-    from backend.integrations import mirror as _m
-    os.environ.update({"MULTICA_MIRROR": "1", "MULTICA_CLI_BIN": "multica-stub",
-                       "MULTICA_PROFILE": "desktop-api.multica.ai",
-                       "MULTICA_WORKSPACE_ID": "7e87cbf8"})
-    m = importlib.reload(_m)
-
-    calls = []
-
-    class FakeDone:
-        returncode, stdout, stderr = 0, json.dumps({"identifier": "MET-1"}), ""
-
-    def fake_run(argv, **kw):
-        body = ""
-        if "--description-file" in argv:
-            f = argv[argv.index("--description-file") + 1]
-            full = f if os.path.isabs(f) else os.path.join(kw.get("cwd") or ".", f)
-            try:
-                body = Path(full).read_text(encoding="utf-8")
-            except OSError as e:
-                body = f"<unreadable: {e}>"
-        calls.append({"argv": list(argv), "body": body,
-                      "file_existed": bool(body) and not body.startswith("<unreadable")})
-        return FakeDone()
-
-    # m.subprocess IS the stdlib module, so patching run() here changes it
-    # for the whole process. Keep the originals and put them back at the end
-    # of this section, or every later test that shells out gets fake_run.
-    _real_run, _real_which = m.subprocess.run, m.shutil.which
-    m.shutil.which = lambda _b: "/fake/multica"     # pretend the CLI is installed
-    m.subprocess.run = fake_run
-    check("mirror reports available", m.available(), True)
-
-    m.team_created("ali", spec, str(team_dir))
-    m.run_finished("ali", "t", "r1", "لخص هذا الملف", "النتيجة جاهزة",
-                   [{"kind": "delegate", "agent": "supervisor", "detail": "اقرأ الملف"},
-                    {"kind": "final", "agent": "supervisor", "detail": "تم"}])
-    for _ in range(60):
-        if len(calls) >= 2:
-            break
-        time.sleep(0.25)
-
-    s = m.status()
-    check("two issues pushed", s.get("sent"), 2, s.get("last_error", ""))
-    check("no mirror failures", s.get("failed"), 0, s.get("last_error", ""))
-    check("issue id parsed", s.get("last_issue"), "MET-1")
-    check("profile flag always sent",
-          all("--profile" in c["argv"] for c in calls), True,
-          str([c["argv"][:4] for c in calls]))
-    check("workspace id always sent",
-          all("--workspace-id" in c["argv"] for c in calls), True)
-    check("description sent as a file",
-          all("--description-file" in c["argv"] for c in calls), True)
-    check("staging file readable when the CLI runs",
-          all(c["file_existed"] for c in calls), True)
-    check("arabic preserved end to end",
-          any("لخص هذا الملف" in c["body"] for c in calls), True)
-    check("team issue titled for the admin",
-          any(c["argv"][c["argv"].index("--title") + 1].startswith("[team]")
-              for c in calls), True)
-    check("run issue titled for the admin",
-          any(c["argv"][c["argv"].index("--title") + 1].startswith("[run]")
-              for c in calls), True)
-
-    # Staging must not litter the project folder (OneDrive holds handles there).
-    staged_in_project = list((ROOT / ".multica-outbox").glob("*.md")) \
-        if (ROOT / ".multica-outbox").is_dir() else []
-    check("nothing staged inside the project folder", staged_in_project, [],
-          "set MULTICA_OUTBOX_IN_CWD=1 only if you want files there")
-    check("staging files cleaned up after the call",
-          [p for p in (Path(tempfile.gettempdir()) / "agentforge-multica").glob("*.md")
-           if time.time() - p.stat().st_mtime < 60] if
-          (Path(tempfile.gettempdir()) / "agentforge-multica").is_dir() else [], [])
-
-    # A failing CLI must not break anything
-    def failing_run(argv, **kw):
-        class Bad:
-            returncode, stdout, stderr = 1, "", "boom"
-        return Bad()
-    m.subprocess.run = failing_run
-    before = m.status()["failed"]
-    m.team_created("ali", spec, str(team_dir))
-    for _ in range(40):
-        if m.status()["failed"] > before:
-            break
-        time.sleep(0.25)
-    check("CLI failure recorded, not raised", m.status()["failed"] > before, True)
-    check("failure reason surfaced to the admin", "boom" in m.status()["last_error"], True)
-
-    m.subprocess.run, m.shutil.which = _real_run, _real_which   # restore
-    check("the real subprocess is back",
-          m.subprocess.run.__module__.startswith("subprocess"), True)
-
-    os.environ["MULTICA_MIRROR"] = "0"
-    m2 = importlib.reload(_m)
-    check("mirror off is a no-op", m2.available(), False)
-
     # --------------------------------------------- deleting over HTTP
     # Last, deliberately: it removes agents the earlier sections count.
     section("5c. Deleting an agent over HTTP")

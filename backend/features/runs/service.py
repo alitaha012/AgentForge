@@ -6,7 +6,6 @@ from fastapi.responses import StreamingResponse
 from ...container import ORCHESTRATOR, RUNTIME
 from ...core.errors import runtime_hint
 from ...core.sse import HEADERS, MEDIA_TYPE, sse
-from ...integrations import mirror
 from ..teams.schema import TeamSpec
 from . import repository
 
@@ -45,8 +44,6 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
             yield sse({"kind": "error", "agent": "system", "text": failed})
         finally:
             repository.finish_run(run_id, answer)
-            mirror.run_finished(owner, team_name, run_id, message, answer,
-                                repository.get_trace(run_id))
             yield sse({"kind": "run_finished", "run_id": run_id})
 
     return StreamingResponse(gen(), media_type=MEDIA_TYPE, headers=HEADERS)

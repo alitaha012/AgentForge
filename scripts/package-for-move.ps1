@@ -17,9 +17,8 @@ if (-not (Test-Path "backend\main.py")) {
 # Excluded on purpose:
 #   .venv          Windows-specific binaries; recreated on the new machine
 #   __pycache__    stale bytecode compiled for this Python build
-#   .multica-outbox transient staging for the mirror
 #   *.pyc, *.log   derived files
-$skipDirs  = @(".venv", "__pycache__", ".multica-outbox", ".git", "node_modules")
+$skipDirs  = @(".venv", "__pycache__", ".git", "node_modules")
 $skipFiles = @("*.pyc", "*.log", "*.pdf")
 
 Write-Host "Collecting..." -ForegroundColor Cyan

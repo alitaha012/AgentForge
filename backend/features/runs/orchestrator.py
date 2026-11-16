@@ -30,9 +30,9 @@ def _event(kind: str, agent: str = "", text: str = "", **extra) -> Dict[str, Any
     """Every event the run emits passes through here.
 
     That makes it the one honest place to strip credentials: the stream to
-    the browser, the rows written to the trace, the final answer and the
-    Multica mirror are all downstream of it, so redacting here cannot be
-    bypassed by adding a new caller later.
+    the browser, the rows written to the trace and the final answer are all
+    downstream of it, so redacting here cannot be bypassed by adding a new
+    caller later.
     """
     clean, removed = trust.redact(text)
     ev = {"kind": kind, "agent": agent, "text": clean, **extra}
@@ -552,11 +552,10 @@ class LocalOrchestrator:
 
 
 def build_orchestrator(runtime):
-    """Only one orchestrator now.
+    """Only one orchestrator.
 
-    An earlier version had a MulticaOrchestrator that handed teams to Multica
-    over HTTP. It is gone: Multica executes through its own daemon on its own
-    runtimes, so routing teams there would mean two orchestrators driving the
-    same work. Multica is now a tracking surface only — see backend/mirror.py.
+    Earlier versions routed teams to an outside service over HTTP. That is
+    gone: anything with its own daemon and its own runtimes would mean two
+    orchestrators driving the same work. Teams run here, through Hermes.
     """
     return LocalOrchestrator(runtime)

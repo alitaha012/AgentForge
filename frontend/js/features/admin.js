@@ -106,10 +106,8 @@ async function loadAdmin() {
           </div>`).join("")}
       </div>`).join("") || `<div class="empty">No teams on this instance yet.</div>`;
 
-    const m = a.mirror;
-    $("buildnote").textContent = m.enabled
-      ? `Multica mirror: ${m.cli_found ? "on" : "CLI not found"} · sent ${m.sent}${m.last_error ? " · " + m.last_error : ""}`
-      : "Multica mirror off — this view is complete without it.";
+    $("buildnote").textContent =
+      `${s.users} user${s.users === 1 ? "" : "s"} · ${s.teams} team${s.teams === 1 ? "" : "s"} · ${s.runs} run${s.runs === 1 ? "" : "s"}`;
     $("buildbar").style.display = "flex";
     $("btn-create").style.display = "none";
     $("btn-reset").style.display = "none";
