@@ -10,16 +10,38 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from ..auth.dependencies import current_user
 from ..workspace.uploads import MULTIPART, NO_MULTIPART
-from . import service
+from . import live, service
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
 
 @router.get("")
 def voice_status(user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Whether dictation will work, so the interface can say so up front."""
+    """Whether dictation will work, so the interface can say so up front.
+
+    The turn-taking thresholds ride along, because the browser does the
+    listening but should not be the thing that decides when a person has
+    stopped talking. That is a tuning question, and tuning belongs where it
+    can be changed without editing the view.
+    """
     return {"available": service.available(), "model": service.model_name(),
-            "install": "" if service.available() else service.how_to_install()}
+            "install": "" if service.available() else service.how_to_install(),
+            "live": live.settings()}
+
+
+@router.post("/narrate")
+def narrate(body: Dict[str, Any],
+            user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """What, out of a run's events, is worth hearing.
+
+    The browser could decide this itself, and then every change to how a run
+    sounds would be a change to the view. Keeping it here means the phrasing
+    is tested with the rest of the run logic.
+    """
+    events = body.get("events") or []
+    if not isinstance(events, list):
+        raise HTTPException(400, "events must be a list")
+    return {"lines": live.narrate_all(events[:200])}
 
 
 async def transcribe(clip: UploadFile = File(...),

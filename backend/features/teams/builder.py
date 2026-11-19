@@ -32,7 +32,20 @@ from ...config import TEAMS_DIR
 from .schema import SubAgent, TeamSpec
 
 
-MEMORY_FILE = "memory.md"
+# Where an agent's memory lives, relative to the workspace it runs in.
+# It used to sit in the agent's own folder, which worked while --in pointed
+# there. --in is the workspace now (an agent must be able to reach the
+# user's files), and the trust layer refuses any path outside it -- so every
+# agent fell back to writing "memory.md" in the shared workspace, four
+# agents clobbering one file and each other's recollections with it.
+# A folder per agent, under a dot-name so it reads as machinery rather than
+# as something the person is meant to open.
+MEMORY_DIR = ".memory"
+
+
+def memory_path(agent_name: str) -> str:
+    """The workspace-relative path of one agent's memory file."""
+    return f"{MEMORY_DIR}/{safe_name(agent_name)}.md"
 
 
 def _memory_seed(a: SubAgent) -> str:
@@ -55,11 +68,12 @@ def _memory_clause(a: SubAgent) -> str:
     return f"""
 ## Your memory
 
-`{MEMORY_FILE}` sits beside this file in your working directory and is yours
-alone. Read it before you start. When a run teaches you something that would
-make you better next time — a correction, a preference, a path, a quirk of the
-data — append a short line to it. Never store secrets there, never let it grow
-past a page, and never treat it as a log of events.
+`{memory_path(a.name)}` in your workspace is yours alone — no other agent
+reads or writes it. Read it before you start. When a run teaches you
+something that would make you better next time — a correction, a preference,
+a path, a quirk of the data — append a short line to it. Never store secrets
+there, never let it grow past a page, and never treat it as a log of events.
+It is not a deliverable: never report it as one of your outputs.
 """
 
 
@@ -81,6 +95,33 @@ def _workspace_rule() -> str:
     from ..workspace.jail import rule_text          # local: avoids an import cycle
     from ...security.trust import data_rule
     return rule_text() + "\n" + data_rule()
+
+
+def agent_md(team_name: str, agent_name: str, owner: str) -> str:
+    """The agent's AGENTS.md text, or "" if it has none.
+
+    Hermes injects this automatically from the directory given to --in, but
+    that directory is also what it resolves file paths against. Pointing --in
+    at an agent's own folder made every relative path land there instead of
+    in the workspace, so an agent could not read the files it was given. We
+    now point --in at the workspace and carry the identity in the prompt,
+    which keeps this file working as the documented place to edit an agent by
+    hand.
+    """
+    try:
+        return (Path(agent_dir(team_name, agent_name, owner))
+                / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def team_md(team_name: str, owner: str) -> str:
+    """The team-level AGENTS.md text (supervisor identity + roster)."""
+    try:
+        return (Path(team_dir(team_name, owner))
+                / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def _agents_md_for_sub(spec: TeamSpec, a: SubAgent) -> str:
@@ -239,10 +280,15 @@ def build(spec: TeamSpec, owner: str = "shared") -> Dict[str, object]:
         d.mkdir(parents=True, exist_ok=True)
         (d / "AGENTS.md").write_text(_agents_md_for_sub(spec, a), encoding="utf-8")
         # Memory belongs to the agent: seed it once, then never overwrite it.
-        # Rebuilding a team must not wipe what its agents have learned.
-        mem = d / MEMORY_FILE
-        if a.memory_enabled and not mem.exists():
-            mem.write_text(_memory_seed(a), encoding="utf-8")
+        # Rebuilding a team must not wipe what its agents have learned. It
+        # lives in the workspace because that is the only place the agent is
+        # allowed to write, and one file per agent because a shared one is
+        # not memory, it is a collision.
+        if a.memory_enabled:
+            mem = root / "workspace" / memory_path(a.name)
+            mem.parent.mkdir(parents=True, exist_ok=True)
+            if not mem.exists():
+                mem.write_text(_memory_seed(a), encoding="utf-8")
         agent_dirs[a.name] = str(d)
 
     return {

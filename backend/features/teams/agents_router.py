@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..auth.dependencies import current_user
 from ..tools.registry import REGISTRY
+from ..workspace import jail
 from . import builder, repository
 from .models import AgentEditIn, MemoryIn
 from .router import team_or_404
@@ -19,7 +20,7 @@ router = APIRouter(prefix="/api/teams/{team_id}/agents", tags=["agents"])
 @router.patch("/{agent_name}")
 def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
                user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Rename, re-voice or change the memory setting of one agent.
+    """Rename, re-voice, re-tier or change the memory setting of one agent.
 
     Rewrites that agent's AGENTS.md so Hermes picks the change up on its next
     run. The agent's own memory file is never touched.
@@ -34,7 +35,7 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
     if target is None:
         raise HTTPException(404, "No such agent on this team.")
 
-    for field in ("nickname", "personality", "memory_enabled"):
+    for field in ("nickname", "personality", "memory_enabled", "model_tier"):
         value = getattr(body, field)
         if value is not None:
             setattr(target, field, value)
@@ -92,12 +93,23 @@ def delete_agent(team_id: str, agent_name: str,
             "issues": [i.model_dump() for i in issues]}
 
 
+def _memory_file(team: dict, agent_name: str, owner: str) -> Path:
+    """Where this agent's memory actually is.
+
+    It used to be in the agent's own folder. --in points at the workspace
+    now and the trust layer refuses anything outside it, so that is where
+    the agent writes -- and an editor pointed at the old place would show
+    the user a file no agent has read since.
+    """
+    return Path(jail.ensure(owner, team["name"])) / builder.memory_path(
+        agent_name)
+
+
 @router.get("/{agent_name}/memory")
 def read_agent_memory(team_id: str, agent_name: str,
                       user: dict = Depends(current_user)) -> Dict[str, Any]:
     team = team_or_404(team_id, user)
-    path = Path(builder.agent_dir(team["name"], agent_name,
-                                  user["username"])) / builder.MEMORY_FILE
+    path = _memory_file(team, agent_name, user["username"])
     return {"exists": path.is_file(),
             "content": path.read_text(encoding="utf-8") if path.is_file() else "",
             "path": str(path)}
@@ -111,5 +123,7 @@ def write_agent_memory(team_id: str, agent_name: str, body: MemoryIn,
     d = Path(builder.agent_dir(team["name"], agent_name, user["username"]))
     if not d.is_dir():
         raise HTTPException(404, "No such agent on this team.")
-    (d / builder.MEMORY_FILE).write_text(body.content[:40000], encoding="utf-8")
+    path = _memory_file(team, agent_name, user["username"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body.content[:40000], encoding="utf-8")
     return {"saved": True}

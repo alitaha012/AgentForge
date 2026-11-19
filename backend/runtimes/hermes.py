@@ -1,16 +1,4 @@
-"""Hermes runtime adapters. Everything here is local — no cloud API keys.
-
-Three transports, selected with HERMES_TRANSPORT:
-
-  cli   (default) - shell out to the local `hermes` binary, which routes inference
-                    through your Antigravity subscription via its model-provider
-                    plugin (agy as model only; Hermes/our registry own the tools).
-  http            - POST to a local OpenAI-compatible endpoint, if your Hermes
-                    build or gateway exposes one.
-  mock            - fully offline stand-in, spends no quota.
-
-All three satisfy the same `chat()` signature, so nothing else in the app changes.
-"""
+"
 from __future__ import annotations
 
 import json
@@ -27,10 +15,6 @@ from typing import Any, Dict, List, Protocol
 from ..config import int_env
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
-# Reasoning models emit their deliberation before the answer. Qwen3 wraps it in
-# <think>…</think>; Ollama's CLI prints "Thinking... … ...done thinking.".
-# Left in, it becomes the reply — and an agent's DELEGATE:/FINAL: line would be
-# buried in it.
 _THINK_TAG = re.compile(r"<(think|thinking|reasoning)>.*?</\1>", re.S | re.I)
 _THINK_OPEN = re.compile(r"<(think|thinking|reasoning)>.*\Z", re.S | re.I)
 _THINK_CLI = re.compile(r"^\s*Thinking\.\.\..*?\.\.\.done thinking\.\s*",
@@ -38,23 +22,17 @@ _THINK_CLI = re.compile(r"^\s*Thinking\.\.\..*?\.\.\.done thinking\.\s*",
 
 
 def strip_reasoning(text: str) -> str:
-    """Remove a model's visible deliberation, keeping only its answer."""
+
     text = _THINK_TAG.sub("", text)
     text = _THINK_CLI.sub("", text)
-    # an unclosed block means the answer never arrived; keep what came before
     text = _THINK_OPEN.sub("", text)
     return text.strip()
-# Hermes TUI chrome: box drawing, braille banner art, rule lines, status footer.
+
 _BOX = re.compile(r"^[\s─-╿⠀-⣿█░▭●]*$")
 _REPLY_MARKER = re.compile(r"^[\s─-╿]*(?:☤|✦)?\s*(?:Hermes|claude[\w.\-]*)\s*$",
                            re.I)
 
 
-# Variables a child process genuinely needs to function. Everything else is
-# withheld: the server holds model keys so that it can route calls, and an
-# agent that inherits them can read them out of its own environment without
-# touching a single file. On Windows SystemRoot and PATHEXT are not optional
-# — without them sockets fail and the launcher cannot even be found.
 _ENV_KEEP = (
     "PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC", "WINDIR",
     "TEMP", "TMP", "TMPDIR",
@@ -67,34 +45,18 @@ _ENV_KEEP = (
 
 
 def agent_env() -> Dict[str, str]:
-    """The environment an agent's process gets: what it needs, nothing more.
 
-    Hermes keeps its own provider credentials in its config directory and
-    reads them from disk, so withholding the server's variables does not
-    stop it signing in. If a provider genuinely needs one passed through,
-    name it in AGENTFORGE_AGENT_ENV_KEEP rather than handing over the lot —
-    and prefer putting it in the Hermes profile, where the agent cannot read
-    it back as plain text.
-    """
     keep = set(_ENV_KEEP)
     extra = os.getenv("AGENTFORGE_AGENT_ENV_KEEP", "")
     keep |= {k.strip().upper() for k in extra.split(",") if k.strip()}
 
     env = {k: v for k, v in os.environ.items() if k.upper() in keep}
-    # Arabic in a team name or a file goes through this pipe; without this
-    # a child that writes to stdout can die on an encode error.
     env.setdefault("PYTHONIOENCODING", "utf-8")
     return env
 
 
 def redact_argv(argv: List[str]) -> str:
-    """The command we ran, with the prompt replaced by its size.
 
-    A failure like `invalid_params` says nothing about which flag Hermes
-    objected to, and the prompt is thousands of characters, so printing the
-    raw command buries the one useful line. This keeps every flag and drops
-    only the payload.
-    """
     out, skip = [], False
     for i, a in enumerate(argv):
         if skip:
@@ -109,23 +71,16 @@ def redact_argv(argv: List[str]) -> str:
 
 
 def extract_reply(raw: str) -> str:
-    """Pull the model's answer out of Hermes CLI output, TUI chrome included.
 
-    The interactive renderer wraps the reply between a '☤ Hermes' marker line and
-    a horizontal rule, after an ASCII banner and a tool/skill panel. A truly
-    non-interactive invocation prints the bare reply, which falls through intact.
-    """
     text = strip_reasoning(_ANSI.sub("", raw).replace("\r", ""))
     lines = text.split("\n")
-
-    # Prefer the last '☤ Hermes' block if the TUI rendered one.
     starts = [i for i, l in enumerate(lines) if _REPLY_MARKER.match(l.strip())]
     if starts:
         i = starts[-1] + 1
         block: List[str] = []
         while i < len(lines):
             s = lines[i].strip()
-            if s and _BOX.match(s) and len(s) >= 3:  # closing rule
+            if s and _BOX.match(s) and len(s) >= 3:  
                 break
             block.append(lines[i])
             i += 1
@@ -133,7 +88,6 @@ def extract_reply(raw: str) -> str:
         if candidate:
             return candidate
 
-    # Otherwise drop panel/banner/footer lines and keep the prose.
     kept = [
         l for l in lines
         if l.strip()
@@ -147,7 +101,7 @@ def extract_reply(raw: str) -> str:
 
 
 def flatten(messages: List[Dict[str, str]]) -> str:
-    """Collapse a role transcript into one prompt for one-shot CLI invocation."""
+
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     turns = [m for m in messages if m["role"] != "system"]
     body = "\n\n".join(
@@ -211,6 +165,12 @@ class HermesCliRuntime:
         self.interview_provider = os.getenv("HERMES_INTERVIEW_PROVIDER", "").strip()
         self.worker_model = os.getenv("HERMES_WORKER_MODEL", "").strip()
         self.worker_provider = os.getenv("HERMES_WORKER_PROVIDER", "").strip()
+        # A supervisor delegates and merges: it parses the roster, writes
+        # DELEGATE lines and decides when the work is done. That is a
+        # reasoning job, not a worker's, so it defaults to the interview
+        # model rather than the (often local, often small) worker model.
+        self.supervisor_model = os.getenv("HERMES_SUPERVISOR_MODEL", "").strip()
+        self.supervisor_provider = os.getenv("HERMES_SUPERVISOR_PROVIDER", "").strip()
         # Default generous: a research agent with skills loaded and several
         # web fetches routinely needs minutes, and a timeout kills the whole
         # delegation step.
@@ -227,9 +187,19 @@ class HermesCliRuntime:
     # tool-call protocol of their own.
     supports_native_tools = True
 
-    def _for_role(self, role: str, model: str, provider: str):
-        """An explicit per-agent value wins, then the role default, then the
-        global default, then Hermes' own config."""
+    def _for_role(self, role: str, model: str, provider: str,
+                  stage: str = ""):
+        """An explicit per-agent value wins, then the stage default, then the
+        role default, then the global default, then Hermes' own config.
+
+        stage is checked before role because the orchestrator calls its
+        supervisors with role="worker" (they carry worker toolsets and the
+        worker profile) but they must not inherit the worker *model*."""
+        if stage == "supervisor":
+            return (model or self.supervisor_model or self.interview_model
+                    or self.model,
+                    provider or self.supervisor_provider
+                    or self.interview_provider or self.provider)
         if role == "interview":
             return (model or self.interview_model or self.model,
                     provider or self.interview_provider or self.provider)
@@ -239,7 +209,8 @@ class HermesCliRuntime:
     def _argv(self, prompt: str, *, toolsets=None, skills=None,
               reasoning: str = "", session: str = "", workdir: str = "",
               role: str = "interview", profile: str = "",
-              model: str = "", provider: str = "") -> List[str]:
+              model: str = "", provider: str = "",
+              stage: str = "") -> List[str]:
         # An explicit profile (per-user, from profiles.for_role) wins over the
         # static env defaults.
         if not profile:
@@ -251,7 +222,7 @@ class HermesCliRuntime:
             prompt if a == "{prompt}" else a.replace("{prompt}", prompt)
             for a in self.args_template.split()
         ]
-        use_model, use_provider = self._for_role(role, model, provider)
+        use_model, use_provider = self._for_role(role, model, provider, stage)
         if use_provider:
             argv += ["--provider", use_provider]
         if use_model:
@@ -286,7 +257,7 @@ class HermesCliRuntime:
         argv = self._argv(flatten(messages), toolsets=toolsets, skills=skills,
                           reasoning=reasoning, session=session, workdir=workdir,
                           role=role, profile=profile, model=model,
-                          provider=provider)
+                          provider=provider, stage=stage)
         limit = timeout_s or self.timeout
         try:
             # encoding must be explicit: on Windows, text=True decodes with the
@@ -315,9 +286,10 @@ class HermesCliRuntime:
             )
         return extract_reply(p.stdout)
 
-    def _label(self, role: str) -> str:
-        m, pr = self._for_role(role, "", "")
-        return f"{role}: {(pr + '/' + m).strip('/') if (m or pr) else 'config default'}"
+    def _label(self, role: str, stage: str = "") -> str:
+        m, pr = self._for_role(role, "", "", stage)
+        name = stage or role
+        return f"{name}: {(pr + '/' + m).strip('/') if (m or pr) else 'config default'}"
 
     def health(self) -> Dict[str, object]:
         path = shutil.which(self.bin)
@@ -331,7 +303,9 @@ class HermesCliRuntime:
                                timeout=20)
             ver = _ANSI.sub("", (p.stdout or p.stderr)).strip().splitlines()[:1]
             return {"ok": p.returncode == 0, "runtime": "hermes-cli", "base_url": path,
-                    "models": [self._label("interview"), self._label("worker")],
+                    "models": [self._label("interview"),
+                               self._label("worker", "supervisor"),
+                               self._label("worker")],
                     "version": ver[0] if ver else "",
                     "profile": self.profile or "(default)",
                     "worker_profile": self.worker_profile or "(same as default)"}
@@ -623,8 +597,11 @@ class HybridRuntime:
             except Exception as e:
                 # a dead proxy must not stop the interview
                 self._note = f"proxy unavailable, used the CLI: {e}"[:200]
-                return self.full.chat(messages, role=role, **kw)
-        return self.full.chat(messages, role=role, **kw)
+                # the stage model above is a proxy model name; the CLI has
+                # its own routing, so hand the stage back and let it decide.
+                kw.pop("model", None)
+                return self.full.chat(messages, role=role, stage=stage, **kw)
+        return self.full.chat(messages, role=role, stage=stage, **kw)
 
     def health(self) -> Dict[str, Any]:
         h = dict(self.full.health())

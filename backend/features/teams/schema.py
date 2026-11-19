@@ -6,8 +6,17 @@ from pydantic import BaseModel, Field, field_validator
 
 
 REASONING_LEVELS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
-# "cheap" runs on the small local model (free, on-machine, weaker at protocol
-# and tools); "capable" runs on the configured main model.
+# Which of two configured models an agent runs on. "capable" is the main
+# model; "cheap" is whatever HERMES_CHEAP_MODEL names -- originally a small
+# local model, and just as usefully a smaller model from the same cloud
+# provider. The tier says how much judgement the work needs, not where the
+# model runs, so an agent's tier survives a change of provider.
+#
+# Cheap is for mechanical work: rendering a document from results another
+# agent already derived and that have already been verified and grounded.
+# It is not for deriving anything from a source. A weaker model asked to
+# compute from data does not fail loudly, it invents -- and the checks that
+# catch that cost a whole turn, which is more than the tier saves.
 MODEL_TIERS = {"cheap", "capable"}
 
 
@@ -317,12 +326,15 @@ def grant_warnings(spec: "TeamSpec") -> List[ValidationIssue]:
     """
     import os
     from ...security.trust import grant_conflicts
-    level = "error" if os.getenv("AGENTFORGE_STRICT_GRANTS", "0") == "1" \
-        else "warning"
+    strict = os.getenv("AGENTFORGE_STRICT_GRANTS", "0") == "1"
     out: List[ValidationIssue] = []
     for a in [spec.main_agent, *spec.sub_agents]:
-        for msg in grant_conflicts(a):
-            out.append(ValidationIssue(level=level, message=msg))
+        # trust grades these now: "warning" where a split is genuinely
+        # available, "note" for the read-and-compute shape every data agent
+        # has. Strict mode promotes both to a refusal.
+        for level, msg in grant_conflicts(a):
+            out.append(ValidationIssue(level="error" if strict else level,
+                                       message=msg))
     return out
 
 

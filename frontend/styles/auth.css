@@ -195,6 +195,14 @@ async function toggleRecording() {
           background:var(--surface); border:1px solid var(--rule);
           border-radius:7px; padding:3px 6px 3px 9px; color:var(--ink); }
   .chip .sz { color:var(--faint); }
+  /* A workspace file is a download in run mode. It must read as the thing
+     you click, without turning the whole tray into a wall of links. */
+  .chip a.dl { color:inherit; text-decoration:none;
+               border-bottom:1px dotted var(--faint); }
+  .chip a.dl:hover, .chip a.dl:focus-visible {
+    color:var(--accent); border-bottom-color:var(--accent); }
+  .msg.produced { font-size:13px; color:var(--faint); }
+  .msg.produced a.dl { color:var(--accent); }
   .chip button { border:0; background:none; cursor:pointer; color:var(--faint);
                  font-size:14px; line-height:1; padding:0 2px; }
   .chip button:hover { color:var(--fault); }
@@ -222,6 +230,37 @@ async function toggleRecording() {
   @keyframes recpulse { 50% { opacity:.55; } }
   @media (prefers-reduced-motion: reduce) { .mic.rec { animation:none; } }
   .mic.busy { color:var(--accent); border-color:var(--accent); }
+
+  /* Live conversation. The button sits beside the mic and reads as the same
+     family, because it is the same job done hands-free; the bars icon says
+     "listening" where the capsule says "record". Lit, it is the one steady
+     colour in the composer -- a mode you are in, not an action in flight,
+     so it holds rather than pulses. */
+  .live { background:none; border:1px solid var(--rule); color:var(--muted);
+          border-radius:var(--radius-sm); padding:0 10px; cursor:pointer;
+          display:flex; align-items:center; gap:6px; transition:color .15s,
+          border-color .15s, background .15s; }
+  .live:hover { color:var(--ink); border-color:var(--rule-strong); }
+  .live[disabled] { opacity:.45; cursor:default; }
+  .live.on { color:var(--accent); border-color:var(--accent);
+             background:color-mix(in srgb, var(--accent) 8%, transparent); }
+  .live .livedot { width:6px; height:6px; border-radius:50%;
+                   background:currentColor; opacity:0; transition:opacity .15s; }
+  .live.on .livedot { opacity:1; animation:livepulse 2s ease-in-out infinite; }
+  @keyframes livepulse { 50% { opacity:.3; } }
+  @media (prefers-reduced-motion: reduce) {
+    .live.on .livedot { animation:none; }
+  }
+
+  /* One line under the composer saying which half of the conversation is
+     happening. In a hands-free mode the person is not necessarily looking
+     at the screen, so it stays short enough to take in at a glance and is
+     announced to a screen reader rather than only drawn. */
+  .livebar { font-size:12px; color:var(--muted); padding:6px 2px 0;
+             letter-spacing:.01em; }
+  .livebar[hidden] { display:none; }
+  .livebar[data-state="hearing"] { color:var(--accent); }
+  .livebar[data-state="speaking"] { color:var(--ink-soft); }
   .chip .mark { font-size:10px; letter-spacing:.04em; color:var(--accent);
                 border:1px solid var(--accent); border-radius:4px;
                 padding:0 3px; }

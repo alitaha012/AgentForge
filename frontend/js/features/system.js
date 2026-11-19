@@ -16,6 +16,7 @@ async function loadStatus() {
     $("t-rt").title = rt.last_error || rt.error || "";
     $("d-or").className = "dot " + (s.orchestrator.ok ? "ok" : "bad");
     $("t-or").textContent = `manager: ${s.orchestrator.name}`;
+    cheapTier = (s.profiles && s.profiles.cheap_tier) || { enabled: false };
     fillTeams(s.teams || []);
   } catch { $("t-rt").textContent = "backend unreachable"; }
 }

@@ -43,6 +43,10 @@ const KIND_WORD = {
   tool_result: "tool answered", agent_result: "answered", final: "final answer",
   error: "failed", blocked: "blocked", reused: "reused", parallel: "in parallel",
   resumed: "resumed", run_started: "started",
+  produced: "delivered", unverified: "unverified", renamed: "renamed",
+  ungrounded: "not from the data", stale_files: "left over",
+  plan: "plan", parallel: "in parallel",
+  files_produced: "files from this run",
 };
 
 function renderFilters() {
@@ -108,6 +112,17 @@ function evHtml(ev) {
   const who = ev.kind === "delegate" ? `${ev.agent} → ${ev.to}`
                                      : (ev.agent || ev.kind);
   const text = ev.text || "";
+  // A plan is a checklist, not a sentence: showing it as one line of prose
+  // wastes the one event the supervisor writes for the person to read.
+  if (ev.kind === "plan" && Array.isArray(ev.steps) && ev.steps.length) {
+    const steps = ev.steps.map(s =>
+      `<li class="st-${esc(s.state || "next")}">${esc(s.text || "")}</li>`
+    ).join("");
+    return `<div class="ev plan" data-text="${esc(text)}">`
+         + `<button class="copy" type="button" aria-label="Copy this step">copy</button>`
+         + `<div class="k">${esc(KIND_WORD.plan)} · ${esc(ev.agent || "")}</div>`
+         + `<ol class="plan-steps">${steps}</ol></div>`;
+  }
   const long = text.length > CLIP;
   // Colour alone never carries the meaning: the kind is spelled out.
   const body = long
@@ -121,19 +136,41 @@ function evHtml(ev) {
        + body + `</div>`;
 }
 
+/* One delegated listener on the container, installed once, instead of
+   per-row handlers.
+
+   The handlers used to be attached by this function alone, which runs only
+   in the full re-render. A live run appends each row with
+   insertAdjacentHTML, so every row that streamed in carried a "show all"
+   button with nothing behind it — the long results you most want to read
+   were exactly the ones that would not open. It worked again the moment any
+   filter forced a re-render, which is why it looked intermittent.
+
+   Delegation survives innerHTML being replaced wholesale, so a row added by
+   any future code path is wired by construction. */
+let traceWired = false;
+
 function wireTraceRows() {
-  $("right").querySelectorAll(".ev").forEach(row => {
-    const more = row.querySelector(".more");
-    if (more) more.onclick = () => row.classList.add("open");
-    const copy = row.querySelector(".copy");
-    if (copy) copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(row.dataset.text || "");
-        copy.textContent = "copied";
-        setTimeout(() => { copy.textContent = "copy"; }, 1200);
-      } catch {
-        copy.textContent = "press Ctrl+C";
-      }
-    };
+  if (traceWired) return;
+  const box = $("right");
+  if (!box) return;                 // called before the panel exists
+  traceWired = true;
+  box.addEventListener("click", async (e) => {
+    const more = e.target.closest(".more");
+    if (more) {
+      const row = more.closest(".ev");
+      if (row) row.classList.add("open");
+      return;
+    }
+    const copy = e.target.closest(".copy");
+    if (!copy) return;
+    const row = copy.closest(".ev");
+    try {
+      await navigator.clipboard.writeText((row && row.dataset.text) || "");
+      copy.textContent = "copied";
+      setTimeout(() => { copy.textContent = "copy"; }, 1200);
+    } catch {
+      copy.textContent = "press Ctrl+C";
+    }
   });
 }

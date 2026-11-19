@@ -1,18 +1,42 @@
-"""Every setting the app reads from the environment, in one place.
 
-Scattered `os.getenv` calls make it impossible to answer "what can I
-configure?" without reading the whole codebase. A module can still read its
-own variable where that is clearer, but anything another feature might care
-about is named here.
-"""
 from __future__ import annotations
 
 import os
 from pathlib import Path
 
 
+def _load_dotenv() -> str:
+
+    root = Path(__file__).resolve().parent.parent
+    path = Path(os.getenv("AGENTFORGE_ENV_FILE", "").strip() or root / ".env")
+    if not path.is_file():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        os.environ[key] = value
+    return str(path)
+
+
+ENV_FILE = _load_dotenv()
+
+
 def int_env(name: str, default: int) -> int:
-    """An integer setting, falling back to the default if it is not a number."""
+
     try:
         return int(os.getenv(name, "").strip() or default)
     except ValueError:
@@ -20,7 +44,7 @@ def int_env(name: str, default: int) -> int:
 
 
 def bool_env(name: str, default: bool = False) -> bool:
-    """A yes/no setting. "1", "true", "yes" and "on" all mean yes."""
+
     raw = os.getenv(name, "").strip().lower()
     if not raw:
         return default
@@ -32,19 +56,28 @@ def str_env(name: str, default: str = "") -> str:
 
 
 def list_env(name: str, default: str = "") -> list:
-    """A comma-separated setting, with blanks dropped."""
+
     return [p.strip() for p in os.getenv(name, default).split(",") if p.strip()]
 
 
-# ---------------------------------------------------------------- where things live
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 DATA_DIR = PROJECT_ROOT / "data"
 
-DB_PATH = os.getenv("AGENTFORGE_DB", str(PROJECT_ROOT / "backend" / "agentforge.db"))
-TEAMS_DIR = Path(os.getenv("AGENTFORGE_TEAMS_DIR", str(PROJECT_ROOT / "teams")))
-SECRETS_DIR = Path(os.getenv("AGENTFORGE_SECRETS_DIR",
-                             str(PROJECT_ROOT / ".secrets")))
+def path_env(name: str, default: Path) -> Path:
+ 
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    p = Path(raw).expanduser()
+    return p if p.is_absolute() else (PROJECT_ROOT / p).resolve()
+
+
+DB_PATH = str(path_env("AGENTFORGE_DB",
+                       PROJECT_ROOT / "backend" / "agentforge.db"))
+TEAMS_DIR = path_env("AGENTFORGE_TEAMS_DIR", PROJECT_ROOT / "teams")
+SECRETS_DIR = path_env("AGENTFORGE_SECRETS_DIR", PROJECT_ROOT / ".secrets")
 
 # ---------------------------------------------------------------- http
 COOKIE_NAME = "agentforge_session"

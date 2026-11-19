@@ -66,6 +66,7 @@ async function sendBuild(text) {
       r = await jpost("/api/chat", { session_id: sessionId, message: text });
     }
     ph.textContent = r.reply || "(no reply)";
+    liveSpeak(r.reply || "");
     if (r.took_ms) {
       const s = (r.took_ms / 1000).toFixed(1);
       const n = document.createElement("div");

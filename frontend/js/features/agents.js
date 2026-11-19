@@ -1,3 +1,31 @@
+/* Which model one agent runs on.
+
+   Only drawn when a second model is actually configured: offering a choice
+   between one thing and nothing is worse than offering none. A manager is
+   left out too, because the spec refuses a manager on the cheap tier --
+   delegation is the one thing a smaller model reliably breaks.
+
+   The wording is about the work, not about the model, since the model
+   behind each tier is set in .env and will change. */
+function tierField(a) {
+  if (!cheapTier.enabled) return "";
+  if ((a.manages || []).length) return "";
+  const cheap = (a.model_tier === "cheap");
+  const small = esc(cheapTier.model || "the smaller model");
+  return `
+      <label>Model
+        <select id="ed-tier">
+          <option value="capable" ${cheap ? "" : "selected"}>Capable — reads sources and works things out</option>
+          <option value="cheap" ${cheap ? "selected" : ""}>Lighter (${small}) — renders results others derived</option>
+        </select>
+      </label>
+      <p class="hint">Lighter costs less on every turn. Give it only to an
+      agent that assembles or formats work another agent already produced:
+      asked to derive something from a source, a smaller model invents
+      rather than fails, and the turn it costs to catch that is more than
+      the tier saves.</p>`;
+}
+
 /* ------------------------------------------------------- editing an agent */
 async function saveAgent(name, patch) {
   const r = await api(`/api/teams/${activeTeam}/agents/${encodeURIComponent(name)}`, {
@@ -18,6 +46,7 @@ function wireEditor(a) {
   const nick = document.getElementById("ed-nick");
   const pers = document.getElementById("ed-pers");
   const mem = document.getElementById("ed-mem");
+  const tier = document.getElementById("ed-tier");
   const save = document.getElementById("ed-save");
   const note = document.getElementById("ed-note");
   if (!save) return;
@@ -29,6 +58,7 @@ function wireEditor(a) {
         nickname: nick.value.trim(),
         personality: pers.value.trim(),
         memory_enabled: mem.checked,
+        ...(tier ? { model_tier: tier.value } : {}),
       });
       note.textContent = "Saved. Takes effect on the next run.";
       if (runSpec) renderCrew(runSpec, null);
@@ -139,6 +169,7 @@ function briefHtml(a) {
       <label>Manner
         <textarea id="ed-pers" placeholder="How it should come across — brisk, careful, plain-spoken. Not what it does.">${esc(a.personality || "")}</textarea>
       </label>
+      ${tierField(a)}
       <label class="check">
         <input type="checkbox" id="ed-mem" ${a.memory_enabled === false ? "" : "checked"} />
         Keeps its own memory between runs

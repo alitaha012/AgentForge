@@ -2,3 +2,7 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
 python-multipart>=0.0.9
+# Lets output grounding read PDF sources. A policy or contract PDF is
+# exactly the kind of source an agent can invent rules from, so without
+# this the most consequential fabrication is the one we cannot check.
+pypdf>=5.0

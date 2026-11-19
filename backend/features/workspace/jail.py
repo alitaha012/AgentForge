@@ -267,14 +267,29 @@ def room_for(root: Path, incoming: int) -> str:
     return ""
 
 
-def listing(root: Path, limit: int = 200) -> List[str]:
+def is_machinery(rel: str) -> bool:
+    """A dot-prefixed path is the system's, not the person's.
+
+    One rule for every such path, rather than a growing list of names to
+    ignore. An agent's own memory lives under .memory/ and is not a
+    workspace file, not a deliverable, not evidence for grounding, and not a
+    leftover to warn about. Anything else that needs a private corner gets
+    the same treatment by being named the same way.
+    """
+    return any(part.startswith(".") for part in rel.split("/") if part)
+
+
+def listing(root: Path, limit: int = 200, machinery: bool = False) -> List[str]:
     """Workspace contents as relative paths: what an agent may be told about."""
     if not root.is_dir():
         return []
     out: List[str] = []
     for p in sorted(root.rglob("*")):
         if p.is_file() and inside(root, p):
-            out.append(p.relative_to(root).as_posix())
+            rel = p.relative_to(root).as_posix()
+            if not machinery and is_machinery(rel):
+                continue
+            out.append(rel)
             if len(out) >= limit:
                 break
     return out

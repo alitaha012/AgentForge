@@ -1,11 +1,4 @@
-"""The one SQLite connection, its schema, and its write lock.
 
-Every feature keeps its own queries in its own `repository.py`; this module
-owns nothing but the connection they share and the tables they live in. The
-schema is in one place on purpose: a table is usually read by the feature
-that owns it and joined by the admin view, so splitting the DDL per feature
-would hide those joins rather than explain them.
-"""
 from __future__ import annotations
 
 import sqlite3
@@ -83,12 +76,11 @@ def _connect() -> sqlite3.Connection:
     return c
 
 
-# Workers run concurrently, so several threads commit on this one connection.
-# sqlite3 is built serialized, but two interleaved write+commit pairs can still
-# raise under contention; this makes each write atomic from Python's side.
+
 LOCK = threading.RLock()
 
 DB = _connect()
+
 DB.executescript(_SCHEMA)
 for _stmt in _MIGRATIONS:
     try:
@@ -99,5 +91,5 @@ DB.commit()
 
 
 def nid() -> str:
-    """A short id. Unique enough for one instance, short enough to read out."""
+
     return uuid.uuid4().hex[:12]

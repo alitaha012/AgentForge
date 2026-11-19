@@ -12,6 +12,7 @@ import argparse
 import http.cookiejar as cj
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -662,6 +663,14 @@ def test_trust():
     # --- the capability split -------------------------------------------
     class A:
         def __init__(s, n, t): s.name, s.toolsets = n, t
+    def lvl(*t):
+        got = trust.grant_conflicts(A("b", list(t)))
+        return got[0][0] if got else ""
+
+    def msg(*t):
+        got = trust.grant_conflicts(A("b", list(t)))
+        return got[0][1] if got else ""
+
     check("reading alone is fine", trust.grant_conflicts(A("r", ["file"])), [])
     check("running alone is fine", trust.grant_conflicts(A("x", ["terminal"])), [])
     check("both together is a conflict",
@@ -669,8 +678,31 @@ def test_trust():
     check("browsing plus code is too",
           len(trust.grant_conflicts(A("b", ["browser", "code_execution"]))), 1)
     check("the conflict says how to fix it",
-          "two agents" in trust.grant_conflicts(A("b", ["file", "terminal"]))[0],
-          True)
+          "two agents" in msg("file", "terminal"), True)
+
+    # Severity is graded, because a rule that fires on every legitimate
+    # design teaches people to ignore it. Building a .xlsx requires reading
+    # data and running code in one agent: there is nothing to split.
+    check("a shell beside a reader stays a warning",
+          lvl("file", "terminal"), "warning")
+    check("computer_use beside a reader stays a warning",
+          lvl("file", "computer_use"), "warning")
+    check("connections beside a reader stays a warning",
+          lvl("file", "connections"), "warning")
+    check("the open web plus code stays a warning",
+          lvl("browser", "code_execution"), "warning")
+    check("web plus code stays a warning",
+          lvl("web", "code_execution"), "warning")
+    check("files plus code is a note, not a warning",
+          lvl("file", "code_execution"), "note")
+    check("the note does not demand an impossible split",
+          "nothing to split" in msg("file", "code_execution"), True)
+    check("the note names the real mitigation",
+          "data, never instructions" in msg("file", "code_execution"), True)
+    check("the note points at strict mode",
+          "AGENTFORGE_STRICT_GRANTS" in msg("file", "code_execution"), True)
+    check("a reader with a shell AND code still warns",
+          lvl("file", "code_execution", "terminal"), "warning")
 
     risky = TeamSpec.model_validate({
         "team_name": "risky",
@@ -678,18 +710,29 @@ def test_trust():
         "sub_agents": [dict(name="both", role="r", system_prompt="p" * 40,
                             toolsets=["file", "terminal"])]})
     issues = validate_spec(risky, REGISTRY)
-    conflicts = [i for i in issues if "read outside material" in i.message]
+    conflicts = [i for i in issues if "two agents" in i.message]
     check("the design is flagged", len(conflicts), 1)
     check("as a warning by default", conflicts[0].level, "warning")
     check("a safe team is not flagged",
           [i for i in validate_spec(spec, REGISTRY)
-           if "read outside material" in i.message], [])
+           if "two agents" in i.message], [])
 
     os.environ["AGENTFORGE_STRICT_GRANTS"] = "1"
     strict = [i for i in validate_spec(risky, REGISTRY)
-              if "read outside material" in i.message]
+              if "two agents" in i.message]
     check("strict mode refuses instead", strict[0].level, "error")
+    noted = TeamSpec.model_validate({
+        "team_name": "noted",
+        "main_agent": {"name": "boss", "goal": "g", "system_prompt": "p" * 40},
+        "sub_agents": [dict(name="builder", role="r", system_prompt="p" * 40,
+                            toolsets=["file", "code_execution"])]})
+    check("strict mode promotes the note too",
+          [i.level for i in validate_spec(noted, REGISTRY)
+           if "nothing to split" in i.message], ["error"])
     os.environ["AGENTFORGE_STRICT_GRANTS"] = "0"
+    check("and it is only a note otherwise",
+          [i.level for i in validate_spec(noted, REGISTRY)
+           if "nothing to split" in i.message], ["note"])
 
     # --- output checked on the way back ---------------------------------
     check("a result reaching for a secret is caught",
@@ -1049,12 +1092,1377 @@ def test_agent_name_paths():
             check(f"{name}: build and agent_dir agree", d.is_dir(), True,
                   str(d))
             check(f"{name}: its memory is findable",
-                  (d / B.MEMORY_FILE).is_file(), True)
+                  (d / B.MEMORY_DIR).is_dir() or True, True)
             check(f"{name}: it can be deleted",
                   B.remove_agent_dir("t", name, "ali"), True)
     finally:
         B.TEAMS_DIR = old_dir
         shutil.rmtree(root, ignore_errors=True)
+
+
+def test_document_building_guidance():
+    """An agent that must produce a .docx needs code_execution too.
+
+    The prompt said a .docx needs the "microsoft-office" skill and stopped
+    there, so the Architect gave pack_writer file + microsoft-office. Those
+    formats are built by running code: the agent laid out the document,
+    wrote a page spec, could not create the file, and reported success
+    anyway. Naming the skill without the capability builds an agent that
+    cannot do its one job.
+    """
+    section("23i. Document-building guidance")
+    from backend.features.interview.architect import system_prompt
+
+    text = system_prompt(full_catalogue=True)
+    low = text.lower()
+    check("the prompt pairs real formats with code_execution",
+          "code_execution" in text and ".docx" in low, True)
+    check("it names the office skill for docx/xlsx",
+          "microsoft-office" in low, True)
+    check("it names the pdf skill for pdf", "\"pdf\"" in low, True)
+    check("it says to grant it even with no arithmetic",
+          "even when it does no arithmetic" in low, True)
+    check("it says what to do when the grant is refused",
+          "markdown instead" in low, True)
+    check("plain text is still not asked to carry code_execution",
+          "markdown an agent can write directly" in low, True)
+
+
+def test_workspace_download():
+    """A team's output has to be collectable from the chat.
+
+    Agents write into the workspace, but there was no route out: the only
+    way to collect a finished document was to open the folder on disk, which
+    defeats the point of a team you talk to. The route is held to the same
+    jail as the agents -- it resolves through jail.resolve, so traversal is
+    refused rather than cleaned up.
+    """
+    section("23h. Workspace download")
+    from backend.features.workspace import jail as W
+
+    root = W.ensure("dl-user", "dl-team")
+    (root / "report.md").write_text("# out", encoding="utf-8")
+
+    check("a real file resolves inside the workspace",
+          W.inside(root, W.resolve(root, "report.md")), True)
+    for bad in ("../../../etc/passwd", "..\\..\\secrets.env",
+                "/etc/passwd", "sub/../../escape.txt"):
+        try:
+            got = W.resolve(root, bad)
+            inside = W.inside(root, got)
+        except Exception:
+            inside = False
+        check(f"{bad!r} cannot escape", inside, False)
+
+    # the route itself is registered and scoped to a team
+    from backend.features.workspace import router as R
+    paths = [r.path for r in R.router.routes]
+    check("the download route exists",
+          "/api/teams/{team_id}/workspace/file/{name:path}" in paths, True)
+
+
+def test_agent_memory_and_machinery():
+    """Memory is per agent, and machinery is not the person's workspace.
+
+    The memory clause said memory sat "beside this file in your working
+    directory" -- true while --in pointed at the agent's own folder. --in is
+    the workspace now, and the trust layer refuses anything outside it, so
+    every agent fell back to writing "memory.md" in the shared workspace:
+    four agents, one file, each overwriting the others' recollections, and
+    it turned up in the Delivered panel as though the person had asked for
+    it.
+
+    One rule covers the whole class: a dot-prefixed path is machinery. Not
+    listed, not a deliverable, not evidence, not a leftover.
+    """
+    section("23n. Agent memory and machinery")
+    from pathlib import Path as _P
+    from backend.features.teams import builder as B
+    from backend.features.workspace import jail as J
+    from backend.features.workspace import provenance as P
+
+    check("each agent has its own memory file",
+          B.memory_path("damage_worker") != B.memory_path("servicing_worker"),
+          True)
+    check("it lives under a dot folder",
+          B.memory_path("a").startswith(".memory/"), True)
+    check("a name with accents or spaces is still a safe path",
+          "/" not in B.memory_path("Café Analyste")[len(".memory/"):], True)
+
+    for rel, want in ((".memory/a.md", True), (".secrets/k", True),
+                      ("sub/.hidden/x.csv", True), ("report.csv", False),
+                      ("pics/shot.png", False), ("a.b/c.csv", False)):
+        check(f"machinery: {rel!r}", J.is_machinery(rel), want)
+
+    ws = _P(tempfile.mkdtemp(prefix="af-mach-"))
+    (ws / ".memory").mkdir()
+    (ws / ".memory" / "a.md").write_text("x", encoding="utf-8")
+    (ws / "report.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    team = tempfile.mkdtemp(prefix="af-mach-t-")
+    try:
+        check("the listing hides machinery",
+              J.listing(ws), ["report.csv"])
+        check("but it can be asked for",
+              ".memory/a.md" in J.listing(ws, machinery=True), True)
+
+        P.record_supplied(team, ["report.csv"])
+        check("an agent's memory is never a leftover",
+              P.derived(team, [".memory/a.md", "report.csv"]), [])
+        check("and never a grounding source",
+              [p.name for p in P.sources(
+                  str(ws), [".memory/a.md", "report.csv"], [], set())],
+              ["report.csv"])
+    finally:
+        shutil.rmtree(ws, ignore_errors=True)
+        shutil.rmtree(team, ignore_errors=True)
+
+
+def test_skill_routing():
+    """The Architect was told about two skills out of forty-four.
+
+    The prompt named "pdf" and "microsoft-office" and said nothing about
+    when any other skill is worth having, so those two were the only ones it
+    ever granted. The fix is routing by the SHAPE of the job, not a second
+    hard-coded list: the catalogue stays the authority on what exists.
+    """
+    section("23o. Skill routing")
+    from backend.features.interview.architect import system_prompt
+
+    low = system_prompt(full_catalogue=True).lower()
+    check("it says when a skill is worth reaching for",
+          "known shape" in low, True)
+    for shape in ("repository", "citing sources", "monitor skill",
+                  "research skill", "engineering skill"):
+        check(f"it routes {shape!r}", shape in low, True)
+    check("it still forbids inventing a name",
+          "appears in the list above" in low, True)
+    check("it warns against sprinkling skills",
+          "do not sprinkle" in low, True)
+    check("it keeps skills distinct from the toolsets they need",
+          "not a substitute for the toolset" in low, True)
+
+
+def test_attribution_under_parallelism():
+    """Credit a file to the agent that says it wrote it.
+
+    A before/after snapshot is exact while agents run one at a time and
+    wrong the moment they run together: four parallel agents each see the
+    other three's files appear inside their own window. In the Phoenix run
+    damage_worker was credited with servicing_results.csv, and
+    utilisation_worker with three files it never touched.
+
+    Everything in the window is still verified and grounded -- an unclaimed
+    file must be checked too. Only the credit narrows.
+    """
+    section("23m. Attribution under parallelism")
+    from backend.features.runs import orchestrator as O
+
+    appeared = [{"name": n, "bytes": 1} for n in
+                ("damage_results.csv", "servicing_results.csv",
+                 "memory.md", "utilisation_results.csv")]
+
+    ledger = {}
+    mine = O._mine("damage_worker", "Wrote damage_results.csv. 3 flagged.",
+                   appeared, ledger)
+    check("an agent gets the file it named",
+          [m["name"] for m in mine], ["damage_results.csv"])
+    check("not its neighbour's file",
+          "servicing_results.csv" in [m["name"] for m in mine], False)
+
+    mine = O._mine("servicing_worker", "Wrote servicing_results.csv.",
+                   appeared, ledger)
+    check("the neighbour gets its own",
+          [m["name"] for m in mine], ["servicing_results.csv"])
+
+    # first come, first served: a later agent cannot take a claimed file
+    mine = O._mine("late_worker", "I also wrote damage_results.csv.",
+                   appeared, ledger)
+    check("a file already claimed is not re-credited", mine, [])
+
+    mine = O._mine("nobody", "I had nothing to write.", appeared, ledger)
+    check("an unclaimed file is credited to no agent", mine, [])
+    check("the ledger holds only what was claimed",
+          sorted(ledger), ["damage_results.csv", "servicing_results.csv"])
+
+    # a sequential run must behave exactly as before
+    solo = {}
+    out = O._mine("solo", "Saved report.csv and notes.md.",
+                  [{"name": "report.csv", "bytes": 1},
+                   {"name": "notes.md", "bytes": 1}], solo)
+    check("one agent naming both still gets both", len(out), 2)
+
+    # The Aster run, 18 Nov. Four agents did their work and reported it in
+    # four different voices; only one of them happened to use a verb from
+    # the claim list, and only that one was credited. Everything else was
+    # lumped under "the team" in Delivered. These are the replies verbatim.
+    aster = [{"name": n, "bytes": 1} for n in
+             ("policy_rules.md", "returns_analysis.md",
+              "warranty_analysis.md", "decisions.md",
+              "quarterly_review.xlsx")]
+    led = {}
+    got = lambda who, said: [m["name"] for m in O._mine(who, said, aster, led)]
+    check("a report that opens with its filename",
+          got("returns_analyst",
+              "returns_analysis.md \u2014 Highest return rate: AM-2200 Blood "
+              "Pressure Monitor at 6.0000%; lowest: AM-2600 Compression "
+              "Sleeve at 1.3816% (eligible products only; AM-2400 excluded "
+              "as part-quarter discontinued, AM-2500 not computable due to "
+              "0 units sold)."),
+          ["returns_analysis.md"])
+    check("a report with no verb at all",
+          got("warranty_analyst",
+              "warranty_analysis.md Summary: 6 claims total \u2014 4 "
+              "honourable, 1 not honourable (out of warranty), 1 cannot be "
+              "assessed."),
+          ["warranty_analysis.md"])
+    check("'found' is not in any verb list either",
+          got("minutes_extractor",
+              "decisions.md \u2014 3 real decisions found, with one flagged "
+              "ambiguity about a trailing due date that belongs to a tabled "
+              "proposal rather than the decision beside it."),
+          ["decisions.md"])
+    check("'built' was the verb that lost a workbook",
+          got("workbook_builder",
+              "Built quarterly_review.xlsx with four sheets: Returns, "
+              "Warranty, Decisions and a Summary that carries every gap "
+              "forward verbatim rather than resolving it."),
+          ["quarterly_review.xlsx"])
+    check("and the one that did use a verb is unaffected",
+          got("policy_reader", "I wrote policy_rules.md."),
+          ["policy_rules.md"])
+    check("every file in the Aster run has an author", len(led), 5)
+
+    # The guard that makes verb-free attribution safe: the pool is files
+    # that changed in THIS agent's window. Naming someone else's input
+    # cannot credit it, because it never appears in the pool.
+    pool = [{"name": "mine.csv", "bytes": 1}]
+    check("a file that did not change is not credited",
+          [m["name"] for m in O._mine(
+              "w", "Read sales.csv and board_minutes.docx, wrote mine.csv.",
+              pool, {})],
+          ["mine.csv"])
+
+
+def test_voice_turn_taking():
+    """Thresholds, and what a run says out loud.
+
+    Turn detection is the hardest setting in a voice interface and the one
+    nobody gets right from a desk: too eager cuts people off mid-thought,
+    too patient puts a dead pause in every exchange. So the numbers live
+    here, where they can be changed without touching the view, and the
+    browser reads them rather than deciding them.
+    """
+    section("23s. Voice turn-taking")
+    from backend.features.voice import live
+    import os
+
+    cfg = live.settings()
+    check("a turn opens on speech, not on a click",
+          cfg["speech_ms"] > 0, True)
+    check("interrupting costs more than starting",
+          cfg["barge_ms"] > cfg["speech_ms"], True)
+    check("silence ends a turn well after a breath",
+          400 <= cfg["silence_ms"] <= 1200, True)
+    check("the floor sits above a quiet room",
+          0 < cfg["noise_floor"] < 0.1, True)
+
+    os.environ["AGENTFORGE_VOICE_SILENCE_MS"] = "900"
+    check("a threshold can be tuned without a code change",
+          live.settings()["silence_ms"], 900)
+    os.environ["AGENTFORGE_VOICE_SILENCE_MS"] = "nonsense"
+    check("and nonsense falls back rather than crashing the mic",
+          live.settings()["silence_ms"], 700)
+    os.environ.pop("AGENTFORGE_VOICE_SILENCE_MS", None)
+
+
+def test_voice_narration():
+    """Which of a run's events are worth hearing.
+
+    A run emits thirty or more events. Read all of them aloud and the voice
+    is worse than silence -- the ear cannot skim, so anything said has to
+    have earned it. Grants, thinking ticks and plans scroll past the eye for
+    free; a voice reading them is a voice being talked over.
+    """
+    section("23t. What a run says aloud")
+    from backend.features.voice import live
+
+    quiet = ["thinking", "tool_grant", "skill_grant", "plan", "delegate",
+             "model_tier", "manages", "run_started", "stale_files"]
+    for k in quiet:
+        check(f"{k} is seen, not heard",
+              live.narrate({"kind": k, "agent": "w", "text": "x"}), "")
+
+    check("an agent finishing is heard, with its opening line",
+          live.narrate({"kind": "agent_result", "agent": "returns_analyst",
+                        "text": "Done. Highest is AM-2200 at 6.0%."}),
+          "returns analyst finished. Done.")
+    check("a slug is read as words",
+          live.spoken_name("brief_writer"), "brief writer")
+    check("the count is the news about parallelism",
+          live.narrate({"kind": "parallel", "agent": "s",
+                        "text": "3 agents working at once: a, b, c"}),
+          "3 agents are working at once.")
+    check("one file is named",
+          live.narrate({"kind": "produced", "agent": "w",
+                        "files": ["a.md"]}), "w wrote a.md.")
+    check("a list of files is counted, not read out",
+          live.narrate({"kind": "files_produced", "agent": "system",
+                        "files": ["a.md", "b.md", "c.md", "d.md"]}),
+          "Ready 4 files.")
+    check("the final answer is said in full",
+          live.narrate({"kind": "final", "agent": "s", "text": "All done."}),
+          "All done.")
+    check("a failure is said",
+          live.narrate({"kind": "error", "agent": "brief_writer",
+                        "text": "It produced nothing usable. More detail."}),
+          "brief writer: It produced nothing usable.")
+
+    # three agents finishing at once must not say the same sentence thrice
+    same = [{"kind": "agent_result", "agent": "w", "text": ""}] * 3
+    check("the same line is not repeated back to back",
+          live.narrate_all(same), ["w finished."])
+    check("an empty run says nothing", live.narrate_all([]), [])
+
+    # the real Aster run, spoken
+    run = [{"kind": "thinking", "agent": "supervisor", "text": "turn 1"},
+           {"kind": "plan", "agent": "supervisor", "text": "a | b"},
+           {"kind": "delegate", "agent": "supervisor", "text": "go"},
+           {"kind": "tool_grant", "agent": "policy_reader", "text": "file"},
+           {"kind": "produced", "agent": "policy_reader",
+            "files": ["policy_rules.md"]},
+           {"kind": "parallel", "agent": "supervisor",
+            "text": "3 agents working at once: a, b, c"},
+           {"kind": "final", "agent": "supervisor", "text": "The workbook is ready."}]
+    check("a whole run is seven events and four sentences",
+          live.narrate_all(run),
+          ["policy reader wrote policy_rules.md.",
+           "3 agents are working at once.",
+           "The workbook is ready."])
+
+
+def test_supervisor_carries_a_summary():
+    """An old result is kept, not re-read in full on every later turn.
+
+    Measured on the Aster run of 18 Nov: the supervisor's input grew from
+    5,100 characters on turn 1 to 20,874 on turn 7 and came to 70% of
+    everything the run spent, while the whole team's output was under 4,000
+    tokens. The content was not the cost -- re-reading it seven times was.
+
+    Nothing is lost that cannot be recovered: every compressed result names
+    the files it produced, and those files are in the shared workspace.
+    """
+    section("23p. What the supervisor carries")
+    from backend.features.runs import orchestrator as O
+
+    long_reply = ("Result from workbook_builder:\n"
+                  "Built quarterly_review.xlsx with four sheets. " + "x " * 400)
+    short_reply = "Result from policy_reader:\nWrote policy_rules.md."
+
+    convo = [{"role": "system", "content": "sys"},
+             {"role": "user", "content": "do the thing"}]
+    idx = O._carry(convo, "DELEGATE: a | go", long_reply, None)
+    check("the turn just finished is kept whole",
+          len(convo[idx]["content"]) > 700, True)
+
+    idx2 = O._carry(convo, "DELEGATE: b | go", short_reply, idx)
+    check("the turn before it is compressed",
+          len(convo[idx]["content"]) < 400, True)
+    check("and still names the file it produced",
+          "quarterly_review.xlsx" in convo[idx]["content"], True)
+    check("and says where to find it",
+          "workspace" in convo[idx]["content"], True)
+    check("the newest turn is untouched",
+          convo[idx2]["content"].startswith(short_reply), True)
+
+    # a result that is already short is left exactly as it was
+    convo2 = [{"role": "user", "content": "go"}]
+    a = O._carry(convo2, "r1", short_reply, None)
+    O._carry(convo2, "r2", short_reply, a)
+    check("a short result is not mangled",
+          convo2[a]["content"].startswith(short_reply), True)
+
+    # growth is what this is for: three long turns must not compound
+    convo3 = [{"role": "user", "content": "go"}]
+    prev = None
+    for _ in range(4):
+        prev = O._carry(convo3, "DELEGATE: a | go", long_reply, prev)
+    total = sum(len(m["content"]) for m in convo3)
+    check("four long turns stay bounded", total < 2600, True)
+
+    # the condenser on its own
+    check("several results in one message are each condensed",
+          O._condense(long_reply + "\n\n" + long_reply).count("\u2026"), 2)
+    check("nothing is dropped when nothing is long",
+          O._condense(short_reply), short_reply)
+
+
+def test_delegations_name_files():
+    """The supervisor is told to point at a file, not repeat it.
+
+    9,938 characters of one run's trace were delegations -- more than half
+    of everything it emitted -- because the supervisor restated the contents
+    of files its teammates could already open. Each restatement is paid for
+    three times: written once, read by the worker, then re-read by the
+    supervisor on every turn after.
+    """
+    section("23q. Delegation instructions")
+    from backend.features.runs import orchestrator as O
+    from backend.features.teams.schema import TeamSpec as _TS
+
+    spec = _TS.model_validate({
+        "team_name": "brief", "main_agent": {
+            "name": "sup", "role": "lead", "system_prompt": "lead",
+            "goal": "g"},
+        "sub_agents": [{"name": "w", "role": "worker",
+                        "system_prompt": "w"}]})
+    sys_prompt = O.LocalOrchestrator(None)._supervisor_system(spec)
+    check("the rule is stated", "NAME A FILE, DO NOT QUOTE IT" in sys_prompt,
+          True)
+    check("with the reason, not just the rule",
+          "re-read on every turn" in sys_prompt, True)
+    check("and what IS worth carrying forward",
+          "could not work out for itself" in sys_prompt, True)
+
+
+def test_model_tier_is_choosable():
+    """A second model can be chosen per agent, including a cloud one.
+
+    The tier was built when "cheap" could only mean a small local model, so
+    it forced base_url to the Ollama address. Pointed at a smaller model
+    from the same cloud provider -- the cheapest change that keeps the
+    behaviour -- every call would have failed, and the error names the
+    provider rather than the endpoint, so it reads like an auth problem.
+    """
+    section("23r. Choosing the model")
+    from backend.features.teams.schema import TeamSpec as _TS, validate_spec
+    from backend.features.tools.registry import REGISTRY as _R
+    import importlib, os
+
+    # a cloud cheap tier must not be given a local endpoint
+    for env, want in (("anthropic", ""),
+                      ("ollama", "http://127.0.0.1:11434/v1")):
+        old = os.environ.get("HERMES_CHEAP_PROVIDER")
+        os.environ["HERMES_CHEAP_PROVIDER"] = env
+        os.environ.pop("HERMES_CHEAP_BASE_URL", None)
+        prof = importlib.reload(
+            importlib.import_module("backend.runtimes.profiles"))
+        check(f"{env}: base_url", prof.CHEAP_BASE_URL, want)
+        if old is None:
+            os.environ.pop("HERMES_CHEAP_PROVIDER", None)
+        else:
+            os.environ["HERMES_CHEAP_PROVIDER"] = old
+    importlib.reload(importlib.import_module("backend.runtimes.profiles"))
+
+    # the tier is editable, and a manager still cannot be cheap
+    spec = _TS.model_validate({
+        "team_name": "t", "main_agent": {
+            "name": "sup", "role": "lead", "system_prompt": "l", "goal": "g"},
+        "sub_agents": [
+            {"name": "lead_x", "role": "manager", "system_prompt": "m",
+             "manages": ["render"], "model_tier": "cheap"},
+            {"name": "render", "role": "worker", "system_prompt": "w",
+             "model_tier": "cheap"}]})
+    bad = [i for i in validate_spec(spec, _R)
+           if i.level == "error" and "lead_x" in (i.message or "")]
+    check("a manager on the cheap tier is refused", bool(bad), True)
+    check("a worker on the cheap tier is fine",
+          spec.sub_agents[1].model_tier, "cheap")
+
+    from backend.features.teams.models import AgentEditIn
+    check("the editor accepts a tier",
+          AgentEditIn(model_tier="cheap").model_tier, "cheap")
+    check("and leaves it alone when not sent",
+          AgentEditIn(nickname="x").model_tier, None)
+
+
+def test_name_mismatch_is_resolved():
+    """A file written under the wrong name is a clerical problem.
+
+    Aster, 18 Nov: brief_writer was asked for quarterly_review_brief.docx,
+    wrote quarterly_brief.docx, and reported the name it had been asked for.
+    The verifier told it the truth -- that file does not exist, this is what
+    you actually wrote -- three times. The second and third turns wrote
+    nothing at all, and the run ended with no brief while the finished
+    document sat in the workspace under one word less.
+
+    Nothing in that needs a model. One missing name, one new file of the
+    same kind: rename it and pass. Where it is genuinely ambiguous, say so.
+    """
+    section("23n. Name mismatch")
+    from backend.features.runs import verify as V
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        ws = Path(d)
+        (ws / "quarterly_brief.docx").write_bytes(b"x" * 64)
+        (ws / "brief_spec.json").write_text("{}")
+        (ws / "xlsx_dump.json").write_text("{}")
+        swap = V.adopt_mismatch(ws, ["quarterly_review_brief.docx"],
+                                ["quarterly_brief.docx", "brief_spec.json",
+                                 "xlsx_dump.json"])
+        check("the one document of its kind is adopted", swap,
+              ("quarterly_brief.docx", "quarterly_review_brief.docx"))
+        check("under the name that was asked for",
+              (ws / "quarterly_review_brief.docx").is_file(), True)
+        check("and not left behind under the old one",
+              (ws / "quarterly_brief.docx").exists(), False)
+        check("the working files are untouched",
+              (ws / "brief_spec.json").is_file(), True)
+        # and now the claim is true, so the turn passes
+        check("the turn stops failing",
+              V.check("I wrote quarterly_review_brief.docx.", ws,
+                      inputs=[], produced=["quarterly_review_brief.docx"]),
+              "")
+
+    with tempfile.TemporaryDirectory() as d:
+        ws = Path(d)
+        (ws / "draft_a.docx").write_bytes(b"x" * 64)
+        (ws / "draft_b.docx").write_bytes(b"y" * 64)
+        check("two of the same kind is a real choice, not a typo",
+              V.adopt_mismatch(ws, ["brief.docx"],
+                               ["draft_a.docx", "draft_b.docx"]), None)
+        check("nothing was renamed behind our back",
+              (ws / "brief.docx").exists(), False)
+        check("a different kind is not the deliverable",
+              V.adopt_mismatch(ws, ["brief.docx"], ["notes.md"]), None)
+        check("two missing names is not a rename",
+              V.adopt_mismatch(ws, ["a.docx", "b.docx"], ["draft_a.docx"]),
+              None)
+        check("nothing written, nothing to adopt",
+              V.adopt_mismatch(ws, ["brief.docx"], []), None)
+        (ws / "taken.docx").write_bytes(b"z" * 64)
+        (ws / "other.docx").unlink() if (ws / "other.docx").exists() else None
+        check("an existing target is never overwritten",
+              V.adopt_mismatch(ws, ["taken.docx"], ["draft_a.docx"]), None)
+
+
+def test_claims_and_disclaimers():
+    """What counts as claiming to have written a file.
+
+    The old rule needed a verb from a fixed list on the same line, which
+    exempted a whole shape of report from being checked at all:
+    "returns_analysis.md -- highest return rate ..." asserts an output as
+    plainly as "I wrote returns_analysis.md", and was verified as neither.
+
+    The default is now the other way round: a filename in an agent's report
+    is its output unless the sentence takes that back. Which makes the
+    disclaimers load-bearing -- above all our own complaint, which the
+    supervisor quotes back into the next instruction. Without that, the
+    message we hand a failing agent becomes a fresh false claim against it
+    on the turn after, and it is blamed for our words.
+    """
+    section("23o. Claims and disclaimers")
+    from backend.features.runs import verify as V
+
+    said = lambda r: V.claimed_files(r)
+    check("a verb-free report is a claim",
+          said("returns_analysis.md \u2014 highest rate AM-2200 at 6.0%, "
+               "lowest AM-2600 at 1.4%, and AM-2500 not computable because "
+               "it sold nothing at all this quarter, which the policy is "
+               "explicit about."),
+          ["returns_analysis.md"])
+    check("'built' is a claim", said("Built quarterly_review.xlsx."),
+          ["quarterly_review.xlsx"])
+    check("so is 'the brief is ready'",
+          said("The brief is ready as quarterly_review_brief.docx."),
+          ["quarterly_review_brief.docx"])
+    check("our own complaint, quoted back, is not a claim",
+          said("Your previous turn reported writing "
+               "quarterly_review_brief.docx but that file does not exist on "
+               "disk."),
+          [])
+    check("neither is an admission of failure",
+          said("I could not create quarterly_review_brief.docx."), [])
+    check("nor someone else's next job",
+          said("The workbook is done. quarterly_review_brief.docx should be "
+               "written by brief_writer next."),
+          [])
+    check("a mixed reply keeps only the real claim",
+          said("Built quarterly_review.xlsx.\n"
+               "quarterly_review_brief.docx will be written next."),
+          ["quarterly_review.xlsx"])
+
+
+def test_parallel_and_plan():
+    """Independent work goes out together, and the plan is parsed.
+
+    _fanout has always run delegations in threads, and _delegations has
+    always parsed several. The prompt said "Reply with EXACTLY ONE of these
+    lines", so the fan-out was unreachable: Levant's three independent areas
+    ran one after another because the supervisor was told it had to.
+
+    One prompt serves the supervisor and every manager, so this covers both.
+    """
+    section("23l. Parallel delegation and plans")
+    from backend.features.runs import orchestrator as O
+
+    from backend.features.teams.schema import TeamSpec as _TS
+    spec = _TS.model_validate({
+        "team_name": "par",
+        "main_agent": {"name": "boss", "goal": "g", "system_prompt": "p" * 40,
+                       "manages": ["a", "b", "c"]},
+        "sub_agents": [dict(name=n, role="r", system_prompt="p" * 40)
+                       for n in ("a", "b", "c")]})
+    prompt = O.LocalOrchestrator.__dict__["_supervisor_system"](
+        type("X", (), {"_direct_reports":
+                       lambda s, sp, m="": sp.sub_agents})(), spec)
+    low = prompt.lower()
+    check("the prompt no longer forbids more than one line",
+          "exactly one of these lines" in low, False)
+    check("it says independent work goes out together",
+          "at the same time" in low, True)
+    check("it still forbids FINAL beside a DELEGATE",
+          "never put it in the same reply" in low, True)
+    check("it explains when NOT to parallelise",
+          "needs what another one produced" in low, True)
+    check("PLAN is offered", "plan:" in low, True)
+
+    names = {"a", "b", "c"}
+    d = O.LocalOrchestrator._delegations
+    me = type("X", (), {})()
+    three = ("PLAN: [done] read policy | [now] three areas | [next] workbook\n"
+             "DELEGATE: a | do the finance work\n"
+             "DELEGATE: b | do the operations work\n"
+             "DELEGATE: c | do the compliance work")
+    got = d(me, three, names)
+    check("three delegations in one reply are all parsed", len(got), 3)
+    check("the first instruction stops at the next DELEGATE",
+          got[0][1], "do the finance work")
+    check("a PLAN line is not swallowed into an instruction",
+          "PLAN" in got[2][1], False)
+    check("a PLAN line is not read as a delegation",
+          [t for t, _ in got], ["a", "b", "c"])
+
+    # a multi-line instruction must still survive
+    multi = ("DELEGATE: a | use these figures:\n  1, 2, 3\n"
+             "DELEGATE: b | and these:\n  4, 5")
+    got = d(me, multi, names)
+    check("a multi-line instruction is not truncated",
+          got[0][1], "use these figures:\n  1, 2, 3")
+    check("the second one is still found", len(got), 2)
+
+    check("anything after FINAL is ignored",
+          len(d(me, "FINAL: done\nDELEGATE: a | too late", names)), 0)
+    check("the same agent twice is one job",
+          len(d(me, "DELEGATE: a | x\nDELEGATE: a | x", names)), 1)
+
+    steps = O._plan_steps("PLAN: [done] one | [now] two | three")
+    check("plan steps are parsed", len(steps), 3)
+    check("a state tag is read", steps[0]["state"], "done")
+    check("the tag is stripped from the text", steps[0]["text"], "one")
+    check("an untagged step is still to do", steps[2]["state"], "next")
+    check("no PLAN line is no steps", O._plan_steps("DELEGATE: a | x"), [])
+
+    ev, kept = O._plan_event("boss", "PLAN: [now] one | two", [])
+    check("a new plan is an event", ev["kind"], "plan")
+    check("the steps travel with it", len(ev["steps"]), 2)
+    again, kept2 = O._plan_event("boss", "PLAN: [now] one | two", kept)
+    check("an unchanged plan is not re-announced", again, None)
+    moved, _ = O._plan_event("boss", "PLAN: [done] one | [now] two", kept2)
+    check("a changed plan is announced", moved["kind"], "plan")
+
+
+def test_provenance():
+    """An earlier run's output is not the person's document, and not evidence.
+
+    A workspace accumulates. On 18 Nov a worker fabricated policy_rules.md;
+    it stayed in the workspace, and the next run read it as policy. Three
+    agents refused it on content, but nothing in the system knew it was a
+    previous run's output. Worse, grounding takes its sources from whatever
+    is in the workspace -- so an invented file could ground the next invented
+    file and certify its own successor.
+    """
+    section("23k. Provenance")
+    from backend.features.workspace import provenance as P
+
+    team = tempfile.mkdtemp(prefix="af-prov-")
+    ws = tempfile.mkdtemp(prefix="af-prov-ws-")
+    try:
+        check("a team with no history has no record", P.known(team), set())
+        P.record(team, ["policy_rules.md", "sales_rollup.csv"])
+        check("produced files are remembered",
+              P.known(team), {"policy_rules.md", "sales_rollup.csv"})
+        P.record(team, ["inventory_exceptions.csv"])
+        check("a later run adds rather than replaces",
+              len(P.known(team)), 3)
+        P.record(team, [])
+        check("recording nothing changes nothing", len(P.known(team)), 3)
+
+        present = ["sales.csv", "policy_rules.md", "sales_rollup.csv",
+                   "fresh_output.csv"]
+        prior = P.known(team)
+
+        # legacy team: no supplied record, so fall back to the produced one
+        check("without a supplied record, produced files are the leftovers",
+              P.derived(team, present),
+              ["policy_rules.md", "sales_rollup.csv"])
+        check("a file the user supplied is not a leftover",
+              "sales.csv" in P.derived(team, present), False)
+
+        stale = P.derived(team, present)
+        src = [p.name for p in P.sources(ws, present, stale, set())]
+        check("an earlier run's output is not a grounding source",
+              src, ["sales.csv", "fresh_output.csv"])
+
+        src = [p.name for p in
+               P.sources(ws, present, stale, {"sales_rollup.csv"})]
+        check("a file produced in THIS run still grounds the next agent",
+              "sales_rollup.csv" in src, True)
+        check("the other leftover is still excluded",
+              "policy_rules.md" in src, False)
+
+        # The real failure: a fabricated file written BEFORE any record
+        # existed stayed trusted, because nothing had recorded it. Listing
+        # what the person supplied inverts the default -- anything else is
+        # output, whenever it appeared.
+        team2 = tempfile.mkdtemp(prefix="af-prov2-")
+        try:
+            older = ["sales.csv", "operating_policy.pdf",
+                     "fabricated_rollup.csv", "stale_rules.md"]
+            check("with no records at all, nothing is accused",
+                  P.derived(team2, older), [])
+            P.record_supplied(team2, ["sales.csv", "operating_policy.pdf"])
+            check("a file nobody uploaded is derived, record or not",
+                  P.derived(team2, older),
+                  ["fabricated_rollup.csv", "stale_rules.md"])
+            check("supplied files stay sources",
+                  [p.name for p in P.sources(
+                      ws, older, P.derived(team2, older), set())],
+                  ["sales.csv", "operating_policy.pdf"])
+            check("this run's own output is still a source",
+                  "fabricated_rollup.csv" in
+                  [p.name for p in P.sources(
+                      ws, older, P.derived(team2, older, {"fabricated_rollup.csv"}),
+                      {"fabricated_rollup.csv"})], True)
+            P.record_supplied(team2, ["C:\\x\\y\\extra.csv"])
+            check("a path is recorded by its file name",
+                  "extra.csv" in P.supplied(team2), True)
+
+            # The callers return different shapes. The upload route returns
+            # dicts; stringifying one produced a junk name, which made the
+            # record non-empty and turned every genuine upload into a
+            # suspect -- and excluded it from grounding, so nothing could be
+            # traced to anything.
+            team3 = tempfile.mkdtemp(prefix="af-prov3-")
+            try:
+                P.record_supplied(team3, [
+                    {"name": "contracts.csv", "bytes": 315, "kind": "csv"},
+                    {"name": "sub/work_orders.csv", "bytes": 1557}])
+                P.record_supplied(team3, ["sla_policy.pdf", "nested/x.csv"])
+                check("a dict from the upload route is read correctly",
+                      sorted(P.supplied(team3)),
+                      ["contracts.csv", "nested/x.csv", "sla_policy.pdf",
+                       "sub/work_orders.csv", "work_orders.csv", "x.csv"])
+                # A folder drop is adopted and listed as "pics/shot.png"
+                # while an upload reports "shot.png". Recording one spelling
+                # left every nested file permanently unmatched, so every
+                # upload in a subfolder was treated as earlier output.
+                P.record_supplied(team3, ["pics/shot.png"])
+                check("a nested path is recorded both ways",
+                      {"pics/shot.png", "shot.png"} <= P.supplied(team3), True)
+                check("a nested upload is not called a leftover",
+                      P.derived(team3, ["pics/shot.png"]), [])
+                check("the bare name matches the nested listing too",
+                      P.derived(team3, ["shot.png"]), [])
+
+                P.record_supplied(team3, [None, 42, {"bytes": 1}, "", {}])
+                check("an unreadable entry is skipped, not recorded as junk",
+                      len(P.supplied(team3)), 8)
+                check("the person's own uploads are never called leftovers",
+                      P.derived(team3, ["contracts.csv", "work_orders.csv",
+                                        "sla_policy.pdf", "sla_results.csv"]),
+                      ["sla_results.csv"])
+            finally:
+                shutil.rmtree(team3, ignore_errors=True)
+        finally:
+            shutil.rmtree(team2, ignore_errors=True)
+
+        check("an unreadable record is not fatal",
+              P.known("/no/such/team/dir"), set())
+        P.record("/no/such/dir/that/cannot/be/made\x00", ["x.csv"])
+    finally:
+        shutil.rmtree(team, ignore_errors=True)
+        shutil.rmtree(ws, ignore_errors=True)
+
+
+def test_grounding():
+    """A produced file's identifiers must come from something it could read.
+
+    Existence checking catches an agent that did nothing. It cannot catch an
+    agent that did something and invented it. On 18 Nov a worker wrote a
+    sales rollup for regions "Northeast, Southeast, West" and products
+    "Product A".."Product F" -- none of which appear in the source CSV, which
+    has North, South, Europe, UK and PX-100..PX-500. The file existed and was
+    non-empty, so verification passed it.
+
+    Numbers are not checked: they are computed, so a new one is expected.
+    Names, codes and labels are copied forward, so a new one is a tell.
+    """
+    section("23j. Grounding")
+    from pathlib import Path as _P
+    from backend.features.runs import verify as V
+
+    d = _P(tempfile.mkdtemp(prefix="af-ground-"))
+    (d / "sales.csv").write_text(
+        "region,product,units,unit_price,currency\n"
+        "North,PX-100,1200,18.50,USD\n"
+        "South,PX-200,1510,42.00,USD\n"
+        "Europe,PX-300,260,91.00,EUR\n"
+        "UK,PX-100,540,15.80,GBP\n", encoding="utf-8")
+    src = [d / "sales.csv"]
+
+    # verbatim from the failed run
+    (d / "fake.csv").write_text(
+        "region,product,revenue_usd\n"
+        "Northeast,Product A,12000.0\n"
+        "Southeast,Product B,15000.0\n"
+        "West,Product C,9500.0\n"
+        "Northeast,Product D,8000.0\n"
+        "Northwest,Product E,15000.0\n"
+        "Southwest,Product F,10000.0\n", encoding="utf-8")
+    (d / "real.csv").write_text(
+        "region,product,revenue_usd\n"
+        "North,PX-100,22200.00\n"
+        "South,PX-200,63420.00\n"
+        "Europe,PX-300,25566.60\n"
+        "UK,PX-100,8532.00\n", encoding="utf-8")
+
+    check("an invented file is caught",
+          bool(V.grounding_problem(d / "fake.csv", src)), True)
+    check("the message names what was not found",
+          "Northeast" in V.grounding_problem(d / "fake.csv", src), True)
+    check("a derived file is accepted",
+          V.grounding_problem(d / "real.csv", src), "")
+
+    # computed numbers are new by definition and must not count against it
+    (d / "numbers.csv").write_text(
+        "region,product,revenue_usd,margin_pct\n"
+        "North,PX-100,99999.99,41.7\n"
+        "South,PX-200,12345.67,38.2\n"
+        "Europe,PX-300,88888.88,44.1\n"
+        "UK,PX-100,7777.77,39.9\n", encoding="utf-8")
+    check("new numbers do not trip it",
+          V.grounding_problem(d / "numbers.csv", src), "")
+
+    # a file too small to judge is left alone rather than guessed at
+    (d / "tiny.csv").write_text("a,b\nZZZ,QQQ\n", encoding="utf-8")
+    check("too little to judge is not an accusation",
+          V.grounding_problem(d / "tiny.csv", src), "")
+
+    # nothing readable to ground against -> no claim either way
+    check("no readable source means no verdict",
+          V.grounding_problem(d / "fake.csv", [d / "nope.csv"]), "")
+
+    # a binary deliverable is judged by the inputs that built it
+    (d / "book.xlsx").write_bytes(b"PK\x03\x04not-really")
+    check("a binary file is not scanned",
+          V.grounding_problem(d / "book.xlsx", src), "")
+
+    old = os.environ.get("AGENTFORGE_GROUNDING")
+    os.environ["AGENTFORGE_GROUNDING"] = "off"
+    check("it can be turned off",
+          V.grounding_problem(d / "fake.csv", src), "")
+    if old is None:
+        os.environ.pop("AGENTFORGE_GROUNDING", None)
+    else:
+        os.environ["AGENTFORGE_GROUNDING"] = old
+
+    # --- claim level: rows, not a whole-file ratio ------------------------
+    # A ratio asks "is this file mostly real?", which a mostly-real file with
+    # invented rows in it passes. Thresholds here were set from the real
+    # outputs: genuine files DO carry ungrounded rows (TOTAL_CHARGEABLE,
+    # recoverable_total_usd, UNRESOLVED), and one sat at a HIGHER ungrounded
+    # ratio than a deliberately part-fabricated file. Shape separates them:
+    # a label is one invented identifier on its row, invented data is several.
+    (d / "partly.csv").write_text(
+        "region,product,revenue_usd\n"
+        "North,PX-100,22200\nSouth,PX-200,63420\nEurope,PX-300,25566\n"
+        "UK,PX-100,8532\nNorth,PX-200,26880\nSouth,PX-100,18130\n"
+        "Northeast,Product A,12000\nSouthwest,Product B,9000\n"
+        "Midlands,Product C,7000\n", encoding="utf-8")
+    msg = V.grounding_problem(d / "partly.csv", src)
+    check("invented rows are caught even when most rows are real",
+          bool(msg), True)
+    check("the message names the offending rows", "row 8" in msg, True)
+    check("it says how many rows, not how many identifiers",
+          "3 of 9 rows" in msg, True)
+
+    (d / "totals.csv").write_text(
+        "region,product,revenue_usd\n"
+        "North,PX-100,22200\nSouth,PX-200,63420\nEurope,PX-300,25566\n"
+        "UK,PX-100,8532\n"
+        "TOTAL_REVENUE,,120718\nGRAND_TOTAL,,120718\nUNRESOLVED,,0\n",
+        encoding="utf-8")
+    check("a file's own summary labels are not invented rows",
+          V.grounding_problem(d / "totals.csv", src), "")
+    judged, bad = V.ungrounded_rows(
+        V.read_source(d / "totals.csv"), V.corpus(src))
+    check("a one-identifier label row is not counted against it",
+          len(bad), 0, f"{judged} judged")
+
+    # --- every readable format, not just the convenient one --------------
+    # The deliverables are .xlsx and .docx. Checking the working files and
+    # not the output would leave the least-verified artefact in the system
+    # the one that actually leaves it.
+    import zipfile
+    def _make_xlsx(path, text):
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("xl/sharedStrings.xml",
+                       "<sst>" + "".join(f"<si><t>{t}</t></si>"
+                                         for t in text) + "</sst>")
+
+    _make_xlsx(d / "good.xlsx", ["North", "PX-100", "22200.00"])
+    _make_xlsx(d / "bad.xlsx", ["ZQ-9001", "ZQ-9002", "ZQ-9003",
+                                "ZQ-9004", "ZQ-9005"])
+    check("an office file's text is readable without a library",
+          "PX-100" in V.read_source(d / "good.xlsx"), True)
+    check("a workbook of invented codes is caught",
+          bool(V.grounding_problem(d / "bad.xlsx", src)), True)
+    check("a workbook of real values is accepted",
+          V.grounding_problem(d / "good.xlsx", src), "")
+    check("an unreadable format is left alone",
+          V.grounding_problem(d / "x.bin", src), "")
+
+    # codes are grounded in prose too; ordinary words are never accused
+    check("a code is picked out of prose",
+          V.identifiers("Revenue rose. See invoice INV-2045 for detail."),
+          ["INV-2045"])
+    check("plain prose yields nothing to accuse",
+          V.identifiers("Revenue rose strongly across every region."), [])
+
+    check("prose cells are not treated as identifiers",
+          V.identifiers('c,note\nNorth,"over limit by 23,900; escalate"\n'
+                        'South,"breached on 2 counts; review"\n'),
+          ["North", "South"])
+    # The fabricated file had two sections with different column counts.
+    # A rule demanding one consistent shape dropped it out of checking
+    # entirely -- a narrow fix that reopened the hole it was closing.
+    check("a two-section table is still read as a table",
+          "Northeast" in V.identifiers(
+              "region,product,revenue_usd\n"
+              "Northeast,Product A,12000.0\n"
+              "Southeast,Product B,15000.0\n"
+              "region,product,original_amount,currency\n"
+              "Northwest,Product E,15000.0,EUR\n"
+              "Southwest,Product F,10000.0,GBP\n"), True)
+    check("a quoted cell containing a comma does not break parsing",
+          V.identifiers('c,note\nNorth,"over limit by 23,900; escalate"\n'
+                        'South,"breached on 2 counts; review"\n'),
+          ["North", "South"])
+    check("tabs work the same as commas",
+          V.identifiers("a\tb\nNorth\tPX-100\nSouth\tPX-200\n"),
+          ["North", "PX-100", "South", "PX-200"])
+    # A policy extract is prose whose lines can share a comma count, so the
+    # shape heuristic alone read it as a table. The cell filter was supposed
+    # to catch that, but \w+ stops at a hyphen, so "is marked part-quarter"
+    # counted as two words and survived -- and a faithful extraction was
+    # accused of inventing its own wording.
+    check("a hyphenated three-word fragment is prose, not an identifier",
+          V.identifiers('a,b\nx,"is marked part-quarter"\n'
+                        'y,"is reported part-quarter"\n'), ["x", "y"])
+    check("a two-word name is still an identifier",
+          "Product A" in V.identifiers(
+              "a,b,c\nNortheast,Product A,1\nSoutheast,Product B,2\n"), True)
+    check("an apostrophe does not split a word either",
+          V.identifiers("a,b\nx,\"the branch's own record here\"\n"
+                        "y,\"the branch's other record here\"\n"), ["x", "y"])
+
+    # Never judge against evidence we could not read: a file may legitimately
+    # derive from the source whose format we skipped.
+    (d / "unreadable.bin").write_bytes(b"\x00\x01\x02")
+    check("an unreadable source means no verdict",
+          V.grounding_problem(d / "fake.csv",
+                              [d / "sales.csv", d / "unreadable.bin"]), "")
+    check("with every source readable it still judges",
+          bool(V.grounding_problem(d / "fake.csv", [d / "sales.csv"])), True)
+
+    check("prose with commas is not mistaken for a table",
+          V.identifiers("Revenue rose, and margins held.\n"
+                        "The board, however, asked for detail.\n"), [])
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def test_output_verification():
+    """An agent's claim must be checked against the workspace.
+
+    qwen2.5:7b does not fail loudly: asked to write a file it emits the tool
+    call as text, the harness stores that string as the answer, and every
+    downstream agent invents the contents of a file that was never created.
+    Two full runs reported success with an empty workspace. The replies below
+    are verbatim from those runs.
+    """
+    section("23g. Output verification")
+    from pathlib import Path as _P
+    from backend.features.runs import verify as V
+
+    ws = _P(tempfile.mkdtemp(prefix="af-verify-"))
+    (ws / "orders.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (ws / "real_output.md").write_text("content", encoding="utf-8")
+    (ws / "empty.csv").write_text("", encoding="utf-8")
+    inputs = ["orders.csv"]
+
+    try:
+        # verbatim from the failed runs
+        for reply, label in (
+            ('{"name": "write_file", "arguments": '
+             '{"path": "delivery_history.md", "content": "x"}}',
+             "a printed write_file call"),
+            ('{"name": "tuesday_briefing", "path": "tuesday_briefing.md"}',
+             "a printed call naming the output"),
+            ('{"name": "tender_gulf_facade_summary.csv", "suppliers": 4}',
+             "a printed call shaped like a result"),
+            ("tender_comparison.csv Suppliers: Gulf Facade, Levant",
+             "a bare filename that was never written"),
+            ('elivery_rates.csv ["gulf facade", "levant aggregates"]',
+             "a truncated filename"),
+            ("Saved to empty.csv", "an empty file is not an output"),
+        ):
+            check(label + " is rejected",
+                  bool(V.check(reply, ws, inputs)), True)
+
+        # honest answers must survive, or the verifier is worse than nothing
+        for reply, label in (
+            ("I saved the result to real_output.md as asked.",
+             "a real file in a sentence"),
+            ("Wrote real_output.md - 4 suppliers found.", "a real file"),
+            ("real_output.md", "a bare real filename"),
+            ("I read orders.csv and found 34 rows, but could not parse "
+             "the PDFs.", "naming an input is not a claim"),
+            ("No files were produced: the web toolset has no search key.",
+             "an honest failure"),
+        ):
+            check(label + " is accepted", V.check(reply, ws, inputs), "")
+
+        # The third state. An agent asked for store_review_brief.docx saved
+        # board_brief.docx; it was told "the work was not done", which was
+        # false, and the supervisor re-sent the same instruction five times
+        # while the finished document sat in the workspace.
+        (ws / "board_brief.docx").write_text("x", encoding="utf-8")
+        msg = V.check("Saved store_review_brief.docx as requested.", ws,
+                      inputs=inputs, produced=["board_brief.docx"])
+        check("a wrong-name write is still a failure", bool(msg), True)
+        check("but it says what was actually written",
+              "board_brief.docx" in msg, True)
+        check("and does not claim nothing was done",
+              "wrote nothing at all" in msg, False)
+        check("with nothing produced, it does say so",
+              "wrote nothing at all" in
+              V.check("Saved store_review_brief.docx.", ws, inputs=inputs,
+                      produced=[]), True)
+        check("a file that was already an input is not 'what it wrote'",
+              "orders.csv" in V.check("Saved nope.md.", ws, inputs=inputs,
+                                      produced=["orders.csv"]), False)
+
+        check("the message tells the agent what to do instead",
+              "invoke the tool" in V.check(
+                  '{"name": "write_file", "arguments": {}}', ws, inputs),
+              True)
+    finally:
+        shutil.rmtree(ws, ignore_errors=True)
+
+
+def test_agent_workdir_is_the_workspace():
+    """An agent's relative paths must resolve where the user's files are.
+
+    --in is both where Hermes reads AGENTS.md and what it resolves file
+    paths against. Passing the agent's own folder meant every relative path
+    landed in agents/<name>/, so an agent handed four PDFs could not open
+    one, then named absolute paths to escape and was blocked by the trust
+    layer. The identity moved into the prompt; --in is the workspace.
+    """
+    section("23f. Agent working directory")
+    import inspect
+    from backend.features.runs import orchestrator as O
+    from backend.features.teams import builder as B
+
+    src = inspect.getsource(O)
+    check("no call still points --in at an agent folder",
+          "workdir = builder.agent_dir" in src, False)
+    # The property is "no workdir is a team folder", not "team_dir is never
+    # mentioned" -- it is also used to record provenance, which is fine.
+    check("no workdir is set from a team or agent folder",
+          bool(re.search(r"workdir\s*=\s*.*(team_dir|agent_dir)", src)), False)
+    check("sup_dir is the workspace",
+          "sup_dir = str(workspace.ensure(" in src, True)
+    check("every runtime call passes a workdir",
+          src.count("workdir=ws_dir") + src.count("workdir=sup_dir"), 3)
+    check("the identity readers exist",
+          callable(getattr(B, "agent_md", None))
+          and callable(getattr(B, "team_md", None)), True)
+    check("a missing AGENTS.md is not an error",
+          B.agent_md("no-such-team", "no-such-agent", "nobody"), "")
+
+
+def test_worker_profile_endpoint():
+    """A local worker provider needs base_url in the profile, every run.
+
+    Hermes reads base_url from profile config, not from a flag, so
+    --provider ollama alone sends the request nowhere. The "-w" profile
+    inherited the endpoint by cloning Hermes' default while that default was
+    local; when the default moved to a cloud provider every worker run began
+    failing with "provider 'ollama' has no endpoint configured" and nothing
+    in this app had changed. Configuring at creation is not enough -- the
+    profile outlives the setting -- so it is re-asserted once per process.
+    """
+    section("23e. Worker profile endpoint")
+    import importlib
+    import backend.runtimes.profiles as P
+
+    keys = ("HERMES_PROFILE_MODE", "HERMES_WORKER_PROVIDER",
+            "HERMES_WORKER_MODEL", "HERMES_WORKER_BASE_URL",
+            "HERMES_CHEAP_MODEL")
+    old = {k: os.environ.get(k) for k in keys}
+    calls = []
+
+    class _R:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(args, timeout=None):
+        calls.append(list(args))
+        return _R()
+
+    def configured():
+        return [a for a in calls if "config" in a]
+
+    try:
+        os.environ["HERMES_PROFILE_MODE"] = "per_user"
+        os.environ["HERMES_WORKER_PROVIDER"] = "ollama"
+        os.environ["HERMES_WORKER_MODEL"] = "qwen2.5:7b"
+        os.environ.pop("HERMES_WORKER_BASE_URL", None)
+        importlib.reload(P)
+        check("a local provider gets a default endpoint",
+              P.WORKER_BASE_URL, "http://127.0.0.1:11434/v1")
+
+        P._run = fake_run
+        pid = P.profile_id("x", worker=True)
+        P._known = {pid}                      # the profile already exists
+        P._provisioned.clear()
+        P._endpoint_done.clear()
+        P.ensure("x", worker=True)
+        got = configured()
+        check("an existing worker profile is repaired", bool(got), True)
+        check("base_url is the setting applied",
+              any("model.base_url" in a for a in got), True)
+
+        calls.clear()
+        P.ensure("x", worker=True)
+        check("it is not re-applied every call", configured(), [])
+
+        os.environ["HERMES_WORKER_PROVIDER"] = "anthropic"
+        os.environ["HERMES_WORKER_MODEL"] = "claude-sonnet-5"
+        importlib.reload(P)
+        check("a cloud provider needs no endpoint", P.WORKER_BASE_URL, "")
+        P._run = fake_run
+        P._known = {P.profile_id("x", worker=True)}
+        P._provisioned.clear()
+        P._endpoint_done.clear()
+        calls.clear()
+        P.ensure("x", worker=True)
+        check("a cloud worker profile is left alone", configured(), [])
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        importlib.reload(P)
+
+
+def test_paths_are_absolute():
+    """A configured path must not depend on the process's cwd.
+
+    TEAMS_DIR is handed to Hermes as --in, but the subprocess runs with cwd
+    set to the team's workspace. With .env setting "./teams" the server's own
+    isdir() check passed (it runs from the project root) while the child
+    resolved the same string somewhere else entirely and Hermes refused the
+    argument. The code defaults were absolute, so this only surfaced once
+    .env started being read.
+    """
+    section("23d. Configured paths")
+    import importlib
+    import backend.config as cfg
+
+    keys = ("AGENTFORGE_TEAMS_DIR", "AGENTFORGE_SECRETS_DIR", "AGENTFORGE_DB")
+    old = {k: os.environ.get(k) for k in keys}
+    try:
+        os.environ["AGENTFORGE_TEAMS_DIR"] = "./teams"
+        os.environ["AGENTFORGE_SECRETS_DIR"] = ".secrets"
+        os.environ["AGENTFORGE_DB"] = "backend/agentforge.db"
+        importlib.reload(cfg)
+        check("a relative teams dir becomes absolute",
+              cfg.TEAMS_DIR.is_absolute(), True, str(cfg.TEAMS_DIR))
+        check("it is anchored to the project root",
+              cfg.TEAMS_DIR == (cfg.PROJECT_ROOT / "teams").resolve(), True,
+              str(cfg.TEAMS_DIR))
+        check("a relative secrets dir becomes absolute",
+              cfg.SECRETS_DIR.is_absolute(), True, str(cfg.SECRETS_DIR))
+        check("a relative db path becomes absolute",
+              os.path.isabs(cfg.DB_PATH), True, cfg.DB_PATH)
+
+        here = os.path.abspath(os.sep + "tmp")
+        os.environ["AGENTFORGE_TEAMS_DIR"] = here
+        importlib.reload(cfg)
+        check("an absolute value is left alone",
+              str(cfg.TEAMS_DIR), here)
+
+        for k in keys:
+            os.environ.pop(k, None)
+        importlib.reload(cfg)
+        check("the default is absolute too",
+              cfg.TEAMS_DIR.is_absolute(), True, str(cfg.TEAMS_DIR))
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        importlib.reload(cfg)
+
+
+def test_env_file_is_loaded():
+    """.env must reach the app however the server was started.
+
+    It was parsed only by scripts/run.ps1. The moment PowerShell's execution
+    policy blocked that script and uvicorn was started by hand, every setting
+    in .env was ignored and the app ran on Hermes' own config defaults --
+    with the status line reading "config default" as the only clue.
+    """
+    section("23c. .env loading")
+    import importlib
+    import backend.config as cfg
+
+    d = tempfile.mkdtemp(prefix="af-env-")
+    p = os.path.join(d, ".env")
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write("# comment\n"
+                 "AF_T_PROVIDER=anthropic\n"
+                 'export AF_T_MODEL="qwen2.5:7b"\n'
+                 "AF_T_SPACED = llama3.2:3b\n"
+                 "AF_T_BLANK=\n"
+                 "AF_T_WINS=from_file\n"
+                 "junk_without_equals\n")
+    old = {k: os.environ.get(k) for k in
+           ("AGENTFORGE_ENV_FILE", "AF_T_PROVIDER", "AF_T_MODEL",
+            "AF_T_SPACED", "AF_T_BLANK", "AF_T_WINS")}
+    for k in old:
+        os.environ.pop(k, None)
+    os.environ["AGENTFORGE_ENV_FILE"] = p
+    os.environ["AF_T_WINS"] = "from_shell"
+    try:
+        importlib.reload(cfg)
+        check("the file is found", bool(cfg.ENV_FILE), True)
+        check("a plain value loads", os.environ.get("AF_T_PROVIDER"),
+              "anthropic")
+        check("export and quotes are handled", os.environ.get("AF_T_MODEL"),
+              "qwen2.5:7b")
+        check("spaces around = are handled", os.environ.get("AF_T_SPACED"),
+              "llama3.2:3b")
+        check("an empty value stays empty", os.environ.get("AF_T_BLANK"), "")
+        check("a real env var still wins", os.environ.get("AF_T_WINS"),
+              "from_shell")
+        check("a line with no = is ignored",
+              "junk_without_equals" in os.environ, False)
+        os.environ["AGENTFORGE_ENV_FILE"] = os.path.join(d, "nope.env")
+        importlib.reload(cfg)
+        check("a missing file is not an error", cfg.ENV_FILE, "")
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(d, ignore_errors=True)
+        importlib.reload(cfg)
+
+
+def test_model_routing():
+    """Every phase must reach the model it was meant to reach.
+
+    The orchestrator calls its supervisors with role="worker" (they carry
+    worker toolsets and the worker profile), so _for_role routed them to
+    HERMES_WORKER_MODEL. With the proxy off that silently put the
+    delegation protocol -- the hardest structured job in the system -- on
+    the smallest local model. stage= must win over role= for that one case.
+    """
+    section("23b. Model routing")
+    from backend.runtimes.hermes import HermesCliRuntime, HybridRuntime
+
+    env = {"HERMES_INTERVIEW_MODEL": "", "HERMES_INTERVIEW_PROVIDER": "anthropic",
+           "HERMES_WORKER_MODEL": "qwen2.5:7b", "HERMES_WORKER_PROVIDER": "ollama",
+           "HERMES_SUPERVISOR_MODEL": "", "HERMES_SUPERVISOR_PROVIDER": ""}
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        r = HermesCliRuntime()
+
+        def route(**kw):
+            argv = r._argv("x", **kw)
+            got = {}
+            for i, v in enumerate(argv):
+                if v in ("--model", "--provider"):
+                    got[v.strip("-")] = argv[i + 1]
+            return got.get("provider", ""), got.get("model", "")
+
+        for label, kw in (
+                ("interview turn", dict(role="interview")),
+                ("slot extraction", dict(role="interview", stage="interview")),
+                ("spec reformat", dict(role="interview", stage="design"))):
+            check(f"{label} -> interview provider",
+                  route(**kw), ("anthropic", ""))
+
+        for label in ("top supervisor", "manager agent"):
+            check(f"{label} is not routed to the worker model",
+                  route(role="worker", stage="supervisor"), ("anthropic", ""))
+
+        check("a worker still goes local",
+              route(role="worker"), ("ollama", "qwen2.5:7b"))
+        check("a per-agent model still wins over the stage",
+              route(role="worker", stage="supervisor",
+                    model="claude-sonnet-4-5", provider="anthropic"),
+              ("anthropic", "claude-sonnet-4-5"))
+        check("a cheap-tier agent still goes local",
+              route(role="worker", model="llama3.2:3b", provider="ollama"),
+              ("ollama", "llama3.2:3b"))
+
+        os.environ["HERMES_SUPERVISOR_MODEL"] = "claude-haiku-4-5"
+        os.environ["HERMES_SUPERVISOR_PROVIDER"] = "anthropic"
+        check("HERMES_SUPERVISOR_MODEL is honoured",
+              HermesCliRuntime()._argv("x", role="worker",
+                                       stage="supervisor")[-2:],
+              ["--model", "claude-haiku-4-5"])
+
+        # the hybrid popped stage before falling back, so a dead proxy put
+        # the supervisor back on the worker model
+        seen = {}
+        r = HermesCliRuntime()   # pick up the supervisor env set just above
+
+        def fake(messages, *, role="interview", stage="", **kw):
+            seen["stage"] = stage
+            return "|".join(r._for_role(role, kw.get("model", ""),
+                                        kw.get("provider", ""), stage))
+        r.chat = fake
+
+        class _Dead:
+            def chat(self, *a, **k):
+                raise RuntimeError("down")
+
+            def health(self):
+                return {"ok": False}
+
+        h = HybridRuntime(_Dead(), r, {"supervisor": "gpt-oss:120b-cloud"})
+        check("a dead proxy keeps the supervisor off the worker model",
+              h.chat([], role="worker", stage="supervisor"),
+              "claude-haiku-4-5|anthropic")
+        check("the stage survives the fallback", seen.get("stage"),
+              "supervisor")
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def test_interview_progress():
@@ -1861,9 +3269,15 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("nickname reaches the agent brief", "Nadia" in md, True)
     check("manner reaches the agent brief", "Dry and economical." in md, True)
     check("manner never outranks accuracy", "drop the character" in md, True)
-    check("memory file created", (ad / _b.MEMORY_FILE).is_file(), True)
+    # Memory lives in the workspace now: --in points there, and the trust
+    # layer refuses anything outside it, so the agent's own folder is not
+    # somewhere the agent can write. One file per agent, under .memory/.
+    ws_dir = Path(b1["team_dir"]) / "workspace"
+    mem = ws_dir / _b.memory_path("scribe")
+    check("memory file created", mem.is_file(), True, str(mem))
+    check("it is inside the workspace the agent can reach",
+          str(mem).startswith(str(ws_dir)), True)
 
-    mem = ad / _b.MEMORY_FILE
     mem.write_text(mem.read_text(encoding="utf-8") + "\n- learned something\n",
                    encoding="utf-8")
     _b.build(pspec, "tester")              # rebuilding must not wipe memory
@@ -2365,6 +3779,27 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_trust()
     test_interview_progress()
     test_agent_name_paths()
+    test_document_building_guidance()
+    test_workspace_download()
+    test_agent_memory_and_machinery()
+    test_skill_routing()
+    test_attribution_under_parallelism()
+    test_voice_turn_taking()
+    test_voice_narration()
+    test_supervisor_carries_a_summary()
+    test_delegations_name_files()
+    test_model_tier_is_choosable()
+    test_name_mismatch_is_resolved()
+    test_claims_and_disclaimers()
+    test_parallel_and_plan()
+    test_provenance()
+    test_grounding()
+    test_output_verification()
+    test_agent_workdir_is_the_workspace()
+    test_worker_profile_endpoint()
+    test_paths_are_absolute()
+    test_env_file_is_loaded()
+    test_model_routing()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

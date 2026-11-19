@@ -1,6 +1,6 @@
-# Windows launcher. From the project folder:  .\run.ps1
+
 $ErrorActionPreference = "Stop"
-# This script lives in scripts/, so the project is one level up.
+
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 function Must($what) {

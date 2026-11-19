@@ -104,6 +104,7 @@ for (const id of ["upl", "upl-dir"]) {
 wireDrops();
 
 wireSplit();
+wireVSplits();
 
 // Settle on one of the two at startup and remember it, so the segmented
 // control always has exactly one pressed button.
@@ -203,11 +204,17 @@ document.addEventListener("focusin", (e) => {
 });
 
 $("mic").onclick = toggleRecording;
+$("golive").onclick = liveToggle;
 
 // Say up front if dictation is not installed, instead of on first press.
 micSupported().then(s => {
   if (!s.available) {
     $("mic").classList.add("off");
+    // Live mode is dictation plus a loop around it: without the one, the
+    // other has nothing to hear. Say so on the button rather than letting
+    // it fail on the first press.
+    $("golive").disabled = true;
+    $("golive").title = s.install || "Voice input is not set up";
     micLabel(s.install || "Voice input is not set up");
   } else {
     micLabel(`Record a message (${s.model} model, runs on this machine)`);

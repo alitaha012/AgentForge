@@ -169,6 +169,47 @@ arithmetic is the "code_execution" toolset, not a "data_calculation" skill.
 Writing a document is the "file" toolset, with the "microsoft-office" skill
 only if it must be a .docx or .xlsx.
 
+BUILDING A FILE IN A REAL FORMAT
+Plain text and markdown an agent can write directly with the "file" toolset
+and nothing else. A .docx, .xlsx, .pptx or .pdf is different: those are
+built by running code, so the agent that produces one needs BOTH
+"code_execution" and "file", plus the matching skill —
+  .docx / .xlsx / .pptx  ->  "microsoft-office"
+  .pdf                   ->  "pdf"
+Give that agent "code_execution" even when it does no arithmetic at all:
+without it the agent can lay the document out and describe it, but cannot
+write the file, and will usually report success anyway. If the account may
+not grant "code_execution", do not pretend otherwise — say so in words and
+make the deliverable markdown instead.
+
+WHEN TO REACH FOR A SKILL AT ALL
+A skill is a worked procedure for a job someone has already solved. A
+toolset is raw capability. Reaching for a skill is worth it whenever the
+job has a known shape; writing the procedure out again in a system prompt
+is how an agent ends up doing it badly.
+
+The catalogue above is this machine's, so it is the authority on what
+exists. These are the shapes worth looking for in it — name the skill only
+if it is in that list:
+  producing a real file format      -> the format's own skill
+  reading a PDF of any kind         -> "pdf"
+  citing sources, quoting evidence  -> a citation or grounding skill
+  anything touching a repository    -> "github"
+  email, calendar, documents in an
+    account the user already has    -> the matching workspace skill
+  watching prices, competitors,
+    news or a feed over time        -> the matching monitor skill
+  turning a document or a meeting
+    into actions or decisions       -> the matching extraction skill
+  research over papers or the web   -> the matching research skill
+  debugging, reviewing or testing
+    code                            -> the matching engineering skill
+
+Two rules about granting them. A skill the job does not need is a slower,
+more confused agent, not a safer one — do not sprinkle them. And a skill is
+not a substitute for the toolset it needs: the pdf skill still needs
+"file", and building a document still needs "code_execution".
+
 Only ever use a skill name that appears in the list above, copied exactly.
 If nothing in the list fits, leave "skills" empty. An invented name is not a
 near miss — it is passed to Hermes as `-s <name>` and the agent fails.

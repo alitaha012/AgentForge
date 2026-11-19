@@ -9,6 +9,15 @@
     color:var(--ink); font-family:var(--sans);
   }
   .brief .edit textarea { min-height:62px; resize:vertical; line-height:1.5; }
+  /* the select matches the inputs above; it is not listed with them because
+     a select needs its own appearance reset to lose the native chrome */
+  .brief .edit select {
+    background:var(--paper); border:1px solid var(--rule-strong);
+    border-radius:var(--radius-sm); padding:9px 11px; font-size:14px;
+    color:var(--ink); font-family:var(--sans); appearance:none;
+  }
+  .brief .edit .hint { margin:-4px 0 0; font-size:12px; line-height:1.55;
+                       color:var(--muted); }
   .brief .edit .row { display:flex; gap:9px; align-items:center; }
   .brief .edit .row .grow { flex:1; font-size:12.5px; color:var(--muted); }
   .brief .edit .check { display:flex; flex-direction:row; align-items:center;

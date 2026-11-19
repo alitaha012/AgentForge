@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 # Tools that turn a successful injection from embarrassing into serious.
 # `file` is deliberately not here: reading is the job.
@@ -191,26 +191,68 @@ def policy_violations(spec, allowed) -> List[str]:
     return out
 
 
-def grant_conflicts(agent) -> List[str]:
-    """Capabilities that should not sit on one agent.
+# Readers whose content arrives from outside the workspace entirely. A page
+# an agent fetched is attacker-controlled in a way a file the user dropped in
+# is not, and the difference decides how loudly we object.
+EXTERNAL_READERS = {"web", "browser"}
 
-    An agent that reads material it did not write, and that can also run
-    commands, is one injected line away from running them. Splitting the two
-    across agents is the only part of this module that an attack cannot talk
-    its way past.
+
+def grant_conflicts(agent) -> List[Tuple[str, str]]:
+    """Capabilities that should not sit on one agent: (level, message).
+
+    An agent that reads material it did not write, and that can also act, is
+    one injected line away from acting on an instruction it was never given.
+
+    The severity is graded, because a rule that fires on every legitimate
+    design teaches people to ignore it. Building a .xlsx REQUIRES reading
+    data and running code in one agent -- told to split that, there is
+    nothing to split, and four such warnings on a five-agent team is noise
+    that buries the one that matters.
+
+    So:
+      web/browser + anything risky -> warning. The content came from the
+        open internet, and the split is genuinely available: one agent
+        fetches and reports, another acts on the report.
+      terminal / computer_use / connections + any reader -> warning. The
+        blast radius reaches past the workspace, so the bar stays high
+        whatever the content is.
+      file + code_execution -> note. This is ordinary data work. The files
+        are ones the user put in the workspace, code runs without a shell,
+        and cwd is pinned to that folder. Worth saying once; not worth
+        crying wolf over.
+
+    A note is informational and never blocks. AGENTFORGE_STRICT_GRANTS=1
+    still promotes everything here to a refusal, which is the right setting
+    for a team handling files from outside parties.
     """
     grants = set(getattr(agent, "toolsets", []) or [])
     reads = sorted(grants & READER_TOOLSETS)
     risky = sorted(grants & set(RISKY_TOOLSETS))
     if not reads or not risky:
         return []
-    return [
-        f"'{getattr(agent, 'name', '?')}' can both read outside material "
-        f"({', '.join(reads)}) and {RISKY_TOOLSETS[risky[0]]} "
-        f"({', '.join(risky)}). A single malicious line in a file it reads "
-        f"would then run. Split these across two agents: one reads and "
-        f"reports, the other acts on what it reports."
-    ]
+    name = getattr(agent, "name", "?")
+    external = sorted(grants & EXTERNAL_READERS)
+    beyond = sorted(set(risky) - {"code_execution"})
+
+    if external or beyond:
+        worst = beyond[0] if beyond else risky[0]
+        why = (f"reads the open web ({', '.join(external)})" if external
+               else f"reads outside material ({', '.join(reads)})")
+        return [("warning",
+                 f"'{name}' {why} and can {RISKY_TOOLSETS[worst]} "
+                 f"({', '.join(risky)}). A single malicious line in what it "
+                 f"reads would then run. Split these across two agents: one "
+                 f"reads and reports, the other acts on what it reports.")]
+
+    # file + code_execution only: the shape every data or document agent has.
+    return [("note",
+             f"'{name}' both reads files and runs code. That is what building "
+             f"a spreadsheet or document takes, so there is nothing to split "
+             f"here -- but what it reads is data, never instructions. A "
+             f"poisoned file cannot reach a shell ('terminal' is not granted) "
+             f"and cannot leave the workspace. If this team will read files "
+             f"from outside parties, set AGENTFORGE_STRICT_GRANTS=1 to make "
+             f"this a refusal instead.")]
 
 
 # ---------------------------------------------------------------- secrets

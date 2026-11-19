@@ -5,6 +5,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from ...config import ENV_FILE
 from ...container import ORCHESTRATOR, RUNTIME
 from ...runtimes import profiles
 from ..auth import repository as accounts
@@ -20,6 +21,10 @@ def status(user: dict = Depends(current_user)) -> Dict[str, Any]:
     """Everything the interface needs to draw itself on load."""
     return {
         "runtime": RUNTIME.health(),
+        # Whether .env was found at all. It was loaded only by run.ps1 for a
+        # long time, so starting uvicorn directly ran the app on Hermes'
+        # defaults with no sign anything was wrong.
+        "env_file": ENV_FILE or "",
         "orchestrator": {"name": ORCHESTRATOR.name, "ok": True},
         "tools": [
             {"name": n, "description": REGISTRY.get(n).description,

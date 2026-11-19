@@ -1,9 +1,4 @@
-"""The application: middleware, routers, and the page itself.
 
-Every endpoint lives in its feature's own router. This module only decides
-what is mounted and in which order, so the shape of the API is readable in
-one screen.
-"""
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
@@ -22,6 +17,9 @@ from .features.teams.router import router as teams_router
 from .features.voice.router import router as voice_router
 from .features.workspace.router import router as workspace_router
 from .security import headers
+
+
+
 
 INDEX = FRONTEND_DIR / "index.html"
 
@@ -43,8 +41,7 @@ def create_app() -> FastAPI:
             headers.apply(response, INDEX)
         return response
 
-    # Credentials ride in a cookie, so a wildcard origin is not acceptable
-    # here: any page could then drive this API as the signed-in user.
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOW_ORIGINS,
@@ -53,7 +50,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Order matters only for readability; FastAPI matches on the full path.
+
     for r in (auth_router, system_router, admin_router, interview_router,
               teams_router, agents_router, runs_router, workspace_router,
               voice_router):

@@ -25,3 +25,18 @@
   .ev.resumed      { border-left-color:var(--accent); color:var(--muted);
                      font-style:italic; }
   .ev.blocked      { border-left-color:var(--pending); color:var(--pending); }
+
+  /* ---- the supervisor's plan ----
+     One event per run that is written for the person rather than for the
+     machinery, so it is shown as a checklist rather than a line of prose. */
+  .ev.plan .plan-steps { margin:6px 0 0; padding-left:0; list-style:none;
+                         display:flex; flex-direction:column; gap:3px; }
+  .ev.plan .plan-steps li { font-size:13px; padding-left:18px;
+                            position:relative; }
+  .ev.plan .plan-steps li::before {
+    position:absolute; left:0; top:0; font-size:11px; }
+  .ev.plan li.st-done { color:var(--faint); }
+  .ev.plan li.st-done::before  { content:"✓"; color:var(--ok, var(--accent)); }
+  .ev.plan li.st-now::before   { content:"▸"; color:var(--accent); }
+  .ev.plan li.st-now           { font-weight:600; }
+  .ev.plan li.st-next::before  { content:"·"; color:var(--faint); }

@@ -51,7 +51,31 @@ WORKER_SUBPROFILE = os.getenv("HERMES_WORKER_SUBPROFILE", "1") == "1"
 # the profile is created and configured automatically on first use.
 CHEAP_MODEL = os.getenv("HERMES_CHEAP_MODEL", "").strip()
 CHEAP_PROVIDER = os.getenv("HERMES_CHEAP_PROVIDER", "ollama").strip()
-CHEAP_BASE_URL = os.getenv("HERMES_CHEAP_BASE_URL", "http://127.0.0.1:11434/v1").strip()
+
+# The same applies to ordinary workers. While Hermes' own default profile
+# pointed at a local endpoint, the cloned "-w" profile inherited it and
+# --provider ollama worked by luck. The moment the default moved to a cloud
+# provider, every clone lost the endpoint and workers failed with "provider
+# 'ollama' has no endpoint configured" -- a flag cannot supply it, because
+# Hermes reads base_url from profile config.
+WORKER_MODEL = os.getenv("HERMES_WORKER_MODEL", "").strip()
+WORKER_PROVIDER = os.getenv("HERMES_WORKER_PROVIDER", "").strip()
+# Providers that are reached over a local HTTP endpoint and therefore need
+# base_url set in the profile. A cloud provider authenticates instead and
+# must be left alone.
+_LOCAL_ENDPOINTS = {"ollama": "http://127.0.0.1:11434/v1",
+                    "lmstudio": "http://127.0.0.1:1234/v1"}
+WORKER_BASE_URL = (os.getenv("HERMES_WORKER_BASE_URL", "").strip()
+                   or _LOCAL_ENDPOINTS.get(WORKER_PROVIDER, ""))
+# The cheap tier is resolved the same way, and for the same reason. It used
+# to default to the Ollama endpoint outright, which was fine while "cheap"
+# could only mean a local model -- and silently wrong the moment it meant a
+# smaller CLOUD model. Pointing an Anthropic profile at 127.0.0.1:11434
+# fails on every call, and the error names the provider rather than the
+# endpoint, so it reads like an auth problem. A cloud provider authenticates
+# and must be left without a base_url; only a local one needs the address.
+CHEAP_BASE_URL = (os.getenv("HERMES_CHEAP_BASE_URL", "").strip()
+                  or _LOCAL_ENDPOINTS.get(CHEAP_PROVIDER, ""))
 
 
 def cheap_available() -> bool:
@@ -113,11 +137,18 @@ def list_profiles(refresh: bool = False) -> Set[str]:
     return set(names)
 
 
-def _configure_cheap(pid: str) -> bool:
-    """Point a freshly created profile at the local model."""
-    settings = [("model.provider", CHEAP_PROVIDER),
-                ("model.base_url", CHEAP_BASE_URL),
-                ("model.default", CHEAP_MODEL),
+def _configure_endpoint(pid: str, provider: str, base_url: str,
+                        model: str) -> bool:
+    """Point a profile at a provider and model.
+
+    `base_url` is set only when there is one: a local runner is reached at an
+    address, a cloud provider authenticates instead and must not be given
+    one.
+    """
+    settings = [("model.provider", provider),
+                # omitted for a cloud provider: see CHEAP_BASE_URL above
+                *([("model.base_url", base_url)] if base_url else []),
+                ("model.default", model),
                 # the local model has no Honcho credentials of its own, and a
                 # worker profile should not be feeding anyone's user model
                 ("memory.provider", "")]
@@ -136,7 +167,41 @@ def _configure_cheap(pid: str) -> bool:
     return True
 
 
-def ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Optional[str]:
+_endpoint_done: Set[str] = set()
+
+
+def _ensure_worker_endpoint(pid: Optional[str], worker: bool,
+                            cheap: bool) -> None:
+    """Make sure an existing worker profile still has its local endpoint.
+
+    Creation-time configuration is not enough: the profile outlives the
+    setting. A profile cloned while Hermes' default was local kept working
+    until the default moved to a cloud provider, at which point every worker
+    run failed and nothing in this app had changed. Re-asserting it once per
+    process repairs that without a reinstall, and is a no-op for a cloud
+    worker provider, which needs no base_url.
+    """
+    if not pid or not worker or cheap or not WORKER_BASE_URL:
+        return
+    with _lock:
+        if pid in _endpoint_done:
+            return
+        _endpoint_done.add(pid)
+    if not _configure_endpoint(pid, WORKER_PROVIDER, WORKER_BASE_URL,
+                               WORKER_MODEL):
+        with _lock:
+            _endpoint_done.discard(pid)   # let a later call try again
+
+
+def ensure(username: str, *, worker: bool = False,
+           cheap: bool = False) -> Optional[str]:
+    """Return the profile id, creating and configuring it if needed."""
+    pid = _ensure(username, worker=worker, cheap=cheap)
+    _ensure_worker_endpoint(pid, worker, cheap)
+    return pid
+
+
+def _ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Optional[str]:
     """Return the profile id for this user, creating the profile if needed.
 
     Returns None when profiles are switched off, or when creation failed — the
@@ -191,7 +256,8 @@ def ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Optio
             _failures[pid] = err
         return None
 
-    if cheap and not _configure_cheap(pid):
+    if cheap and not _configure_endpoint(
+            pid, CHEAP_PROVIDER, CHEAP_BASE_URL, CHEAP_MODEL):
         return None                         # fall back to the capable profile
     with _lock:
         _provisioned.add(pid)

@@ -27,9 +27,19 @@ async function loadFiles() {
     box.innerHTML = files.length
       ? files.map(f => {
           const mark = KIND_MARK[f.kind] || "";
+          // The name is a download link in run mode: the workspace is where
+          // a team leaves its work, and opening the folder on disk was the
+          // only way to collect it. During the interview there is no team
+          // yet, so there is nothing to download from.
+          const label = (mode === "run" && activeTeam)
+            ? `<a class="dl" href="/api/teams/${encodeURIComponent(activeTeam)}`
+              + `/workspace/file/${encodeURIComponent(f.name)}"`
+              + ` download="${esc(f.name)}" title="Download ${esc(f.name)}">`
+              + `${esc(f.name)}</a>`
+            : esc(f.name);
           return `<span class="chip" title="${esc(f.name)}">`
             + (mark ? `<span class="mark">${mark}</span>` : "")
-            + `${esc(f.name)}<span class="sz">${fmtBytes(f.bytes)}</span>`
+            + label + `<span class="sz">${fmtBytes(f.bytes)}</span>`
             + `<button title="Remove" data-rm="${esc(f.name)}">&times;</button></span>`;
         }).join("")
       : `<span class="files-empty">Empty. Drop files or a folder here —

@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from fastapi.responses import FileResponse
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from ..auth.dependencies import current_user
 from ..interview import repository as interview_repo
 from ..teams import repository as teams_repo
-from . import jail, uploads
+from ..teams import builder
+from . import jail
+from . import provenance
+from . import uploads
 
 router = APIRouter(tags=["workspace"])
 
@@ -46,6 +50,10 @@ async def workspace_upload(team_id: str,
     team = _team_or_404(team_id, user)
     root = jail.ensure(user["username"], team["name"])
     saved = await uploads.receive_all(files, paths, root)
+    # Note what a person put here. Everything else in the workspace is then
+    # known to be output, including files that predate this record.
+    provenance.record_supplied(builder.team_dir(team["name"],
+                                                user["username"]), saved)
     return {"ok": True, "saved": saved, "files": uploads.describe(root)}
 
 
@@ -58,6 +66,34 @@ def workspace_upload_unavailable(team_id: str) -> Dict[str, Any]:
 # behind it exists.
 router.post("/api/teams/{team_id}/workspace")(
     workspace_upload if uploads.MULTIPART else workspace_upload_unavailable)
+
+
+@router.get("/api/teams/{team_id}/workspace/file/{name:path}")
+def workspace_download(team_id: str, name: str,
+                       user: dict = Depends(current_user)) -> FileResponse:
+    """Hand a workspace file back to the browser.
+
+    The only way out. Agents write into the workspace and the person had no
+    way to collect the result except opening the folder on disk, which
+    defeats the point of a team you talk to. Scoped exactly like everything
+    else here: another account's workspace is a 404, and the path goes
+    through the same jail.resolve the agents are held to, so "../" and an
+    absolute path are refused rather than sanitised.
+    """
+    team = _team_or_404(team_id, user)
+    root = jail.ensure(user["username"], team["name"])
+    try:
+        target = jail.resolve(root, name)
+    except Exception:
+        raise HTTPException(404, "No such file in this workspace.")
+    if not target.is_file():
+        raise HTTPException(404, "No such file in this workspace.")
+    # as an attachment, never inline: a workspace holds files an agent wrote
+    # from material we did not author, and an HTML file rendered in this
+    # origin would run with the session cookie.
+    return FileResponse(target, filename=target.name,
+                        media_type="application/octet-stream",
+                        content_disposition_type="attachment")
 
 
 @router.delete("/api/teams/{team_id}/workspace/{name:path}")
@@ -130,6 +166,8 @@ def workspace_adopt(team_id: str, session_id: str = "",
              else [d.name for d in jail.all_staging(owner)])
     for sid in roots:
         moved += jail.adopt_staged(owner, sid, team["name"])
+    # Adopted interview uploads are the person's files too.
+    provenance.record_supplied(builder.team_dir(team["name"], owner), moved)
     return {"moved": moved,
             "files": uploads.describe(jail.ensure(owner, team["name"]))}
 

@@ -16,6 +16,7 @@ from ...security import trust
 from ..auth import repository as accounts
 from ..tools.registry import REGISTRY
 from ..workspace import jail
+from ..workspace import provenance
 from . import builder, repository
 from .schema import TeamSpec, validate_spec
 
@@ -40,6 +41,10 @@ def create_team(spec: TeamSpec, session_id: str, user: dict) -> Dict[str, Any]:
     # Anything dropped into the chat during the interview belongs to this
     # team now, so it is waiting in the workspace on the very first run.
     adopted = jail.adopt_staged(owner, session_id, spec.team_name)
+    # These came from the person, so the workspace starts with a record of
+    # what is source material. Anything else that appears is output.
+    provenance.record_supplied(builder.team_dir(spec.team_name, owner),
+                               adopted)
     return {
         "created": True,
         "team_id": team_id,

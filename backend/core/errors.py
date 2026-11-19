@@ -1,13 +1,9 @@
-"""Turning a runtime failure into something the user can act on."""
+
 from __future__ import annotations
 
 
 def runtime_hint(e: Exception) -> str:
-    """Read a Hermes failure and say what to do about it.
-
-    A bare 500 sends the person to the server log. Most of these failures
-    have one obvious fix, so the message carries it.
-    """
+   
     msg = str(e).strip()
     low = msg.lower()
     if "source-update" in low or "hermes_bootstrap" in low or "resolving python" in low:
