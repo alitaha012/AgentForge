@@ -1,4 +1,3 @@
-"""Running a team's turn and streaming what happens, event by event."""
 from __future__ import annotations
 
 from fastapi.responses import StreamingResponse
@@ -13,16 +12,9 @@ from . import repository
 
 def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
                team_name: str, note: str = "") -> StreamingResponse:
-    """Hand the browser a live trace instead of a long silence.
-
-    Every event is written to the database as it passes, so a run that is
-    interrupted — the tab closed, the connection dropped — can still be read
-    back in full afterwards, and a failed one can be resumed.
-    """
     owner = user["username"]
 
     def _snapshot() -> dict:
-        """name -> (size, mtime) for everything in the workspace right now."""
         try:
             root = jail.ensure(owner, team_name)
             return {p.name: (p.stat().st_size, p.stat().st_mtime)
@@ -30,9 +22,6 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
         except OSError:
             return {}
 
-    # A run's output was only discoverable by opening the folder on disk.
-    # Comparing before and after is how we can tell the person what this run
-    # actually produced, rather than what an agent said it produced.
     before = _snapshot()
 
     def gen():
@@ -63,8 +52,6 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
             produced = sorted(n for n, meta in after.items()
                               if before.get(n) != meta)
             if produced:
-                # named separately from the trace: this is the deliverable,
-                # not a step
                 yield sse({"kind": "files_produced", "agent": "system",
                            "text": ", ".join(produced),
                            "files": produced})

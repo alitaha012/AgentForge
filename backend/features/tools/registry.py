@@ -1,5 +1,3 @@
-"""Closed tool registry. The Architect may only pick from here, which is what
-keeps generated teams actually runnable."""
 from __future__ import annotations
 
 import json
@@ -15,12 +13,11 @@ from typing import Callable, Dict, List, Set
 class Tool:
     name: str
     description: str
-    requires: List[str] = field(default_factory=list)  # env var names
+    requires: List[str] = field(default_factory=list)
     run: Callable[[str], str] | None = None
 
 
 def _web_search(query: str) -> str:
-    # Prefer a local SearXNG instance so the whole stack can stay on-machine.
     searx = os.getenv("SEARX_BASE_URL")
     if searx:
         url = searx.rstrip("/") + "/search?" + urllib.parse.urlencode(
@@ -116,10 +113,6 @@ class ToolRegistry:
     def tool_names(self) -> List[str]:
         return list(self._tools)
 
-    # --- Hermes-native toolsets and skills -----------------------------------
-    # What `-t` and `-s` accept, read from hermes_catalogue.json (generated from
-    # this machine's config.yaml platform_toolsets and skills directory).
-    # HERMES_TOOLSETS / HERMES_SKILLS override it as comma-separated names.
     def _catalogue(self) -> Dict[str, list]:
         if self._cat is None:
             path = Path(os.getenv(
@@ -147,12 +140,6 @@ class ToolRegistry:
         return [s["name"] for s in self._catalogue()["skills"]]
 
     def hermes_catalogue_for_prompt(self, full: bool = True) -> str:
-        """full=False lists names only.
-
-        While the Architect is still asking questions it does not need every
-        skill's description — that is ~500 tokens on every turn for information
-        it only uses once, when it designs the team.
-        """
         if not full:
             ts = ", ".join(self.toolset_names())
             sk = ", ".join(self.skill_names())
@@ -203,7 +190,7 @@ class ToolRegistry:
             return f"[tool '{name}' not available]"
         try:
             return t.run(arg)
-        except Exception as e:  # tools must never crash a run
+        except Exception as e:
             return f"[tool '{name}' failed: {e}]"
 
 

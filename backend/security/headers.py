@@ -1,16 +1,3 @@
-"""Response headers, and a Content-Security-Policy that is worth having.
-
-The page loads its script and style from files under frontend/, so
-`script-src 'self'` says everything: no inline block runs at all, including
-anything an injection manages to write into the DOM. That is stricter than
-the hash list this module used to produce for a single-file page.
-
-The hashing is kept because it still has a job. If a page ever does carry an
-inline block, its hash is added to the policy rather than the page silently
-breaking or the policy being loosened to 'unsafe-inline'. Hashes are
-recomputed when the file changes on disk, because during development it
-changes often and a stale hash means a blank page.
-"""
 from __future__ import annotations
 
 import base64
@@ -32,7 +19,6 @@ def _sha(text: str) -> str:
 
 
 def inline_hashes(path: Path) -> Tuple[List[str], List[str]]:
-    """(script hashes, style hashes) for one HTML file, cached by mtime."""
     try:
         stamp = path.stat().st_mtime
     except OSError:
@@ -50,20 +36,9 @@ def inline_hashes(path: Path) -> Tuple[List[str], List[str]]:
 
 def policy(index_path: Path) -> str:
     scripts, _styles = inline_hashes(index_path)
-    # data: is allowed for images because the agent figures are inline SVG
-    # and the browser treats some of them as data URLs; blob: is needed for
-    # the voice recording before it is uploaded.
     return "; ".join([
         "default-src 'self'",
-        # Script is hash-locked: exactly the block that shipped runs, and
-        # nothing an injection writes into the DOM does. The markup carries
-        # no inline handlers, so this costs nothing.
         "script-src 'self' " + " ".join(scripts),
-        # Style cannot be: the markup uses style="..." attributes, which a
-        # hash does not cover, and a directive carrying a hash makes
-        # browsers ignore 'unsafe-inline' entirely. So style takes the
-        # permissive form on its own. Injected CSS can reskin the page; it
-        # cannot run code, which is the line that matters.
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "media-src 'self' blob:",
@@ -77,14 +52,9 @@ def policy(index_path: Path) -> str:
 
 
 HEADERS = {
-    # Stops a response being re-interpreted as a different type, which is how
-    # an uploaded file becomes an executed script.
     "X-Content-Type-Options": "nosniff",
-    # Nothing here should ever be framed.
     "X-Frame-Options": "DENY",
-    # Never leak a workspace path or a run id to another site.
     "Referrer-Policy": "no-referrer",
-    # The page asks for the microphone itself; nothing else needs anything.
     "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
     "Cross-Origin-Opener-Policy": "same-origin",
 }

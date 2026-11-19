@@ -1,4 +1,3 @@
-"""Accounts and their live sessions, as rows."""
 from __future__ import annotations
 
 import json
@@ -8,10 +7,8 @@ from typing import Any, Dict, List, Optional
 from ...core.db import DB, LOCK, nid
 
 
-# ---------------------------------------------------------------- accounts
 def create_user(username: str, pwd_hash: str) -> str:
     uid = nid()
-    # The first account to exist is the admin; later ones are ordinary users.
     first = DB.execute("SELECT COUNT(*) c FROM users").fetchone()["c"] == 0
     DB.execute("INSERT INTO users (id,username,pwd,created,last_login,is_admin)"
                " VALUES (?,?,?,?,?,?)",
@@ -49,9 +46,7 @@ def is_admin(user_id: str) -> bool:
     return bool(row and row["is_admin"])
 
 
-# ---------------------------------------------------------------- grants
 def set_allowed_toolsets(user_id: str, names) -> None:
-    """Which toolsets this account may grant. None means the default policy."""
     with LOCK:
         DB.execute("UPDATE users SET allowed_toolsets=? WHERE id=?",
                    (json.dumps(sorted(names)) if names is not None else None,
@@ -70,11 +65,8 @@ def allowed_toolsets(user_id: str):
         return None
 
 
-# ---------------------------------------------------------------- sessions
 def create_auth_session(token_hash: str, user_id: str, expires: float,
                         agent: str = "", ip: str = "") -> None:
-    # Columns named explicitly: an older database that gained its newer
-    # columns by ALTER has them in a different order than a fresh one.
     DB.execute("INSERT OR REPLACE INTO auth_sessions "
                "(token_hash,user_id,created,expires,last_used,agent,ip) "
                "VALUES (?,?,?,?,?,?,?)",
@@ -101,7 +93,6 @@ def delete_user_auth_sessions(user_id: str) -> None:
 
 
 def touch_auth_session(token_hash: str) -> None:
-    """Record that a session was used, so a stale one is recognisable."""
     with LOCK:
         DB.execute("UPDATE auth_sessions SET last_used=? WHERE token_hash=?",
                    (time.time(), token_hash))
@@ -109,7 +100,6 @@ def touch_auth_session(token_hash: str) -> None:
 
 
 def list_auth_sessions(user_id: str) -> List[Dict[str, Any]]:
-    """A user's live sessions. Never the token, only its shape and age."""
     rows = DB.execute(
         "SELECT token_hash,created,last_used,agent,ip,expires FROM auth_sessions "
         "WHERE user_id=? AND expires > ? ORDER BY last_used DESC",
@@ -120,7 +110,6 @@ def list_auth_sessions(user_id: str) -> List[Dict[str, Any]]:
 
 
 def revoke_other_sessions(user_id: str, keep_hash: str) -> int:
-    """Sign out everywhere else, keeping the session asking for it."""
     with LOCK:
         cur = DB.execute(
             "DELETE FROM auth_sessions WHERE user_id=? AND token_hash<>?",

@@ -1,9 +1,8 @@
-
 from __future__ import annotations
 
 
 def runtime_hint(e: Exception) -> str:
-   
+
     msg = str(e).strip()
     low = msg.lower()
     if "source-update" in low or "hermes_bootstrap" in low or "resolving python" in low:

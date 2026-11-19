@@ -1,20 +1,14 @@
-/* Small panels that hang off a button. */
-
-/* ===== popovers =========================================================
-   Anchored to the control that opened them, closed by Esc, by clicking away,
-   and by opening the other one. Position is computed rather than absolute in
-   CSS so the menu stays on screen next to a rail button at any height. */
 let openPop = null;
 
 function placePop(pop, anchor, side) {
   const a = anchor.getBoundingClientRect();
-  pop.hidden = false;                       // measure only once it is laid out
+  pop.hidden = false;
   const box = pop.getBoundingClientRect();
   let top, left;
-  if (side === "right") {                   // rail: beside the button
+  if (side === "right") {
     left = a.right + 8;
     top = Math.min(a.top, window.innerHeight - box.height - 8);
-  } else {                                  // composer: above the button
+  } else {
     left = Math.min(a.left, window.innerWidth - box.width - 8);
     top = a.top - box.height - 8;
   }

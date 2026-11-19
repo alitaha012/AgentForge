@@ -1,4 +1,3 @@
-"
 from __future__ import annotations
 
 import json
@@ -80,7 +79,7 @@ def extract_reply(raw: str) -> str:
         block: List[str] = []
         while i < len(lines):
             s = lines[i].strip()
-            if s and _BOX.match(s) and len(s) >= 3:  
+            if s and _BOX.match(s) and len(s) >= 3:
                 break
             block.append(lines[i])
             i += 1
@@ -128,73 +127,29 @@ class Runtime(Protocol):
 
 
 class HermesCliRuntime:
-    """Drives the local `hermes` binary one query at a time.
-
-    IMPORTANT: `hermes chat -q` is NOT one-shot on 0.23.x — it opens the
-    interactive TUI, which hangs a subprocess call. HERMES_CLI_ARGS must name a
-    genuinely non-interactive invocation, e.g.
-        HERMES_CLI_ARGS=-z {prompt}
-    {prompt} is substituted; everything else is passed through verbatim.
-
-    Whatever the flag, `extract_reply` below strips the TUI banner and chrome, so
-    a build that still prints them does not poison the model's answer.
-    """
     name = "hermes-cli"
 
     def __init__(self) -> None:
         self.bin = os.getenv("HERMES_CLI_BIN", "hermes")
-        # Empty by default: Hermes uses model.provider / model.default from its
-        # own config.yaml, which is the invocation verified to work on this
-        # machine. Set these only to override.
         self.provider = os.getenv("HERMES_PROVIDER", "").strip()
         self.model = os.getenv("HERMES_MODEL", "").strip()
-        # Per-role overrides. The interview is one conversation that decides the
-        # whole team, so it is worth a capable model; the agents then run many
-        # calls each and are the expensive part, so they can run somewhere
-        # cheaper (a local Ollama/LM Studio model, say) without hurting design
-        # quality. Falls back to the values above, then to Hermes' own config.
-        # The interview is a pure conversation: it calls no tools, needs no
-        # skills, and reads no files. Loading all of Hermes' toolsets and skills
-        # into its system prompt costs startup time and tokens on every turn,
-        # which is why short exchanges felt slow. Restrict it.
-        #   HERMES_INTERVIEW_TOOLSETS=""      -> no toolsets at all
-        #   HERMES_INTERVIEW_LEAN=0           -> keep AGENTS.md/memory injection
         self.interview_toolsets = os.getenv("HERMES_INTERVIEW_TOOLSETS", "clarify").strip()
         self.interview_lean = os.getenv("HERMES_INTERVIEW_LEAN", "1") == "1"
         self.interview_model = os.getenv("HERMES_INTERVIEW_MODEL", "").strip()
         self.interview_provider = os.getenv("HERMES_INTERVIEW_PROVIDER", "").strip()
         self.worker_model = os.getenv("HERMES_WORKER_MODEL", "").strip()
         self.worker_provider = os.getenv("HERMES_WORKER_PROVIDER", "").strip()
-        # A supervisor delegates and merges: it parses the roster, writes
-        # DELEGATE lines and decides when the work is done. That is a
-        # reasoning job, not a worker's, so it defaults to the interview
-        # model rather than the (often local, often small) worker model.
         self.supervisor_model = os.getenv("HERMES_SUPERVISOR_MODEL", "").strip()
         self.supervisor_provider = os.getenv("HERMES_SUPERVISOR_PROVIDER", "").strip()
-        # Default generous: a research agent with skills loaded and several
-        # web fetches routinely needs minutes, and a timeout kills the whole
-        # delegation step.
         self.timeout = int_env("HERMES_CLI_TIMEOUT", 900)
         self.args_template = os.getenv("HERMES_CLI_ARGS", "-z {prompt}").strip()
-        # Profiles isolate Hermes instances. The interview belongs on the profile
-        # that carries the user's real memory (Honcho); worker runs belong on a
-        # profile without it, so machine-written delegation text never becomes
-        # part of the user's representation.
         self.profile = os.getenv("HERMES_PROFILE", "").strip()
         self.worker_profile = os.getenv("HERMES_WORKER_PROFILE", "").strip()
 
-    # In one-shot mode Hermes runs its own tools, so callers do not need a
-    # tool-call protocol of their own.
     supports_native_tools = True
 
     def _for_role(self, role: str, model: str, provider: str,
                   stage: str = ""):
-        """An explicit per-agent value wins, then the stage default, then the
-        role default, then the global default, then Hermes' own config.
-
-        stage is checked before role because the orchestrator calls its
-        supervisors with role="worker" (they carry worker toolsets and the
-        worker profile) but they must not inherit the worker *model*."""
         if stage == "supervisor":
             return (model or self.supervisor_model or self.interview_model
                     or self.model,
@@ -211,13 +166,11 @@ class HermesCliRuntime:
               role: str = "interview", profile: str = "",
               model: str = "", provider: str = "",
               stage: str = "") -> List[str]:
-        # An explicit profile (per-user, from profiles.for_role) wins over the
-        # static env defaults.
         if not profile:
             profile = self.worker_profile if role == "worker" else self.profile
         argv = [self.bin]
         if profile:
-            argv += ["-p", profile]       # must precede the rest
+            argv += ["-p", profile]
         argv += [
             prompt if a == "{prompt}" else a.replace("{prompt}", prompt)
             for a in self.args_template.split()
@@ -228,11 +181,8 @@ class HermesCliRuntime:
         if use_model:
             argv += ["--model", use_model]
         if role == "interview" and not toolsets:
-            # An empty value still means "these and no others" to Hermes.
             argv += ["--toolsets", self.interview_toolsets]
             if self.interview_lean:
-                # Skips AGENTS.md, SOUL.md and preloaded-skill injection. The
-                # Architect's instructions come from this app, not from disk.
                 argv.append("--ignore-rules")
         elif toolsets:
             argv += ["--toolsets", ",".join(toolsets)]
@@ -243,8 +193,6 @@ class HermesCliRuntime:
         if session:
             argv += ["--resume", session]
         if workdir:
-            # Hermes loads AGENTS.md from this directory, which is how a built
-            # agent gets its identity.
             argv += ["--in", workdir]
         return argv
 
@@ -260,13 +208,6 @@ class HermesCliRuntime:
                           provider=provider, stage=stage)
         limit = timeout_s or self.timeout
         try:
-            # encoding must be explicit: on Windows, text=True decodes with the
-            # ANSI code page (cp1252), which mangles em-dashes and smart quotes
-            # and destroys any non-Latin script, Arabic included.
-            # cwd is the team's workspace. Without it Hermes inherits the
-            # server's directory, so a relative path an agent invents lands in
-            # this app's source tree. With it, every relative path resolves
-            # inside the one folder the team is allowed to touch.
             p = subprocess.run(argv, capture_output=True, text=True,
                                encoding="utf-8", errors="replace",
                                timeout=limit,
@@ -293,7 +234,6 @@ class HermesCliRuntime:
 
     def health(self) -> Dict[str, object]:
         path = shutil.which(self.bin)
-        # (profiles are reported in the status payload for visibility)
         if not path:
             return {"ok": False, "runtime": "hermes-cli",
                     "error": f"'{self.bin}' not on PATH"}
@@ -319,12 +259,8 @@ class HermesRuntime:
     def __init__(self, base_url: str | None = None, model: str | None = None,
                  api_key: str | None = None) -> None:
         raw = (base_url or os.getenv("HERMES_BASE_URL", "http://127.0.0.1:1234")).rstrip("/")
-        # Accept both forms: paths are appended as /v1/..., so a base that
-        # already ends in /v1 would otherwise become /v1/v1/chat/completions.
         self.base_url = raw[:-3].rstrip("/") if raw.endswith("/v1") else raw
         self.model = model or os.getenv("HERMES_MODEL", "hermes")
-        # `hermes proxy` accepts any bearer token and attaches the real
-        # credentials itself, so a placeholder is correct here.
         self.api_key = api_key or os.getenv("HERMES_API_KEY", "") or "local"
 
     def _post(self, path: str, payload: dict, timeout: int = 120) -> dict:
@@ -334,7 +270,6 @@ class HermesRuntime:
         req = urllib.request.Request(
             self.base_url + path, data=json.dumps(payload).encode(), headers=headers
         )
-        # Local endpoint: must not go through any outbound proxy.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(req, timeout=timeout) as r:
             return json.loads(r.read())
@@ -352,7 +287,6 @@ class HermesRuntime:
             "stream": False,
         })
         msg = data["choices"][0]["message"]
-        # some servers put deliberation in its own field, some inline it
         return strip_reasoning(msg.get("content") or "")
 
     def health(self) -> Dict[str, object]:
@@ -367,7 +301,6 @@ class HermesRuntime:
 
 
 class MockHermes:
-    """Deterministic stand-in: enough behaviour to exercise the full UI flow."""
     name = "mock"
 
     def __init__(self) -> None:
@@ -381,7 +314,6 @@ class MockHermes:
         user_turns = [m for m in messages if m["role"] == "user"]
         last = user_turns[-1]["content"] if user_turns else ""
 
-        # Sub-agent call: use one allowed tool, then answer.
         if "You are a sub-agent" in system:
             already_used_tool = any("Tool result:" in m["content"] for m in messages
                                     if m["role"] == "user")
@@ -390,7 +322,6 @@ class MockHermes:
                 return f"TOOL: {tools[0]}(2+2)"
             return f"[mock sub-agent] result for: {last[:160]}"
 
-        # Supervisor call: delegate once to each teammate, then finalise.
         if "Your team:" in system:
             roster = re.findall(r"^- (\w+):", system, re.M)
             done = [m["content"] for m in messages
@@ -402,8 +333,6 @@ class MockHermes:
             return (f"FINAL: [mock supervisor] merged results from "
                     f"{', '.join(roster)} for the user's request.")
 
-        # Architect: emulate the real 7-slot interview, including the
-        # <progress> block, so the mock exercises the same UI path as Hermes.
         if "You are the Architect" in system:
             slots = ["outcome", "deliverable", "steps", "sources", "trigger",
                      "limits", "success"]
@@ -473,12 +402,6 @@ _BUDGET_LOCK = threading.RLock()
 
 
 class BudgetedRuntime:
-    """Wraps a runtime with a per-process model-call counter.
-
-    Antigravity subscriptions are quota-limited (weekly and rolling windows), and a
-    single team run makes several model calls, so the budget is visible rather than
-    discovered when quota runs out.
-    """
 
     def __init__(self, inner, limit_per_run: int = 0) -> None:
         self.inner = inner
@@ -487,17 +410,15 @@ class BudgetedRuntime:
         self.limit_per_run = limit_per_run
         self.total_calls = 0
         self._run_calls = 0
-        self.last_error = ""      # surfaced in /api/status
+        self.last_error = ""
         self.last_ok = False
         self.last_ms = 0
-        self.recent_ms: List[int] = []    # last few, to spot a trend
+        self.recent_ms: List[int] = []
 
     def begin_run(self) -> None:
         self._run_calls = 0
 
     def chat(self, messages, **kw) -> str:
-        # Workers run concurrently now, so the counter is shared state and a
-        # plain read-then-increment would let several calls past the limit.
         with getattr(self, "_lock", _BUDGET_LOCK):
             if self.limit_per_run and self._run_calls >= self.limit_per_run:
                 over = True
@@ -527,9 +448,6 @@ class BudgetedRuntime:
         return out
 
     def probe(self) -> Dict[str, Any]:
-        """Time a trivial call. Whatever it costs is pure overhead — process
-        start, config load, plugin init — because the reply is two characters.
-        Anything above that is the model actually thinking."""
         t0 = time.monotonic()
         try:
             self.inner.chat([{"role": "user", "content": "reply with: ok"}],
@@ -543,8 +461,6 @@ class BudgetedRuntime:
         h = dict(self.inner.health())
         h["calls_this_process"] = self.total_calls
         h["budget_per_run"] = self.limit_per_run or None
-        # `--version` succeeding does not prove a real call will: report the
-        # last actual call so a broken Hermes is visible in the header.
         h["last_call_ok"] = self.last_ok if self.total_calls else None
         h["last_call_ms"] = self.last_ms or None
         if self.recent_ms:
@@ -556,22 +472,6 @@ class BudgetedRuntime:
 
 
 class HybridRuntime:
-    """One transport per role, because they need different things.
-
-    Two roles need only a model, and both go over a persistent HTTP endpoint,
-    skipping the ~15s process start a CLI call pays every time:
-      interview  — asks questions and designs the team; calls no tools
-      supervisor — delegates and merges; its whole prompt is built here, so
-                   there is nothing for Hermes to add
-
-    Workers cannot. Hermes is what executes their tools, enforces their `-t`
-    grants, preloads their `-s` skills and loads their AGENTS.md via `--in`.
-    Sending them to the proxy would hand back raw model output with none of
-    that, so they stay on the CLI.
-
-    Each stage may also use a different model: asking questions is cheap work,
-    designing a team is not, and delegation sits between the two.
-    """
     name = "hybrid"
     VIA_PROXY = {"interview", "design", "supervisor"}
 
@@ -585,7 +485,6 @@ class HybridRuntime:
         stage = kw.pop("stage", "") or role
         self.stage_counts[stage] = self.stage_counts.get(stage, 0) + 1
         if role in self.VIA_PROXY or stage in self.VIA_PROXY:
-            # the proxy takes none of the CLI-only arguments
             for k in ("toolsets", "skills", "workdir", "profile", "session",
                       "cwd"):
                 kw.pop(k, None)
@@ -595,10 +494,7 @@ class HybridRuntime:
             try:
                 return self.fast.chat(messages, role=role, **kw)
             except Exception as e:
-                # a dead proxy must not stop the interview
                 self._note = f"proxy unavailable, used the CLI: {e}"[:200]
-                # the stage model above is a proxy model name; the CLI has
-                # its own routing, so hand the stage back and let it decide.
                 kw.pop("model", None)
                 return self.full.chat(messages, role=role, stage=stage, **kw)
         return self.full.chat(messages, role=role, stage=stage, **kw)
@@ -630,7 +526,6 @@ def build_runtime() -> Runtime:
         rt = HermesRuntime()
     else:
         rt = HermesCliRuntime()
-        # Route just the interview through the proxy when one is configured.
         if os.getenv("HERMES_PROXY_BASE_URL", "").strip():
             default_model = (os.getenv("HERMES_PROXY_MODEL", "") or
                              os.getenv("HERMES_INTERVIEW_MODEL", ""))

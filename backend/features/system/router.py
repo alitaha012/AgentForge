@@ -1,4 +1,3 @@
-"""What this instance can do right now, and where its time goes."""
 from __future__ import annotations
 
 from typing import Any, Dict
@@ -18,12 +17,8 @@ router = APIRouter(prefix="/api", tags=["system"])
 
 @router.get("/status")
 def status(user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Everything the interface needs to draw itself on load."""
     return {
         "runtime": RUNTIME.health(),
-        # Whether .env was found at all. It was loaded only by run.ps1 for a
-        # long time, so starting uvicorn directly ran the app on Hermes'
-        # defaults with no sign anything was wrong.
         "env_file": ENV_FILE or "",
         "orchestrator": {"name": ORCHESTRATOR.name, "ok": True},
         "tools": [
@@ -42,16 +37,10 @@ def status(user: dict = Depends(current_user)) -> Dict[str, Any]:
 
 @router.get("/diagnose")
 def diagnose(user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Where does the time actually go?
-
-    A trivial prompt costs only overhead — process start, config load, plugin
-    init. Compare that with a real turn to see whether tuning prompts is
-    worth anything, or whether the transport is the problem.
-    """
     if not hasattr(RUNTIME, "probe"):
         raise HTTPException(400, "This runtime cannot be probed.")
     first = RUNTIME.probe()
-    second = RUNTIME.probe()        # second run, caches warm
+    second = RUNTIME.probe()
     health = RUNTIME.health()
     overhead = min(first["ms"], second["ms"])
     real = health.get("median_call_ms")

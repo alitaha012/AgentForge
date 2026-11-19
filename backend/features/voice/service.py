@@ -1,18 +1,3 @@
-"""Speech to text, on this machine.
-
-Hermes ships `tts` but nothing that listens, so transcription is ours to do.
-It runs locally through faster-whisper: the recording never leaves the
-machine, which is the same promise the rest of the app makes about team data.
-
-The engine is optional. A missing package must not stop the server from
-starting or break any other feature, so everything here is probed at call
-time and reported as a sentence the person can act on, never as a traceback.
-
-Model size is `AGENTFORGE_WHISPER_MODEL` (default `tiny`, the only size that
-is comfortable on a CPU without a usable GPU). `base` is noticeably better
-and roughly twice the work; `small` is better still and too slow to dictate
-into on most laptops.
-"""
 from __future__ import annotations
 
 import os
@@ -21,11 +6,8 @@ from typing import Any, Dict, Optional
 
 _MODEL = None
 _MODEL_NAME = ""
-_LOCK = threading.Lock()          # loading is slow; two callers must not race
+_LOCK = threading.Lock()
 
-# Whisper invents speech from silence: these are the canonical hallucinations
-# it emits for an empty clip, and passing them on as a question would be
-# worse than saying nothing was heard.
 _EMPTY = {
     "", ".", "you", "thank you", "thanks for watching", "thank you.",
     "thanks for watching.", "bye", "bye.", "subscribe", "music",
@@ -52,29 +34,18 @@ def model_name() -> str:
 
 
 def _load():
-    """Load once and keep it. The first call pays the download and the load."""
     global _MODEL, _MODEL_NAME
     want = model_name()
     with _LOCK:
         if _MODEL is not None and _MODEL_NAME == want:
             return _MODEL
         from faster_whisper import WhisperModel
-        # int8 on CPU: the difference against float32 is inaudible for
-        # dictation and it is several times faster, which is the whole
-        # question on a machine without a usable GPU.
         _MODEL = WhisperModel(want, device="cpu", compute_type="int8")
         _MODEL_NAME = want
         return _MODEL
 
 
 def decode(path: str, rate: int = 16000):
-    """Read any browser recording into the mono float32 Whisper expects.
-
-    faster-whisper has its own reader, but it calls PyAV with an argument
-    that recent PyAV versions removed, so the pair that pip installs today
-    raises a TypeError on the first clip. Decoding here means the version of
-    PyAV underneath stops mattering: anything PyAV can open, this can read.
-    """
     import av
     import numpy as np
 
@@ -88,7 +59,6 @@ def decode(path: str, rate: int = 16000):
         for frame in container.decode(stream):
             for out in resampler.resample(frame):
                 chunks.append(out.to_ndarray().reshape(-1))
-        # flush whatever the resampler is still holding
         for out in resampler.resample(None):
             chunks.append(out.to_ndarray().reshape(-1))
 
@@ -99,12 +69,6 @@ def decode(path: str, rate: int = 16000):
 
 
 def transcribe(path: str, language: Optional[str] = None) -> Dict[str, Any]:
-    """Turn a recording into text.
-
-    `language` may be given to skip detection, which is both faster and more
-    reliable for short clips — Whisper's detector is unsteady on a few
-    seconds of speech, and this app is used in Arabic as well as English.
-    """
     audio = decode(path)
     seconds = round(len(audio) / 16000.0, 1)
     if seconds < 0.3:
@@ -115,8 +79,8 @@ def transcribe(path: str, language: Optional[str] = None) -> Dict[str, Any]:
     segments, info = model.transcribe(
         audio,
         language=language or None,
-        vad_filter=True,              # drop silence rather than hallucinate
-        beam_size=1,                  # dictation does not need a search
+        vad_filter=True,
+        beam_size=1,
     )
     text = " ".join(s.text.strip() for s in segments).strip()
     if text.lower().strip(" .") in {e.strip(" .") for e in _EMPTY}:

@@ -1,18 +1,3 @@
-/* Frontend error rendering, checked against the exact payloads the server
-   returns.
-
-   A FastAPI validation error puts a LIST of objects in `detail`. Passing
-   that to `new Error()` produced "[object Object]" — the worst possible
-   failure for a message whose only job is to explain a failure. Section 22
-   of full_test.py pins the server side of this contract; this file checks
-   that the page reads it.
-
-   Needs node and jsdom, which the Python suite does not:
-
-       npm install jsdom
-       node tests/frontend_errors.mjs .
-
-   The argument is the project root. */
 import pkg from "jsdom";
 import fs from "node:fs";
 const { JSDOM, VirtualConsole } = pkg;
@@ -42,8 +27,7 @@ async function msgFor(status, body) {
   catch (e) { return e.message; }
 }
 
-// The exact payload FastAPI returns when session_id is null — this is what
-// rendered as "[object Object]".
+
 chk("a FastAPI validation list is readable",
   await msgFor(422, {detail: [
     {type:"string_type", loc:["body","session_id"], msg:"Input should be a valid string"}]}),
@@ -71,7 +55,7 @@ chk("the message never contains [object Object]",
   (await msgFor(422, {detail: [{loc:["body","x"], msg:"bad"}]})).includes("[object Object]"),
   false);
 
-// the status rides along for the retry logic
+
 withResponse(404, {detail: "No such session."});
 try { await window.api("/api/chat"); } catch (e) {
   chk("status is on the error", e.status, 404);

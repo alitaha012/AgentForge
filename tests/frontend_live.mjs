@@ -1,15 +1,3 @@
-/* The two pieces of live voice that have real logic in them: when a turn
-   opens and closes, and how a reply is cut up to be spoken.
-
-   Neither needs a microphone. `stepTurn` takes the clock as an argument, so
-   a whole conversation -- someone pausing mid-sentence, coughing over the
-   agent, trailing off -- runs in a loop here in milliseconds. That is the
-   point of having written it as a pure function: turn detection is the
-   hardest thing to get right in a voice interface and the one thing you
-   cannot test by hand without saying the same sentence forty times.
-
-   Run:  node tests/frontend_live.mjs frontend
-*/
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
 
@@ -22,16 +10,12 @@ function check(what, got, want) {
   else { fail++; console.log(`  [FAIL] ${what}\n         want ${JSON.stringify(want)}\n          got ${JSON.stringify(got)}`); }
 }
 
-// runScripts lets window.eval actually run the file in the page's realm;
-// without it jsdom refuses to execute anything and every function below
-// comes back undefined.
+
 const dom = new JSDOM("<!doctype html><div id=livebar hidden></div>",
                       { url: "http://localhost", runScripts: "outside-only" });
 const { window } = dom;
-// navigator, speechSynthesis, MediaRecorder and AudioContext are all left
-// undefined on purpose. Every assertion below passes without them, which is
-// the proof that the logic worth testing does not depend on a microphone,
-// a speaker or a browser that has either.
+
+
 window.$ = (id) => window.document.getElementById(id);
 
 const src = fs.readFileSync(ROOT + "/js/features/live.js", "utf8");
@@ -41,7 +25,7 @@ const { splitForSpeech, stepTurn, frameLevel, liveNarrate, liveFiles } = window;
 const CFG = { speech_ms: 120, silence_ms: 700, min_utterance_ms: 350,
               max_utterance_ms: 30000, barge_ms: 320, noise_floor: 0.014 };
 
-/* ---------------------------------------------------- cutting up a reply */
+
 console.log("\n=== splitting a reply for speech ===");
 
 check("a plain sentence is one chunk",
@@ -52,8 +36,7 @@ check("two sentences are two chunks",
 check("empty text says nothing", splitForSpeech(""), []);
 check("null says nothing", splitForSpeech(null), []);
 
-// The naive split breaks on every full stop, which mangles exactly the text
-// this app produces.
+
 check("a filename is not a sentence end",
   splitForSpeech("I wrote returns_analysis.md for you."),
   ["I wrote returns_analysis.md for you."]);
@@ -82,10 +65,10 @@ check("nothing is lost in the breaking",
   chunks.join(" ").replace(/\s+/g, " ").trim(),
   long.replace(/\s+/g, " ").trim());
 
-/* ------------------------------------------------------------ turn-taking */
+
 console.log("\n=== when a turn opens and closes ===");
 
-/* Drive the listener with a script of frames. Each entry is [loud, ms]. */
+
 function run(script, { agentSpeaking = false } = {}) {
   let state = { phase: "idle", loudSince: null, quietSince: null, startedAt: 0 };
   let now = 0;
@@ -98,7 +81,7 @@ function run(script, { agentSpeaking = false } = {}) {
       state = r.state;
       if (r.emit) {
         emitted.push(r.emit);
-        if (r.emit === "barge") speaking = false;   // the agent was cut off
+        if (r.emit === "barge") speaking = false;
       }
     }
   }
@@ -119,9 +102,8 @@ check("two turns in a row",
   ["open", "close", "open", "close"]);
 
 console.log("\n=== talking over the agent ===");
-// While the agent has the floor the bar is higher: starting a turn on a
-// cough wastes a transcription, but cutting the agent off on a cough loses
-// what it was saying.
+
+
 check("a cough does not interrupt",
   run([[true, 200], [false, 2000]], { agentSpeaking: true }), []);
 check("but a sentence does",
@@ -130,16 +112,16 @@ check("but a sentence does",
 check("the same speech would have opened a normal turn",
   run([[true, 200], [false, 1000]])[0], "open");
 
-/* ------------------------------------------------------------ loudness */
+
 console.log("\n=== reading a frame ===");
-const flat = new Uint8Array(64).fill(128);          // silence is 128
+const flat = new Uint8Array(64).fill(128);
 const noisy = Uint8Array.from({ length: 64 }, (_, i) => i % 2 ? 180 : 76);
 check("silence reads as zero", frameLevel(flat), 0);
 check("speech clears the floor", frameLevel(noisy) > CFG.noise_floor, true);
 check("an empty buffer is not a crash", frameLevel(new Uint8Array(0)), 0);
 check("no buffer at all is not a crash", frameLevel(null), 0);
 
-/* ------------------------------------------------------- what gets said */
+
 console.log("\n=== which events are worth hearing ===");
 check("a grant is seen, not heard",
   liveNarrate({ kind: "tool_grant", agent: "w", text: "file" }), "");

@@ -1,5 +1,3 @@
-/* The runs table sorts and filters in the page. It is a report, not a
-   dashboard, so this is plain column sorting rather than anything clever. */
 function wireAdminTable() {
   const table = $("adm-runs"), q = $("adm-q");
   if (!table) return;
@@ -22,7 +20,7 @@ function wireAdminTable() {
       const sorted = rows().sort((x, y) => {
         const a = x.cells[col]?.textContent.trim() || "";
         const b = y.cells[col]?.textContent.trim() || "";
-        // numeric where both sides are numbers, text otherwise
+
         const na = parseFloat(a), nb = parseFloat(b);
         const cmp = (!isNaN(na) && !isNaN(nb) && /^[\d.]+$/.test(a)
                      && /^[\d.]+$/.test(b))

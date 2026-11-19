@@ -1,4 +1,3 @@
-  /* ---- the doorkeeper ---------------------------------------------------- */
   .gate-inner {
     display:flex; flex-direction:column; align-items:center; gap:4px;
     width:100%; max-width:340px;

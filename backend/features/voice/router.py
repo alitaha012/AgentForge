@@ -1,4 +1,3 @@
-"""Dictation. The audio never leaves this machine."""
 from __future__ import annotations
 
 import os
@@ -17,13 +16,6 @@ router = APIRouter(prefix="/api/voice", tags=["voice"])
 
 @router.get("")
 def voice_status(user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Whether dictation will work, so the interface can say so up front.
-
-    The turn-taking thresholds ride along, because the browser does the
-    listening but should not be the thing that decides when a person has
-    stopped talking. That is a tuning question, and tuning belongs where it
-    can be changed without editing the view.
-    """
     return {"available": service.available(), "model": service.model_name(),
             "install": "" if service.available() else service.how_to_install(),
             "live": live.settings()}
@@ -32,12 +24,6 @@ def voice_status(user: dict = Depends(current_user)) -> Dict[str, Any]:
 @router.post("/narrate")
 def narrate(body: Dict[str, Any],
             user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """What, out of a run's events, is worth hearing.
-
-    The browser could decide this itself, and then every change to how a run
-    sounds would be a change to the view. Keeping it here means the phrasing
-    is tested with the rest of the run logic.
-    """
     events = body.get("events") or []
     if not isinstance(events, list):
         raise HTTPException(400, "events must be a list")
@@ -47,12 +33,6 @@ def narrate(body: Dict[str, Any],
 async def transcribe(clip: UploadFile = File(...),
                      language: str = Form(default=""),
                      user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Turn a recording into text.
-
-    The recording goes to a temporary file rather than a workspace. A
-    dictated sentence is a way of typing, and nobody expects every spoken
-    message to leave an audio file behind for their agents to trip over.
-    """
     if not service.available():
         raise HTTPException(501, service.how_to_install())
 
@@ -67,8 +47,6 @@ async def transcribe(clip: UploadFile = File(...),
         except HTTPException:
             raise
         except Exception as e:
-            # The usual first-run failure is the model download, which is the
-            # one moment this feature needs the network. Say which it was.
             low = str(e).lower()
             hint = ("The speech model could not be downloaded. The first "
                     "recording needs internet once; after that it is local."

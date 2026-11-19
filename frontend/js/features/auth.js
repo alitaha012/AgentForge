@@ -35,9 +35,7 @@ async function checkAuth() {
   return false;
 }
 
-/* Sign-in validates when a field is left, not on every keystroke: telling
-   someone their password is too short while they are still typing it is
-   noise, not help. */
+
 function wireAuthValidation() {
   const user = $("au-user"), pass = $("au-pass"), err = $("au-err");
   if (!user || !pass) return;
@@ -59,7 +57,7 @@ function wireAuthValidation() {
     });
     el.addEventListener("input", () => {
       check();
-      if (err.textContent) err.textContent = "";   // clear once they act
+      if (err.textContent) err.textContent = "";
     });
   }
   check();

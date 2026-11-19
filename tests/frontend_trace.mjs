@@ -1,15 +1,3 @@
-/* The trace expander.
- *
- * "show all" was dead during a live run. The click handlers were attached
- * by wireTraceRows(), which runs only in the full re-render, while
- * addEvent() appends each streamed row with insertAdjacentHTML. So every
- * row that arrived while the run was happening had a button with nothing
- * behind it -- and the long results, the ones worth opening, were exactly
- * those. Toggling a filter forced a re-render and it started working, which
- * is why it looked intermittent rather than broken.
- *
- * Usage: node tests/frontend_trace.mjs [frontend-dir]
- */
 import { JSDOM } from "jsdom";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -54,7 +42,7 @@ chk("it starts closed", rows[0].classList.contains("open"), false);
 click(rows[0].querySelector(".more"));
 chk("clicking it opens the row", rows[0].classList.contains("open"), true);
 
-add("b");                                   // streamed in after wiring
+add("b");
 rows = w.document.querySelectorAll(".ev");
 click(rows[1].querySelector(".more"));
 chk("a row streamed in later also opens",

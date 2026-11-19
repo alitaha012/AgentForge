@@ -1,10 +1,3 @@
-"""Cross-feature read models: the whole instance at a glance.
-
-These queries deliberately join across tables other features own. An admin
-view that could only see one feature at a time would not be an admin view,
-so the joins live here rather than being spread as half-answers elsewhere.
-Nothing here writes.
-"""
 from __future__ import annotations
 
 import json
@@ -24,7 +17,6 @@ def users() -> List[Dict[str, Any]]:
 
 
 def teams() -> List[Dict[str, Any]]:
-    """Every team on the instance, with its owner and its agent roster."""
     rows = DB.execute(
         "SELECT t.id, t.name, t.created, t.runtime, t.runtime_ref, t.spec,"
         " u.username owner,"

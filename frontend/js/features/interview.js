@@ -1,4 +1,3 @@
-/* ---------------------------------------------------------- the architect */
 function stage(state, line, hint) {
   $("stage-fig").innerHTML = figure("architect", { lead: true, size: 52, state });
   if (line !== undefined) $("stage-line").textContent = line;
@@ -14,12 +13,7 @@ function stageProgress() {
   }).join("");
 }
 
-/* ---------------------------------------------------------------- build mode */
-/* A session id, opening one if the page does not have it.
 
-   newSession() clears the conversation, which is right when the user asks
-   to start over and wrong when we are halfway through sending a message.
-   This only fetches an id. */
 async function ensureSession() {
   if (sessionId) return sessionId;
   const r = await jpost("/api/session", {});
@@ -30,7 +24,7 @@ async function ensureSession() {
 async function newSession() {
   const r = await jpost("/api/session", {});
   sessionId = r.session_id; spec = null; issues = []; progress = null; built = null;
-  resetFilesNote(); loadFiles();   // a new session starts with an empty tray
+  resetFilesNote(); loadFiles();
   justFilled = []; picked = null; runEvents = [];
   renderCrew(null);
   stage("idle", "Tell me what you want done.",
@@ -53,11 +47,8 @@ async function sendBuild(text) {
     try {
       r = await jpost("/api/chat", { session_id: sessionId, message: text });
     } catch (e) {
-      // The server does not know this session: it restarted, or the
-      // database was replaced under us. Open a fresh one and send again
-      // rather than leaving the person with a dead composer. Say so,
-      // because the architect has lost the thread and they need to know
-      // why it is suddenly asking from the start.
+
+
       if (e.status !== 404 && e.status !== 422) throw e;
       sessionId = null;
       await ensureSession();
@@ -126,14 +117,7 @@ function slotsHtml() {
   return `<div class="slots"><h3>Answered ${n} of ${SLOTS.length}</h3>${rows}</div>`;
 }
 
-/* The same checklist, once a team exists.
 
-   A finished team with "Answered 2 of 7" underneath it reads as a
-   contradiction — the panel looks like it is still gathering while the
-   build button is live. Either the questions were all answered, in which
-   case the list has done its job and goes away, or the architect designed
-   from less than it had, which is worth saying plainly once rather than
-   leaving the user to count checkmarks. */
 function slotsAfterSpec() {
   if (!progress) return "";
   const f = progress.filled || {}, missing = progress.missing || [];

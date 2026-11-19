@@ -1,4 +1,3 @@
-"""Teams, as rows."""
 from __future__ import annotations
 
 import json
@@ -28,7 +27,6 @@ def update_team_spec(tid: str, spec: Dict[str, Any]) -> None:
 
 
 def get_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """With user_id given, a team belonging to anyone else is simply not found."""
     if user_id is None:
         row = DB.execute("SELECT * FROM teams WHERE id=?", (tid,)).fetchone()
     else:
@@ -42,17 +40,6 @@ def get_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]
 
 
 def delete_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, int]]:
-    """Delete a team and everything that belongs only to it.
-
-    Runs, their traces and their checkpointed steps go with it. Keeping them
-    would leave rows pointing at a team that no longer exists: the admin view
-    joins runs to teams, so orphans would be counted but not attributable,
-    and nobody could open them. The caller is told how much went, because
-    deleting a team quietly also deleting its history would be a surprise.
-
-    Returns None when the team is not this user's, so a caller can answer 404
-    without revealing that someone else's team has that id.
-    """
     if get_team(tid, user_id) is None:
         return None
     with LOCK:

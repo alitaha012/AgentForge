@@ -1,7 +1,3 @@
-/* Several agents work at once now, so "who is active" is a set rather than a
-   single name: highlighting one used to un-highlight everyone else, which
-   during a parallel round meant the crew strip showed one worker busy and
-   its siblings idle. */
 const working = new Set();
 
 function paintCrew() {
@@ -10,7 +6,7 @@ function paintCrew() {
     el.classList.toggle("active", on);
     const f = el.querySelector(".figure");
     if (f) { f.classList.toggle("talking", on); f.classList.toggle("idle", !on); }
-    // Never colour alone: say which state this is.
+
     const w = el.querySelector(".state-word");
     if (w) {
       w.textContent = on ? "working"
@@ -34,7 +30,7 @@ function crewFinished(name, failed) {
   paintCrew();
 }
 
-/* the trace, filtered to whichever agent you opened */
+
 function runStatHtml() {
   if (!runBusy) return "";
   const s = Math.round((Date.now() - runStart) / 1000);
@@ -50,15 +46,14 @@ function tickRunStat() {
   if (el) el.outerHTML = runStatHtml();
 }
 
-/* ---------------------------------------------------------------- run mode */
+
 async function sendRun(text) {
   if (!activeTeam) { bubble("system", "No team selected."); return; }
   bubble("you", text, "me");
   return streamRun(`/api/teams/${activeTeam}/run`, { message: text });
 }
 
-/* One reader for both a fresh run and a resumed one: a retry streams exactly
-   the same events, minus the steps it inherited. */
+
 async function streamRun(url, body) {
   const ph = bubble("team", "working…");
   runEvents = []; runStart = Date.now(); runBusy = true;
@@ -86,7 +81,7 @@ async function streamRun(url, body) {
         if (!line) continue;
         const ev = JSON.parse(line.slice(6));
         speakEvent(ev);
-        liveOnEvent(ev);      // says the useful ones aloud, if live is on
+        liveOnEvent(ev);
         if (ev.kind === "delegate" && ev.to) crewActive(ev.to);
         if (ev.kind === "manages") crewActive(ev.agent);
         if (ev.kind === "agent_result") crewFinished(ev.agent, false);
@@ -94,16 +89,15 @@ async function streamRun(url, body) {
         if (ev.kind === "final") { ph.textContent = ev.text; crewActive(null); }
         if (ev.kind === "error" && ph.textContent === "working…") ph.textContent = "Error: " + ev.text;
         if (ev.kind === "run_started") {
-          producedBy.clear();            // attribution is per run
+          producedBy.clear();
           lastRunId = ev.run_id;
           runFailed = false;
           $("runnote").textContent = "run " + ev.run_id;
           $("btn-retry").style.display = "none";
         }
         if (ev.kind === "error") runFailed = true;
-        // What the run actually left behind, offered where the person is
-        // looking. Without this the only way to collect a team's output was
-        // to open the folder on disk.
+
+
         if (ev.kind === "produced") noteProduced(ev.agent, ev.files);
         if (ev.kind === "files_produced" && ev.files && ev.files.length) {
           showProduced(ev.files);
@@ -115,20 +109,18 @@ async function streamRun(url, body) {
   } catch (e) { ph.textContent = "Run failed: " + e.message; runFailed = true; }
   finally {
     runBusy = false;
-    // The panel listed what was there when the run began, so a successful
-    // run looked like it had produced nothing at all.
+
+
     if (typeof loadFiles === "function") loadFiles();
-    // Finished work is banked, so a retry only re-runs what never completed.
+
     if (runFailed && lastRunId) $("btn-retry").style.display = "";
     clearInterval(runTimer);
     tickRunStat();
   }
 }
 
-/* Who made what. The orchestrator attributes each file to the agent whose
-   turn created it; anything left over (the supervisor's own writes, or a
-   file produced before attribution existed) is shown under the team. */
-const producedBy = new Map();      // agent -> [{name, bytes}]
+
+const producedBy = new Map();
 
 function noteProduced(agent, files) {
   if (!agent || !files || !files.length) return;
@@ -161,9 +153,7 @@ function fileRow(team, f) {
           </a>`;
 }
 
-/* Rendered once the run ends, so the card shows the finished set rather than
-   growing a line at a time. `all` is the end-of-run diff, which is the
-   authority on what exists; attribution only decides how it is grouped. */
+
 function showProduced(names) {
   const team = typeof activeTeam === "string" ? activeTeam : "";
   if (!team || !names || !names.length) return;
@@ -200,10 +190,10 @@ function addEvent(ev) {
   if (["run_started", "run_finished"].includes(ev.kind)) return;
   runEvents.push(ev);
   tickRunStat();
-  if (picked && ev.agent !== picked && ev.to !== picked) return;  // filtered out
+  if (picked && ev.agent !== picked && ev.to !== picked) return;
   $("right").insertAdjacentHTML("beforeend", evHtml(ev));
-  // the listener is delegated and installed once, so this is cheap and makes
-  // a row that streams in before the first full render clickable too
+
+
   wireTraceRows();
   $("right").scrollTop = $("right").scrollHeight;
 }

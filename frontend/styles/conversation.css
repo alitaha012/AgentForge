@@ -1,4 +1,3 @@
-  /* ---------- conversation ---------- */
   .msg { display:flex; gap:14px; margin-bottom:18px; }
   .msg .who {
     flex:none; width:62px; padding-top:2px; text-align:right;
@@ -14,11 +13,7 @@
     border-radius:var(--radius); padding:10px 15px;
   }
 
-  /* ---- delivered files -------------------------------------------------
-     A run's output is the thing the person actually came for, so it gets a
-     panel of its own rather than a sentence. Grouped by the agent that
-     produced it, with that agent's own figure: "who made this" is most of
-     what makes a file name mean something. */
+
   .delivery { border:1px solid var(--line); border-radius:var(--radius-sm);
               padding:12px 14px; margin-top:4px; }
   .deliv-head { font-size:11px; letter-spacing:.08em; text-transform:uppercase;

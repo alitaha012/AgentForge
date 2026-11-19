@@ -1,4 +1,3 @@
-"""One agent at a time: edit it, remove it, read or rewrite its memory."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,11 +19,6 @@ router = APIRouter(prefix="/api/teams/{team_id}/agents", tags=["agents"])
 @router.patch("/{agent_name}")
 def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
                user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Rename, re-voice, re-tier or change the memory setting of one agent.
-
-    Rewrites that agent's AGENTS.md so Hermes picks the change up on its next
-    run. The agent's own memory file is never touched.
-    """
     team = team_or_404(team_id, user)
     spec = TeamSpec.model_validate(team["spec"])
 
@@ -45,7 +39,7 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
         raise HTTPException(422, "; ".join(i.message for i in issues
                                            if i.level == "error"))
 
-    built = builder.build(spec, user["username"])     # leaves memory.md alone
+    built = builder.build(spec, user["username"])
     repository.update_team_spec(team_id, spec.model_dump(by_alias=True))
     return {"saved": True, "agent": target.model_dump(by_alias=True),
             "built": built, "issues": [i.model_dump() for i in issues]}
@@ -54,14 +48,6 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
 @router.delete("/{agent_name}")
 def delete_agent(team_id: str, agent_name: str,
                  user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Remove one sub-agent from a team, for good.
-
-    The chart is repaired first (reports promoted, dangling `manages` entries
-    and handoff rules dropped) and the result is validated before anything is
-    written. If the team would not be valid without this agent, nothing
-    changes and the reason is returned — better to refuse than to leave a
-    team that cannot run.
-    """
     team = team_or_404(team_id, user)
     spec = TeamSpec.model_validate(team["spec"])
 
@@ -94,13 +80,6 @@ def delete_agent(team_id: str, agent_name: str,
 
 
 def _memory_file(team: dict, agent_name: str, owner: str) -> Path:
-    """Where this agent's memory actually is.
-
-    It used to be in the agent's own folder. --in points at the workspace
-    now and the trust layer refuses anything outside it, so that is where
-    the agent writes -- and an editor pointed at the old place would show
-    the user a file no agent has read since.
-    """
     return Path(jail.ensure(owner, team["name"])) / builder.memory_path(
         agent_name)
 
@@ -118,7 +97,6 @@ def read_agent_memory(team_id: str, agent_name: str,
 @router.put("/{agent_name}/memory")
 def write_agent_memory(team_id: str, agent_name: str, body: MemoryIn,
                        user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """The memory is the user's to prune as much as the agent's to write."""
     team = team_or_404(team_id, user)
     d = Path(builder.agent_dir(team["name"], agent_name, user["username"]))
     if not d.is_dir():

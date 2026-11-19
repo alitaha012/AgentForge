@@ -1,15 +1,3 @@
-"""User accounts: sign-up, login, sessions.
-
-Passwords are never stored, and never written to any file. Each one is put
-through scrypt with its own random salt; only the derived hash is kept, so the
-stored value cannot be turned back into the password by anyone — including the
-operator of this machine.
-
-The one real secret on disk is the server key in .secrets/server.key (created on
-first run, permissions 0600). It signs nothing by itself: session tokens are
-random, and only their hashes are stored, so a stolen database cannot be used to
-mint a session.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -25,32 +13,19 @@ from . import repository as store
 from ...config import SECRETS_DIR, SESSION_TTL_DAYS
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$")
 
-# scrypt parameters. n=2**15 is ~100ms per hash on a laptop: slow enough to make
-# guessing expensive, fast enough for an interactive login.
 KEY_BYTES = 32
 _N, _R, _P, _DKLEN = 2 ** 15, 8, 1, 64
-# OpenSSL caps scrypt memory at 32 MiB by default, which these parameters exceed
-# (128 * N * r = 32 MiB plus overhead), so raise it explicitly.
 _MAXMEM = 128 * 1024 * 1024
 
 
 def server_key() -> bytes:
-    """Read (or create) the machine-local server key."""
     SECRETS_DIR.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(SECRETS_DIR, 0o700)
     except OSError:
-        pass  # Windows ignores POSIX modes
+        pass
     path = SECRETS_DIR / "server.key"
-    # uvicorn --reload runs two processes, so this can be entered concurrently.
-    # Two hazards, not one:
-    #   1. both generate a key and the second overwrites the first, silently
-    #      invalidating every session signed with it;
-    #   2. the loser opens the file the winner has only just created and reads
-    #      it before the bytes are written, getting an empty key.
-    # O_EXCL settles (1): exactly one writer wins. For (2) the loser waits for
-    # the file to reach full length rather than trusting its mere existence.
-    for _ in range(100):                       # ~5s, then give up and raise
+    for _ in range(100):
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
@@ -61,12 +36,12 @@ def server_key() -> bytes:
                 pass
             if len(data) >= KEY_BYTES:
                 return data
-            time.sleep(0.05)                   # winner is mid-write
+            time.sleep(0.05)
             continue
         with os.fdopen(fd, "wb") as fh:
             fh.write(secrets.token_bytes(KEY_BYTES))
             fh.flush()
-            os.fsync(fh.fileno())              # readers must see the full key
+            os.fsync(fh.fileno())
         try:
             os.chmod(path, 0o600)
         except OSError:
@@ -75,7 +50,6 @@ def server_key() -> bytes:
     raise RuntimeError(f"server key at {path} did not become readable")
 
 
-# --------------------------------------------------------------- passwords
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=_N, r=_R, p=_P,
@@ -111,9 +85,7 @@ def username_problem(username: str) -> Optional[str]:
     return None
 
 
-# --------------------------------------------------------------- accounts
 def sign_up(username: str, password: str) -> Tuple[Optional[str], Optional[str]]:
-    """Returns (user_id, error)."""
     username = (username or "").strip()
     for problem in (username_problem(username), password_problem(password or "")):
         if problem:
@@ -126,12 +98,8 @@ def sign_up(username: str, password: str) -> Tuple[Optional[str], Optional[str]]
 
 def log_in(username: str, password: str, *, agent: str = "",
            ip: str = "") -> Tuple[Optional[str], Optional[str]]:
-    """Returns (session_token, error). Deliberately vague on failure: saying
-    which half was wrong tells an attacker which usernames exist."""
     user = store.find_user((username or "").strip())
     if not user:
-        # Spend comparable time so a missing user is not faster than a wrong
-        # password — otherwise response time leaks which usernames exist.
         hash_password(password or "x")
         return None, "Wrong username or password."
     if not verify_password(password or "", user["pwd"]):
@@ -145,8 +113,6 @@ def log_in(username: str, password: str, *, agent: str = "",
 
 
 def token_hash(token: str) -> str:
-    """Store only a keyed hash of a session token, so the database alone is
-    not enough to impersonate anyone."""
     return hmac.new(server_key(), token.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -176,5 +142,5 @@ def change_password(user_id: str, current: str, new: str) -> Optional[str]:
     if problem:
         return problem
     store.set_user_password(user_id, hash_password(new))
-    store.delete_user_auth_sessions(user_id)  # force re-login everywhere
+    store.delete_user_auth_sessions(user_id)
     return None

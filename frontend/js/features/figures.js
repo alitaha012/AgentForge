@@ -1,6 +1,3 @@
-/* ---------------------------------------------------------------- figures
-   An agent's appearance is derived from its name, so the same agent looks the
-   same every time. Abstract shapes, not faces: this is a console. */
 function hash32(s) {
   let x = 2166136261;
   for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); }
@@ -13,8 +10,8 @@ function figure(name, { lead = false, size = 40, state = "idle" } = {}) {
   const hu = hash32(name), hue = FIG_HUES[hu % FIG_HUES.length];
   const sat = lead ? 10 : 34, lig = lead ? 32 : 46;
   const body = `hsl(${hue} ${sat}% ${lig}%)`;
-  const shoulders = 3 + (hu >> 3) % 3;          // 3..5  silhouette variation
-  const visorW = 10 + (hu >> 6) % 6;            // 10..15
+  const shoulders = 3 + (hu >> 3) % 3;
+  const visorW = 10 + (hu >> 6) % 6;
   const antenna = (hu >> 9) % 3 === 0;
   const w = size, h = size;
   return `

@@ -1,11 +1,3 @@
-/* ===== the workspace ====================================================
-   Agents cannot reach the machine, so this is the only way a file gets to
-   them. Listing, adding and removing all go through the team's own endpoint,
-   which is scoped to the signed-in user: another account's workspace is a
-   404, not an empty list. */
-/* Where an upload goes depends on where we are. During the interview there
-   is no team yet, so files wait in the session's own folder and are moved
-   into the workspace the moment the team is built. */
 function filesUrl() {
   if (mode === "build") {
     return sessionId ? `/api/session/${sessionId}/files` : null;
@@ -20,17 +12,15 @@ async function loadFiles() {
   const box = $("files-list"), note = $("files-note");
   if (!url) { box.innerHTML = ""; return; }
   try {
-    // api() throws on a non-2xx, so there is no ok-check here on purpose.
+
     const { files, note: advice } = await (await api(url)).json();
     if (advice) note.title = advice;
     if (mode === "run" && activeTeam) checkStranded();
     box.innerHTML = files.length
       ? files.map(f => {
           const mark = KIND_MARK[f.kind] || "";
-          // The name is a download link in run mode: the workspace is where
-          // a team leaves its work, and opening the folder on disk was the
-          // only way to collect it. During the interview there is no team
-          // yet, so there is nothing to download from.
+
+
           const label = (mode === "run" && activeTeam)
             ? `<a class="dl" href="/api/teams/${encodeURIComponent(activeTeam)}`
               + `/workspace/file/${encodeURIComponent(f.name)}"`
@@ -68,15 +58,14 @@ async function uploadFiles(list) {
   }
   if (!list.length) return;
 
-  // One request for the whole drop, not one per file: a folder of fifty
-  // files should not be fifty round trips.
-  const body = new FormData();            // no Content-Type: the browser
-  for (const f of list) {                 // sets the multipart boundary
+
+  const body = new FormData();
+  for (const f of list) {
     body.append("files", f);
   }
   for (const f of list) {
-    // webkitRelativePath carries the folder structure of a directory drop;
-    // it is empty for a plain file pick.
+
+
     body.append("paths", f.webkitRelativePath || f.name);
   }
   note.textContent = list.length === 1
@@ -93,8 +82,7 @@ async function uploadFiles(list) {
   await loadFiles();
 }
 
-/* Files uploaded during an interview that never became a team. Without this
-   they sit on disk with nothing in the interface admitting they exist. */
+
 async function checkStranded() {
   const bar = $("stranded");
   try {
@@ -123,11 +111,7 @@ async function checkStranded() {
   } catch { bar.hidden = true; }
 }
 
-/* Dropping a file is an act of handing it over, so it belongs in the
-   conversation rather than only in a folder listing. In Run mode the team
-   can read it immediately; in Build mode it is held for the team being
-   designed, and saying which is the difference between the feature working
-   and appearing not to. */
+
 function handed(saved) {
   if (!saved.length) return;
   const names = saved.map(f => f.name);
@@ -140,8 +124,7 @@ function handed(saved) {
     return;
   }
 
-  // A file that tries to talk to the agents is worth saying out loud, with
-  // the line quoted so the person can judge it rather than take our word.
+
   const flagged = saved.filter(f => (f.warnings || []).length);
   if (flagged.length) {
     const worst = flagged.flatMap(f => f.warnings.map(x => ({ ...x, file: f.name })))
@@ -157,14 +140,13 @@ function handed(saved) {
   const images = saved.filter(f => f.kind === "image").length;
   const pdfs = saved.filter(f => f.kind === "pdf").length;
   let note = `Your team can now read ${shown} by name.`;
-  // Say the thing that would otherwise fail quietly at run time.
+
   if (images) note += ` An agent needs the vision toolset to look at an image;`
                     + ` open its brief to grant it.`;
   if (pdfs) note += ` Reading a PDF needs the pdf skill.`;
   bubble("system", note);
 
-  // Offer the obvious next sentence instead of making them compose it, but
-  // never overwrite something they were already typing.
+
   const box = $("input");
   if (!box.value.trim()) {
     box.value = names.length === 1
@@ -172,7 +154,7 @@ function handed(saved) {
       : `Read ${names.slice(0, 4).join(", ")} and tell me what they contain.`;
     box.dispatchEvent(new Event("input"));
     box.focus();
-    box.select();          // one keystroke replaces it if that is not the job
+    box.select();
   }
 }
 
@@ -182,14 +164,13 @@ function resetFilesNote() {
     : "the only folder this team can reach";
 }
 
-/* Dropping onto the chat is the obvious gesture, so the whole left pane is
-   the target rather than a small zone inside it. */
+
 function wireDrops() {
   const pane = $("chat-pane") || $("chat").parentElement;
   if (!pane || pane.dataset.dropWired) return;
   pane.dataset.dropWired = "1";
 
-  let depth = 0;                     // dragenter/leave fire per child element
+  let depth = 0;
   pane.addEventListener("dragenter", (e) => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault(); depth++; pane.classList.add("dropping");
@@ -207,8 +188,7 @@ function wireDrops() {
     if (files.length) uploadFiles(files);
   });
 
-  // Pasting a screenshot: the clipboard gives a nameless blob, so it is
-  // named here rather than arriving as "image.png" over and over.
+
   $("input").addEventListener("paste", (e) => {
     const imgs = [...(e.clipboardData?.items || [])]
       .filter(i => i.type.startsWith("image/"))
@@ -224,8 +204,7 @@ function wireDrops() {
   });
 }
 
-/* A dropped folder arrives as directory entries, not files, so it has to be
-   walked. Without this a folder drop silently yields nothing. */
+
 async function filesFromDrop(dt) {
   const items = [...(dt.items || [])];
   const entries = items.map(i => i.webkitGetAsEntry?.()).filter(Boolean);
@@ -233,10 +212,10 @@ async function filesFromDrop(dt) {
 
   const out = [];
   const walk = async (entry, prefix) => {
-    if (out.length >= 200) return;        // a sane ceiling on one drop
+    if (out.length >= 200) return;
     if (entry.isFile) {
       const file = await new Promise((res, rej) => entry.file(res, rej));
-      // Mirror webkitRelativePath so the backend sees one shape either way.
+
       Object.defineProperty(file, "webkitRelativePath",
                             { value: prefix + entry.name });
       out.push(file);
@@ -244,7 +223,7 @@ async function filesFromDrop(dt) {
     }
     if (entry.isDirectory) {
       const reader = entry.createReader();
-      // readEntries returns at most 100 at a time: keep going until empty.
+
       while (true) {
         const batch = await new Promise((res, rej) =>
           reader.readEntries(res, rej));

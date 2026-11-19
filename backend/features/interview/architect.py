@@ -1,4 +1,3 @@
-"""The Architect: the Hermes agent that interviews the user and emits a team spec."""
 from __future__ import annotations
 
 import json
@@ -11,7 +10,6 @@ from ...runtimes import profiles
 from ..tools.registry import REGISTRY
 from ..teams.schema import TeamSpec, ValidationIssue, validate_spec
 
-# Effort while gathering requirements, and while designing the team.
 _log = logging.getLogger("agentforge.interview")
 
 ASK_REASONING = os.getenv("HERMES_INTERVIEW_REASONING", "low").strip()
@@ -305,13 +303,6 @@ RULES
 
 def _json_around(text: str, key: Optional[str] = None
                  ) -> Optional[Tuple[dict, int, int]]:
-    """Find the JSON object containing `key`, by balancing braces.
-
-    A regex cannot do this: the object has nested objects inside it. Used to
-    rescue a progress block from a model that forgot the tags — which is
-    worth rescuing, because otherwise the raw lines land in the chat as the
-    architect's words and nothing is credited.
-    """
     if key is None:
         start = text.find("{")
         if start < 0:
@@ -350,9 +341,6 @@ def _json_around(text: str, key: Optional[str] = None
 
 
 def _shape(d: dict) -> dict:
-    """Only the seven slot names survive. A model that writes its own —
-    "supervisor", "sub_agents" — is confusing this block with the spec, and
-    those must not reach the panel."""
     filled = {k: v.strip() for k, v in (d.get("filled") or {}).items()
               if k in SLOTS and isinstance(v, str) and v.strip()}
     return {
@@ -373,21 +361,11 @@ def extract_progress(text: str) -> Optional[dict]:
     return _shape(found[0]) if found and isinstance(found[0], dict) else None
 
 
-# The seven things the interview has to learn. Kept here because the server,
-# not the model, is now the thing that remembers which are answered.
 SLOTS = ("outcome", "deliverable", "steps", "sources", "trigger", "limits",
          "success")
 
 
 def progress_so_far(history: List[Dict[str, str]]) -> Dict[str, str]:
-    """Every slot any earlier turn credited, merged oldest-first.
-
-    The model used to be the only record of what had been answered, and a
-    small one at low reasoning either under-credits a long first message or
-    copies its previous block verbatim — either way the interview asks the
-    same question forever. Accumulating here means a slot, once answered,
-    stays answered: the model can only ever add.
-    """
     filled: Dict[str, str] = {}
     for m in history:
         if m.get("role") != "assistant":
@@ -402,24 +380,11 @@ def progress_so_far(history: List[Dict[str, str]]) -> Dict[str, str]:
 
 
 def as_progress(filled: Dict[str, str]) -> dict:
-    """The shape the interface expects, with `missing` derived, not trusted."""
     missing = [s for s in SLOTS if s not in filled]
     return {"filled": filled, "missing": missing, "ready": not missing}
 
 
 def with_progress(reply: str, filled: Dict[str, str]) -> str:
-    """The assistant's message, carrying the progress the SERVER settled on.
-
-    progress_so_far() rebuilds the panel each turn by re-reading the
-    progress blocks in history, so anything not written there does not
-    survive. The extractor's findings were only ever returned to the
-    caller, never stored — so a turn could show 7 of 7 and the next short
-    message would drop it to 0 of 7, because the chat model had never
-    emitted a block of its own.
-
-    Replacing the model's block with the merged one also means history
-    holds one authoritative record per turn rather than the model's guess.
-    """
     body = _PROGRESS_BLOCK.sub("", reply)
     found = _json_around(body, "filled")
     if found:
@@ -440,8 +405,6 @@ def extract_spec(text: str) -> Optional[dict]:
             return json.loads(m.group(1))
         except json.JSONDecodeError:
             pass
-    # Tags forgotten, but the JSON is there. Same rescue as the progress
-    # block: brace-match around a key only a spec has.
     for key in ("main_agent", "team_name"):
         found = _json_around(text, key)
         if found and isinstance(found[0], dict) and found[0].get("main_agent"):
@@ -449,31 +412,18 @@ def extract_spec(text: str) -> Optional[dict]:
     return None
 
 
-# Enough of these, in a long enough reply, to be a design rather than a
-# sentence that happens to mention one. Matched against text with every
-# non-letter stripped, because the model writes these as JSON keys
-# ("sub_agents") one time and as prose labels ("Sub-Agent:", "Model Tier:")
-# the next, and both are the same mistake.
 _SPEC_MARKERS = ("subagent", "mainagent", "systemprompt", "toolset",
                  "handoffrule", "modeltier", "reasoning", "delegationdepth",
                  "manages", "supervisor", "worker")
 
 _NOT_LETTERS = re.compile(r"[^a-z]+")
 
-# A confirmation is the whole message, not a phrase inside one. Anchored
-# for that reason: "I don't do it that way, and it needs confirmation from
-# finance" contains two of these and means the opposite of go.
 _AFFIRM = r"(ok(ay)?|yes|yep|yeah|sure|right|alright|great|perfect|absolutely)"
 _GO = (r"(confirm(ed|s)?|build( it| the team| them)?|go ahead|looks good|"
        r"that'?s right|do it|make it|create it|proceed|go for it|ship it|"
        r"sounds good)")
 _TAIL = r"[\s,.!]*(please|now|then|thanks|thank you)?[\s,.!]*$"
 
-# An explicit instruction to build, optionally prefixed by an affirmation:
-# "build it", "ok, confirm, build it". A bare "ok" or "yes" is deliberately
-# NOT enough — it is just as likely to be answering the question that was
-# asked, and when the requirements really are complete `ready` already makes
-# this a design turn without having to guess.
 _SAID_GO = re.compile(
     r"^" + _AFFIRM + r"?[\s,.!]*" + _GO
     + r"(?:[\s,.!]+" + _GO + r")*" + _TAIL)
@@ -484,25 +434,8 @@ def _flatten(text: str) -> str:
 
 
 def looks_like_spec(text: str) -> bool:
-    """A reply that is plainly a team design but is not JSON.
-
-    The model has written the spec out as YAML, or as a prose outline, with
-    no tags. Left alone the whole thing is printed into the chat as the
-    architect's answer, and no team is built.
-
-    Deliberately hard to trigger. An earlier version asked only for
-    "sub_agents" and one other word, and fired on the reply to "hello" —
-    which sent a greeting off to be reformatted and came back as an empty
-    skeleton full of validation errors. A false positive here is worse than
-    a miss: a miss shows the user some stray text, a false positive
-    manufactures a broken team out of nothing.
-    """
     flat = _flatten(text)
     hits = sum(1 for m in _SPEC_MARKERS if m in flat)
-    # One of these has to be there, or it is prose about agents rather than
-    # a roster. "sub_agents" is the obvious one, but the model also writes
-    # an indented outline that never uses the word — naming a supervisor,
-    # who manages whom, and each agent's model_tier. That is a design.
     structural = ("subagent" in flat
                   or ("manages" in flat and "modeltier" in flat)
                   or ("supervisor" in flat and "modeltier" in flat))
@@ -513,13 +446,6 @@ def looks_like_spec(text: str) -> bool:
 
 
 def _spec_has_substance(raw) -> bool:
-    """A reformat that came back hollow is not a rescue.
-
-    The model will happily fill the template with empty strings and `false`
-    when it has nothing to say. That parses as an object, fails Pydantic,
-    and the user is shown a wall of validation errors for a team they never
-    asked for.
-    """
     if not isinstance(raw, dict):
         return False
     main = raw.get("main_agent")
@@ -532,7 +458,6 @@ def _spec_has_substance(raw) -> bool:
                for a in subs)
 
 
-# Lines a model leaves behind when it half-remembers the format.
 _STRAY_KEY = re.compile(
     r"^\s*\**\s*(filled|missing|ready)\s*\**\s*:.*$", re.M | re.I)
 
@@ -540,30 +465,19 @@ _STRAY_KEY = re.compile(
 def strip_blocks(text: str) -> str:
     text = _SPEC_BLOCK.sub("", text)
     text = _PROGRESS_BLOCK.sub("", text)
-    # An untagged progress object, removed where it actually sits rather
-    # than left in the chat pretending to be something the architect said.
     for key in ("filled", "main_agent"):
         found = _json_around(text, key)
         if found:
             text = text[:found[1]] + text[found[2]:]
     text = _JSON_FENCE.sub("", text)
     text = _STRAY_KEY.sub("", text)
-    # Removing a block leaves the hole it was sitting in. Collapse runs of
-    # blank lines so the reply does not arrive full of gaps.
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-# kept for callers that only strip the spec
 strip_spec = strip_blocks
 
 
 def _parse_problems(e: Exception) -> List[str]:
-    """Pydantic's complaint, as sentences.
-
-    Its own rendering is four paragraphs of type names and links to
-    pydantic.dev, which is the right thing for a developer reading a
-    traceback and the wrong thing in a chat panel.
-    """
     errs = getattr(e, "errors", None)
     if not callable(errs):
         return [f"The team description could not be read: {str(e)[:200]}"]
@@ -589,9 +503,6 @@ def _parse_problems(e: Exception) -> List[str]:
     return out or [f"The team description could not be read: {str(e)[:200]}"]
 
 
-# One job, one call. Asking a turn to hold a conversation AND emit a strict
-# block is dual-tasking, and a small model drops whichever it is worse at —
-# which is the block. This prompt does nothing but read and report.
 _EXTRACT_PROMPT = """You extract facts from a conversation. You do not reply to \
 it, ask anything, or design anything.
 
@@ -626,9 +537,6 @@ that key. A labelled answer you left out is the worst mistake you can make
 here: they wrote it down and watched you ignore it."""
 
 
-# The model wrote a real design in the wrong shape. Asking it to think again
-# would throw the design away; asking it to retype the same thing as JSON
-# keeps the work and fixes only the packaging.
 _REFORMAT_PROMPT = """Below is a team specification written in the wrong \
 format. Re-emit exactly the same specification as ONE JSON object inside \
 <spec></spec> tags.
@@ -652,18 +560,6 @@ class Architect:
 
     def extract_slots(self, history: List[Dict[str, str]],
                       owner: str = "") -> Dict[str, str]:
-        """Read the conversation and report which slots the user has answered.
-
-        A separate, cheap call with one job. Used when the conversational
-        turn produced nothing usable, so the panel never depends on the chat
-        model remembering a format while it is busy being conversational.
-        Failure is silent and returns nothing: this improves the answer, it
-        must never be able to break the turn.
-        """
-        # The user's messages are what this call is for, so they are kept
-        # whole and the assistant's are clipped. Truncating the transcript
-        # from the left — the obvious thing — throws away the FIRST message,
-        # which in practice is the long one where most slots were answered.
         parts: List[str] = []
         for m in history:
             role = m.get("role")
@@ -674,7 +570,7 @@ class Architect:
                 if said:
                     parts.append("ASSISTANT: " + said)
         convo = "\n\n".join(parts)
-        if len(convo) > 14000:                 # keep the head, not the tail
+        if len(convo) > 14000:
             convo = convo[:14000] + "\n\n[...later turns omitted]"
         if not convo.strip():
             return {}
@@ -692,9 +588,6 @@ class Architect:
             return {}
         found = _json_around(reply or "")
         if not found or not isinstance(found[0], dict):
-            # The one failure that is invisible from the outside: the call
-            # worked, the model answered in prose, and the panel silently
-            # stays where it was. Say so where it can be seen.
             _log.warning("slot extraction returned no JSON; first 200 chars: %r",
                          (reply or "")[:200])
             return {}
@@ -705,11 +598,6 @@ class Architect:
         return got
 
     def reformat_spec(self, text: str, owner: str = "") -> Optional[dict]:
-        """Ask for the same design back as JSON. One cheap call, no redesign.
-
-        Silent on failure: this is a rescue, and a rescue that raises is
-        worse than the problem it was sent to fix.
-        """
         try:
             reply = self.runtime.chat(
                 [{"role": "system", "content": _REFORMAT_PROMPT},
@@ -725,18 +613,8 @@ class Architect:
 
     @staticmethod
     def _designing(history: List[Dict[str, str]], user_message: str) -> bool:
-        """True when this turn is likely to produce the spec.
-
-        Either the last progress block said every slot was answered, or the
-        user is plainly telling us to go ahead.
-        """
-        # Whole words only, and only in a short message. As substrings these
-        # matched inside ordinary sentences — "I don't do it that way",
-        # "needs confirmation" — and quietly switched a gathering turn to
-        # full design effort.
         said = user_message.strip().lower()
         said_go = len(said) <= 60 and bool(_SAID_GO.match(said))
-        # Accumulated, not "whatever the last block happened to say".
         return said_go or as_progress(progress_so_far(history))["ready"]
 
     def turn(self, history: List[Dict[str, str]], user_message: str,
@@ -744,15 +622,8 @@ class Architect:
              allowed: Optional[set] = None, force_design: bool = False
              ) -> Tuple[str, Optional[TeamSpec], List[ValidationIssue],
                         List[Dict[str, str]], Optional[dict]]:
-        """Returns (assistant_text, spec_or_None, issues, history, progress)."""
         history = history + [{"role": "user", "content": user_message}]
-        # Asking the next question is cheap thinking; designing the team is not.
-        # Spending full reasoning effort on "what format do you want?" is what
-        # made the interview feel slow.
         designing = force_design or self._designing(history, user_message)
-        # Files the person has already dropped in. Telling the architect what
-        # exists stops it asking for names the user has literally handed over,
-        # and lets it grant `vision` to whoever has to look at an image.
         sys_text = system_prompt(full_catalogue=designing)
         if files:
             lines = "\n".join(f"- {f['name']} ({f['kind']})" for f in files)
@@ -768,18 +639,12 @@ class Architect:
             if "pdf" in kinds:
                 sys_text += (" An agent that must read a PDF needs the 'pdf' "
                              "skill.")
-        # Designing a team that will be refused at the last step wastes the
-        # whole interview, so the policy is a constraint here, not a check
-        # afterwards.
         if allowed is not None:
             sys_text += ("\n\nTOOLSETS THIS ACCOUNT MAY GRANT\n"
                          + ", ".join(sorted(allowed)) +
                          "\nDo not give any agent a toolset outside this list. "
                          "If the work seems to need one, say so in words and "
                          "design the team without it.")
-        # What earlier turns already established. Without this the model
-        # re-asks things the user answered two messages ago, because its own
-        # progress block is the only memory it has and it is not reliable.
         prior = progress_so_far(history)
         still = [s for s in SLOTS if s not in prior]
         if prior:
@@ -791,11 +656,6 @@ class Architect:
                   "whatever this message answers."
             )
         if still and not force_design:
-            # Last, where it is most salient. This used to sit inside the
-            # `if prior:` branch, so on the very first turn — the one where
-            # nothing is known and the temptation is greatest — there was no
-            # constraint at all. The architect answered "hello" with a
-            # complete invented team about project tasks.
             sys_text += (
                 "\n\nSTILL MISSING: " + ", ".join(still) + "\n"
                 "You are GATHERING, not designing. Do not propose a team, do "
@@ -823,36 +683,21 @@ class Architect:
         )
         history = history + [{"role": "assistant", "content": reply}]
 
-        # The model may only add. A block that drops a slot, or repeats an
-        # old one unchanged, cannot un-answer anything.
         fresh = (extract_progress(reply) or {}).get("filled") or {}
         merged = {
             **prior,
             **{k: v.strip() for k, v in fresh.items()
                if k in SLOTS and isinstance(v, str) and v.strip()},
         }
-        # Ask the extractor whenever the user said something substantial and
-        # the panel is still incomplete.
-        #
-        # This used to run only when the turn credited NOTHING new, which
-        # missed the case that matters most: a message with every slot
-        # labelled — "Deliverable:", "Steps:", "Limits:" — came back with
-        # two credited, so the gate saw progress and stayed shut while five
-        # labelled answers sat unread. Crediting one slot out of seven is
-        # not a reason to stop reading.
         if (not force_design
                 and [k for k in SLOTS if k not in merged]
                 and len(user_message.strip()) >= 80):
             merged.update(self.extract_slots(history, owner))
         progress = as_progress(merged)
-        # Write what we settled on back into the turn we just stored, so the
-        # next turn starts from it instead of re-reading the model's guess.
         history[-1]["content"] = with_progress(reply, merged)
         raw = extract_spec(reply)
         rescued = False
         if raw is None and looks_like_spec(reply):
-            # A real design, written as YAML or an outline. Without this the
-            # whole thing is printed into the chat and no team is built.
             raw = self.reformat_spec(reply, owner)
             if not _spec_has_substance(raw):
                 raw = None
@@ -869,9 +714,6 @@ class Architect:
                     history, progress)
 
         issues = validate_spec(spec, REGISTRY)
-        # When the reply WAS the spec in the wrong shape, there is no prose
-        # in it to show — printing it would put the raw YAML in the chat,
-        # which is the thing we just rescued the user from.
         leftover = "" if rescued else strip_blocks(reply)
         text = leftover or f"Here is the team I propose for '{spec.team_name}'."
         return text, spec, issues, history, progress
@@ -880,7 +722,6 @@ class Architect:
                owner: str = ""
                ) -> Tuple[str, Optional[TeamSpec], List[ValidationIssue],
                           List[Dict[str, str]], Optional[dict]]:
-        """Feed validation errors back to the Architect for one correction pass."""
         problems = "\n".join(f"- {i.message}" for i in issues if i.level == "error")
         note = ""
         joined = problems.lower()
@@ -901,12 +742,7 @@ class Architect:
             "what the problems above name; keep every other value as it was. "
             "Do not ask me anything.",
             owner,
-            force_design=True,   # a correction needs the full catalogue
+            force_design=True,
         )
-        # The instruction above is ours, not the user's. Left in history it
-        # becomes something they appear to have said: it is replayed to the
-        # model every turn, read by the extractor as if it were a
-        # requirement, and shown back to them if the chat is ever reloaded.
-        # Keep the corrected answer, drop our side of the exchange.
         kept = [m for m in after if m is not after[-2]]
         return text, spec, new_issues, kept, progress

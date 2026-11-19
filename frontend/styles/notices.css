@@ -1,11 +1,8 @@
-  /* ---------- notices ---------- */
   .issue { font-size:13.5px; padding:11px 14px; border-radius:var(--radius-sm); margin-bottom:9px;
            border:1px solid; }
   .issue.error   { color:var(--fault);   border-color:var(--fault);   background:transparent; }
   .issue.warning { color:var(--pending); border-color:var(--pending); background:transparent; }
-  /* Informational: the read-and-compute shape a data or document agent
-     must have. It is said once, quietly, so the real warnings above still
-     read as warnings. */
+
   .issue.note    { color:var(--faint);   border-color:var(--line);    background:transparent; }
   .empty {
     color:var(--muted); font-size:14px; padding:30px 0; max-width:40ch;

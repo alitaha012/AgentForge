@@ -1,4 +1,3 @@
-"""Interview sessions and the spec versions drafted in them."""
 from __future__ import annotations
 
 import json
@@ -8,7 +7,6 @@ from typing import Any, Dict, List, Optional
 from ...core.db import DB, nid
 
 
-# ---------------------------------------------------------------- sessions
 def create_session(user_id: str) -> str:
     sid = nid()
     DB.execute("INSERT INTO sessions (id,created,messages,user_id) VALUES (?,?,?,?)",
@@ -33,10 +31,7 @@ def set_messages(sid: str, messages: List[Dict[str, str]]) -> None:
     DB.commit()
 
 
-# ---------------------------------------------------------------- specs
 def save_spec(sid: str, spec: Dict[str, Any]) -> Dict[str, Any]:
-    """Specs are versioned, never overwritten: the draft history is the record
-    of what the person asked for and how the design answered it."""
     row = DB.execute("SELECT MAX(version) v FROM specs WHERE session_id=?",
                      (sid,)).fetchone()
     version = (row["v"] or 0) + 1

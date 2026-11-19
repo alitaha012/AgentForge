@@ -1,57 +1,15 @@
-/* ===== live conversation =================================================
-   Hands-free: the browser listens, decides when you have stopped talking,
-   sends, speaks the reply, and lets you talk over it.
-
-   Why it is built this way, and not the way the voice-agent guides describe.
-   Those are written for a phone bot answering in half a second, and the
-   trick they all turn on is streaming the model's tokens into the speaker
-   as they arrive. Nothing here streams tokens: the interview is a plain
-   JSON POST and a run's answer arrives as one `final` event at the end, on
-   top of ~15s of Hermes process start that `hermes proxy` cannot remove for
-   a Claude login. There is no stream to overlap speech with.
-
-   So the latency of the answer is fixed, and the design spends its effort
-   on the three things that are not:
-
-     - your turn needs no button. The listener below ends it for you, which
-       is the one piece of latency genuinely available to remove.
-     - the wait stops being silent. A run already streams events the whole
-       way through, and spoken as they arrive they turn a minute of nothing
-       into a minute of being told what is happening. For an agent this
-       slow that matters more than shaving the first word.
-     - you can talk over it. Someone who has heard enough must be able to
-       cut in, and that has to work while the agent is mid-sentence.
-
-   Audio in is transcribed on this machine by faster-whisper; audio out is
-   the browser's own speech synthesiser. Nothing spoken leaves the laptop,
-   which is the promise the rest of the app makes about team data and would
-   be an odd one to break for the microphone.
-*/
-
-/* ---------------------------------------------------------------- state */
 let liveOn = false;
-let liveCfg = null;                 // thresholds from /api/voice
-let liveAudio = null;               // { ctx, stream, analyser, buf, raf }
-let liveRec = null;                 // MediaRecorder for the current turn
+let liveCfg = null;
+let liveAudio = null;
+let liveRec = null;
 let liveChunks = [];
-let liveTurn = null;                // the state machine's state
-let liveLang = "";                  // language of the last thing transcribed
-let liveSpeaking = false;           // the agent has the floor
-let liveQueue = [];                 // chunks waiting to be spoken
-let liveBusy = false;               // a turn is in flight with the agent
+let liveTurn = null;
+let liveLang = "";
+let liveSpeaking = false;
+let liveQueue = [];
+let liveBusy = false;
 
-/* ============================ pure logic ================================
-   The two things worth testing are here and take no microphone: when a turn
-   opens and closes, and how a reply is cut up for speaking. Everything
-   below them is plumbing around the Web Audio API. */
 
-/* Sentence-ish chunks, so speaking can start before the whole reply is
-   read, and so a cancelled reply stops at a sensible place rather than
-   mid-word.
-
-   The naive split -- break on every `.` -- mangles exactly the text this
-   app produces: `returns_analysis.md`, `6.0%`, `e.g.`, `AM-2200`. A full
-   stop only ends a sentence when what follows looks like a new one. */
 const LIVE_ABBREV = new Set([
   "mr", "mrs", "ms", "dr", "prof", "st", "e.g", "i.e", "etc", "vs", "no",
   "fig", "approx", "dept", "inc", "ltd", "co", "jan", "feb", "mar", "apr",
@@ -65,15 +23,14 @@ function splitForSpeech(text, maxChars = 240) {
   let start = 0;
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
-    // Arabic full stop and question mark read as sentence ends too: this
-    // app is used in Arabic, and a reply never spoken in sentences is a
-    // reply never paused for breath.
+
+
     if (".!?؟۔".indexOf(ch) === -1) continue;
     const next = clean[i + 1];
-    if (next && next !== " ") continue;             // 6.0% / file.md
+    if (next && next !== " ") continue;
     const word = clean.slice(start, i).split(" ").pop().toLowerCase();
     if (ch === "." && LIVE_ABBREV.has(word.replace(/[^a-z.]/g, ""))) continue;
-    if (ch === "." && /^[a-z]$/.test(word)) continue;   // an initial
+    if (ch === "." && /^[a-z]$/.test(word)) continue;
     const piece = clean.slice(start, i + 1).trim();
     if (piece) out.push(piece);
     start = i + 1;
@@ -81,8 +38,7 @@ function splitForSpeech(text, maxChars = 240) {
   const rest = clean.slice(start).trim();
   if (rest) out.push(rest);
 
-  // Anything still too long to wait through gets broken at a comma or a
-  // semicolon -- a seam a listener hears as a pause rather than a cut.
+
   const sized = [];
   for (const piece of out) {
     let p = piece;
@@ -100,17 +56,7 @@ function splitForSpeech(text, maxChars = 240) {
   return sized;
 }
 
-/* When a turn starts and ends.
 
-   One frame of loudness means nothing -- a chair creaks, a door goes. A
-   turn opens only on speech sustained across frames, and closes only on
-   silence sustained across frames. The same rule guards an interruption,
-   with a longer threshold: starting a turn on a cough costs one wasted
-   transcription, but cutting the agent off on a cough loses what it was
-   saying, so an interruption has to be meant.
-
-   Pure on purpose: `now` is passed in, so a test can drive a whole
-   conversation in a loop without waiting for one. */
 function stepTurn(state, input, cfg) {
   const s = Object.assign({ phase: "idle", loudSince: null, quietSince: null,
                             startedAt: 0, spokeFrom: 0 }, state || {});
@@ -123,17 +69,14 @@ function stepTurn(state, input, cfg) {
     if (now - s.loudSince < open) return { state: s, emit: "" };
     s.phase = "open";
     s.startedAt = now;
-    // When they began speaking, which is earlier than when we believed
-    // them. The gap is the threshold we just cleared, and charging them for
-    // it twice is what made a real interruption count as a stray noise: an
-    // interruption spends `barge_ms` proving itself and then had to find
-    // `min_utterance_ms` of speech on top.
+
+
     s.spokeFrom = s.loudSince === null ? now : s.loudSince;
     s.quietSince = null;
     return { state: s, emit: agentSpeaking ? "barge" : "open" };
   }
 
-  // open
+
   if (loud) { s.quietSince = null; }
   else if (s.quietSince === null) { s.quietSince = now; }
 
@@ -141,30 +84,18 @@ function stepTurn(state, input, cfg) {
   const settled = s.quietSince !== null && now - s.quietSince >= cfg.silence_ms;
   if (!tooLong && !settled) return { state: s, emit: "" };
 
-  // How long they SPOKE: from when they started to when they stopped.
-  // Neither end was right before. Measuring to `now` included the silence
-  // that ended the turn, and since that silence is 700ms and the minimum is
-  // 350ms, every turn cleared the bar and the guard below never fired once,
-  // for any input. Measuring from `startedAt` then charged an interruption
-  // twice over.
-  //
-  // The recorder still starts at `startedAt`, so the opening fraction of an
-  // interruption is not in the clip. That is a real limit of starting to
-  // record only once we are sure, and it is why the threshold for being
-  // sure is as low as it can be while still ignoring a cough.
+
   const from = s.spokeFrom === undefined ? s.startedAt : s.spokeFrom;
   const spoke = (s.quietSince === null ? now : s.quietSince) - from;
   s.phase = "idle";
   s.loudSince = null;
   s.quietSince = null;
-  // Too short to be a sentence: a click, a breath, the start of a word
-  // someone thought better of. Throwing it away costs nothing; sending it
-  // puts "you" or "thank you" in front of the agent.
+
+
   return { state: s, emit: spoke < cfg.min_utterance_ms ? "discard" : "close" };
 }
 
-/* Loudness of one frame, 0..1. RMS rather than peak: peak reacts to a
-   single sharp sample, which is what a keystroke on the same desk is. */
+
 function frameLevel(buf) {
   if (!buf || !buf.length) return 0;
   let sum = 0;
@@ -175,21 +106,12 @@ function frameLevel(buf) {
   return Math.sqrt(sum / buf.length);
 }
 
-/* ============================ the speaker =============================== */
 
-/* One seam for every word the app says out loud.
-
-   It is the browser's own synthesiser today: free, offline, instant, and it
-   keeps the promise that nothing spoken leaves the machine. The voices are
-   plain, and in Arabic they are plainer still, so this is the function to
-   replace when a better one is worth its cost -- a local Piper model, or a
-   cloud voice for whoever is willing to send audio out. Everything else in
-   this file goes through here, so that is a one-function change. */
 function liveVoice(text, lang) {
   if (typeof speechSynthesis === "undefined") return null;
   const u = new SpeechSynthesisUtterance(text);
   if (lang) u.lang = lang.length === 2 ? lang + "-" + lang.toUpperCase() : lang;
-  u.rate = 1.03;                    // a touch above default reads as brisk
+  u.rate = 1.03;
   speechSynthesis.speak(u);
   return u;
 }
@@ -219,23 +141,15 @@ function liveDrain() {
   u.onerror = done;
 }
 
-/* Stop talking, now, and drop whatever was still queued. Called when the
-   person interrupts, and when live mode is switched off. */
+
 function liveHush() {
   liveQueue = [];
   liveSpeaking = false;
   try { if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); }
-  catch { /* nothing to cancel */ }
+  catch {  }
 }
 
-/* ============================ run narration ============================= */
 
-/* A run's events, spoken as they arrive.
-
-   Asking the server which lines are worth hearing would be a round trip per
-   event on a connection that is already streaming, so the rule is mirrored
-   here -- and the server's version is the one under test, with this kept
-   deliberately small enough to read against it. */
 const LIVE_SPOKEN = new Set(["parallel", "agent_result", "error", "unverified",
                              "produced", "files_produced", "final", "blocked",
                              "resumed"]);
@@ -274,24 +188,23 @@ function liveFiles(lead, files) {
   if (!f.length) return "";
   if (f.length === 1) return `${lead} ${f[0]}.`;
   if (f.length === 2) return `${lead} ${f[0]} and ${f[1]}.`;
-  return `${lead} ${f.length} files.`;      // a read-out file list is noise
+  return `${lead} ${f.length} files.`;
 }
 
 let liveLastSaid = [];
 
-/* The one hook a streaming run needs. */
+
 function liveOnEvent(ev) {
   if (!liveOn) return;
   if (ev && ev.kind === "run_started") { liveBusy = true; liveLastSaid = []; }
   if (ev && (ev.kind === "run_finished" || ev.kind === "final")) liveBusy = false;
   const line = liveNarrate(ev);
   if (!line) return;
-  if (liveLastSaid.includes(line)) return;   // three agents, one sentence
+  if (liveLastSaid.includes(line)) return;
   liveLastSaid = [line, liveLastSaid[0]].filter(Boolean);
   liveSpeak(line);
 }
 
-/* ============================ the listener ============================== */
 
 async function liveStart() {
   const status = await micSupported();
@@ -311,10 +224,8 @@ async function liveStart() {
   }
   let stream;
   try {
-    // Echo cancellation is what stops the agent hearing itself through the
-    // laptop speakers and treating its own voice as an interruption. It is
-    // the first line of defence; the noise floor and barge threshold are
-    // the second, because cancellation is never total on open speakers.
+
+
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true,
                autoGainControl: true },
@@ -346,13 +257,13 @@ function liveStop() {
   liveOn = false;
   liveHush();
   if (liveRec && liveRec.state === "recording") {
-    try { liveRec.stop(); } catch { /* already stopping */ }
+    try { liveRec.stop(); } catch {  }
   }
   liveRec = null;
   if (liveAudio) {
     cancelAnimationFrame(liveAudio.raf);
-    liveAudio.stream.getTracks().forEach(t => t.stop());   // mic light off
-    try { liveAudio.ctx.close(); } catch { /* already closed */ }
+    liveAudio.stream.getTracks().forEach(t => t.stop());
+    try { liveAudio.ctx.close(); } catch {  }
     liveAudio = null;
   }
   liveStatus("off");
@@ -387,7 +298,7 @@ function liveOpenTurn() {
 function liveCloseTurn(keep) {
   if (!liveRec || liveRec.state !== "recording") return;
   liveRec.keep = keep;
-  liveRec.stop();                      // onstop sends, or drops
+  liveRec.stop();
   liveStatus(keep ? "thinking" : "listening");
 }
 
@@ -406,13 +317,12 @@ async function liveSendTurn() {
     out = await (await api("/api/voice", { method: "POST", body })).json();
   } catch {
     liveStatus("listening");
-    return;                            // a dropped turn is not worth a bubble
+    return;
   }
   if (!out.text) { liveStatus("listening"); return; }
   liveLang = out.language || liveLang;
-  // Straight into the composer and away: in live mode the spoken sentence
-  // IS the message. The draft-first rule belongs to the mic button, where a
-  // person is watching the box they dictated into.
+
+
   const box = $("input");
   if (box) { box.value = out.text; box.dispatchEvent(new Event("input")); }
   liveStatus("working");
@@ -420,7 +330,6 @@ async function liveSendTurn() {
   if (form) form.requestSubmit();
 }
 
-/* ============================ the strip ================================= */
 
 const LIVE_WORDS = {
   off: "",

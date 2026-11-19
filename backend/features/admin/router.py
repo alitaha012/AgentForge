@@ -1,4 +1,3 @@
-"""The instance at a glance: who exists, what they built, what is running."""
 from __future__ import annotations
 
 from typing import Any, Dict
@@ -33,11 +32,6 @@ def trace(run_id: str, user: dict = Depends(current_admin)) -> Dict[str, Any]:
 @router.post("/users/{target}/toolsets")
 def set_toolsets(target: str, body: Dict[str, Any],
                  user: dict = Depends(current_admin)) -> Dict[str, Any]:
-    """Widen or narrow what one account may grant its agents.
-
-    Pass {"toolsets": [...]} to set it, or {"toolsets": null} to put the
-    account back on the default policy.
-    """
     names = body.get("toolsets", None)
     if names is not None and not isinstance(names, list):
         raise HTTPException(400, "toolsets must be a list, or null")

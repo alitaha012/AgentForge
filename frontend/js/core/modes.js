@@ -1,9 +1,6 @@
-/* Build, Run, Admin: which surface is showing. */
-
-/* ---------------------------------------------------------------- modes */
 function setMode(m) {
   mode = m;
-  savePref("mode", m);                       // come back where you left off
+  savePref("mode", m);
   for (const [id, name] of [["tab-build", "build"], ["tab-run", "run"],
                             ["tab-admin", "admin"]]) {
     const on = m === name;
@@ -15,8 +12,8 @@ function setMode(m) {
   $("stage").style.display = m === "build" ? "flex" : "none";
   $("crew").style.display = m === "admin" ? "none" : "flex";
   $("files").style.display = (m === "admin") ? "none" : "block";
-  // a grip with nothing on the other side of it is a control that does
-  // nothing, so it follows the pane it resizes
+
+
   $("crew-grip").style.display = m === "admin" ? "none" : "block";
   $("files-grip").style.display = m === "admin" ? "none" : "block";
   $("tfilter").hidden = m !== "run";

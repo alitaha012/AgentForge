@@ -1,13 +1,3 @@
-/* Resizable panes.
- *
- * The two columns already had a draggable divider. The panes stacked inside
- * the right column did not: a run with seven agents fills the crew strip, a
- * long trace fills the middle, and a workspace with a dozen files needs more
- * room than one with two -- all competing for one column on a ratio chosen
- * once in a stylesheet.
- *
- * Usage: node tests/frontend_split.mjs [frontend-dir]
- */
 import { JSDOM } from "jsdom";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -31,7 +21,7 @@ w.eval(`
   const savePref = (k, v) => { _p[k] = v; window.__saved = _p; };
 ` + src.slice(src.indexOf("function wireVSplit")));
 
-// jsdom reports 0 height for everything, so stand in for layout
+
 const H = {};
 for (const id of ["crew", "files"]) {
   const el = w.document.getElementById(id);
@@ -54,21 +44,21 @@ const drag = (grip, fromY, toY) => {
 
 console.log("Resizable panes");
 H.crew = 100;
-drag("crew-grip", 200, 260);          // handle below its pane: down = taller
+drag("crew-grip", 200, 260);
 chk("dragging the crew grip down makes it taller",
     w.document.getElementById("crew").style.height, "160px");
 
 H.files = 100;
-drag("files-grip", 400, 340);         // handle above its pane: up = taller
+drag("files-grip", 400, 340);
 chk("dragging the files grip up makes it taller",
     w.document.getElementById("files").style.height, "160px");
 
 H.crew = 100;
-drag("crew-grip", 200, 10);           // far past the floor
+drag("crew-grip", 200, 10);
 chk("a pane cannot be dragged away entirely",
     w.document.getElementById("crew").style.height, "56px");
 H.crew = 100;
-drag("crew-grip", 200, 5000);         // far past the ceiling
+drag("crew-grip", 200, 5000);
 chk("nor can it swallow the column",
     w.document.getElementById("crew").style.height, "420px");
 
@@ -87,7 +77,7 @@ g.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true
 chk("arrow keys resize it too",
     w.document.getElementById("crew").style.height, "116px");
 
-// the pane's header is a handle too: a 1px line is honest and unhittable
+
 H.files = 100;
 const head = w.document.getElementById("files-head");
 head.setPointerCapture = () => {};
@@ -97,7 +87,7 @@ head.dispatchEvent(new w.MouseEvent("pointerup", { clientY: 340, bubbles: true }
 chk("the workspace header drags the pane too",
     w.document.getElementById("files").style.height, "160px");
 
-// but a control inside that header is still a control
+
 H.files = 100;
 w.document.getElementById("files").style.height = "";
 const btn = w.document.getElementById("btn-x");

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import sqlite3
@@ -55,7 +54,6 @@ CREATE TABLE IF NOT EXISTS login_fails (
 );
 """
 
-# Added after the first release: widen existing tables in place.
 _MIGRATIONS = [
     "ALTER TABLE sessions ADD COLUMN user_id TEXT",
     "ALTER TABLE teams ADD COLUMN user_id TEXT",
@@ -76,7 +74,6 @@ def _connect() -> sqlite3.Connection:
     return c
 
 
-
 LOCK = threading.RLock()
 
 DB = _connect()
@@ -86,7 +83,7 @@ for _stmt in _MIGRATIONS:
     try:
         DB.execute(_stmt)
     except sqlite3.OperationalError:
-        pass  # column already present
+        pass
 DB.commit()
 
 

@@ -1,5 +1,3 @@
-/* How many places this account is open. Shown rather than hidden behind a
-   settings page: an extra session is the first sign of a stolen password. */
 async function refreshSessions() {
   const label = $("sess-label"), btn = $("acct-revoke");
   if (!($("whoami") || {}).textContent) {
@@ -17,9 +15,7 @@ async function refreshSessions() {
   }
 }
 
-/* ===== accounts =========================================================
-   Only usernames are remembered, never a password or a token: this is a
-   convenience for typing, not a second place to be signed in from. */
+
 function knownAccounts() { return prefs().accounts || []; }
 
 function rememberAccount(name) {
@@ -50,15 +46,13 @@ function renderAccountMenu() {
   refreshSessions();
 }
 
-/* Switching is signing out and coming back as someone else: there is no
-   second session to keep warm, so say so by doing exactly that, with the
-   name already filled in. */
+
 async function switchTo(name) {
   closePop();
   try {
     await fetch(`${API}/api/auth/logout`,
                 { method: "POST", credentials: "same-origin" });
-  } catch { /* already signed out is not a failure */ }
+  } catch {  }
   sessionId = null; activeTeam = null; spec = null;
   $("chat").innerHTML = ""; $("whoami").textContent = "";
   renderAccountMenu();

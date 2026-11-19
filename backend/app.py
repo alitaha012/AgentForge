@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
@@ -19,8 +18,6 @@ from .features.workspace.router import router as workspace_router
 from .security import headers
 
 
-
-
 INDEX = FRONTEND_DIR / "index.html"
 
 
@@ -29,11 +26,6 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):
-        """Every response carries the headers; only HTML carries the policy.
-
-        A JSON reply does not need a content policy, and sending one on every
-        API call is noise in the logs for no gain.
-        """
         response = await call_next(request)
         for k, v in headers.HEADERS.items():
             response.headers.setdefault(k, v)

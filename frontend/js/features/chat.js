@@ -1,4 +1,3 @@
-/* ---------------------------------------------------------------- chat ui */
 function bubble(who, text, cls = "") {
   const d = document.createElement("div");
   d.className = "msg " + cls;

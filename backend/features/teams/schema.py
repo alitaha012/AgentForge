@@ -1,4 +1,3 @@
-"""Framework-neutral agent-team spec. Everything downstream reads only this."""
 from __future__ import annotations
 
 from typing import List, Optional
@@ -6,48 +5,24 @@ from pydantic import BaseModel, Field, field_validator
 
 
 REASONING_LEVELS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
-# Which of two configured models an agent runs on. "capable" is the main
-# model; "cheap" is whatever HERMES_CHEAP_MODEL names -- originally a small
-# local model, and just as usefully a smaller model from the same cloud
-# provider. The tier says how much judgement the work needs, not where the
-# model runs, so an agent's tier survives a change of provider.
-#
-# Cheap is for mechanical work: rendering a document from results another
-# agent already derived and that have already been verified and grounded.
-# It is not for deriving anything from a source. A weaker model asked to
-# compute from data does not fail loudly, it invents -- and the checks that
-# catch that cost a whole turn, which is more than the tier saves.
 MODEL_TIERS = {"cheap", "capable"}
 
 
 class SubAgent(BaseModel):
-    name: str                      # the stable id used for delegation
-    nickname: str = ""             # what the user calls it; display only
+    name: str
+    nickname: str = ""
     role: str
     system_prompt: str
-    # How it should come across. Voice and manner only — never what it does,
-    # which belongs in system_prompt.
     personality: str = ""
-    # Its own memory file, kept beside its AGENTS.md and carried between runs.
     memory_enabled: bool = True
-    # Hermes toolsets enforced per invocation via `-t` (not a prompt-level request).
     toolsets: List[str] = Field(default_factory=list)
-    # Hermes skills preloaded per invocation via `-s`.
     skills: List[str] = Field(default_factory=list)
     reasoning: str = "medium"
-    # Seconds this agent may take. 0 = use HERMES_CLI_TIMEOUT. A web-research
-    # agent needs far longer than one that reformats text.
     timeout_s: int = 0
-    # Optional per-agent model/provider override; empty means use the role
-    # default from the environment.
     model: str = ""
     provider: str = ""
     model_tier: str = "capable"
-    # Names of other sub-agents this one leads. An agent with reports is a
-    # manager: it delegates to them instead of doing the work itself, which is
-    # what turns a flat team into an org chart (CEO -> HR -> recruiter).
     manages: List[str] = Field(default_factory=list)
-    # In-process registry tools, used only when the runtime has no native tools.
     tools: List[str] = Field(default_factory=list)
     inputs: List[str] = Field(default_factory=list)
     outputs: List[str] = Field(default_factory=list)
@@ -126,12 +101,10 @@ class TeamSpec(BaseModel):
 
 
 class ValidationIssue(BaseModel):
-    level: str  # "error" | "warning"
+    level: str
     message: str
 
 
-# The names a model invents are almost always a toolset it already has.
-# Saying which one turns a dead end into a one-word correction.
 _SKILL_IS_REALLY_A_TOOLSET = {
     "file": ("file_read", "file_write", "read_file", "write_file", "filesystem",
              "file_access", "csv_read", "csv_analytics", "csv_analysis"),
@@ -146,7 +119,6 @@ _SKILL_IS_REALLY_A_TOOLSET = {
 
 
 def _skill_hint(name: str, known: set) -> str:
-    """Why an invented skill name is wrong, and what to use instead."""
     flat = name.strip().lower().replace("-", "_")
     for toolset, aliases in _SKILL_IS_REALLY_A_TOOLSET.items():
         if flat in aliases:
@@ -161,8 +133,6 @@ def _skill_hint(name: str, known: set) -> str:
 
 
 def org_errors(spec: "TeamSpec") -> List[str]:
-    """Check the management tree: every edge real, one boss each, no cycles,
-    and no deeper than the supervisor allows."""
     errs: List[str] = []
     names = {a.name for a in spec.sub_agents}
     by_name = {a.name: a for a in spec.sub_agents}
@@ -179,7 +149,6 @@ def org_errors(spec: "TeamSpec") -> List[str]:
             else:
                 boss_of[r] = a.name
 
-    # Depth from the top, and cycle detection in one walk.
     tops = [a.name for a in spec.sub_agents if a.name not in boss_of]
     if spec.sub_agents and not tops:
         errs.append("every agent has a manager, so the chart is a cycle")
@@ -209,7 +178,6 @@ def org_errors(spec: "TeamSpec") -> List[str]:
 
 
 def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
-    """Structural + registry validation. Errors block the build; warnings don't."""
     issues: List[ValidationIssue] = []
 
     if not spec.sub_agents:
@@ -218,8 +186,6 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
     for msg in org_errors(spec):
         issues.append(ValidationIssue(level="error", message=msg))
 
-    # Reading outside material and running commands on one agent is the
-    # combination an injected line needs, so it is surfaced at design time.
     issues.extend(grant_warnings(spec))
 
     names = [a.name for a in spec.sub_agents]
@@ -250,9 +216,6 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
                         message=f"{a.name} requests unknown Hermes toolset '{ts}'",
                     )
                 )
-        # Skills were never checked, so an invented one — "csv_analytics",
-        # "word_document" — passed validation and failed later as `-s <name>`
-        # on the command line, where the reason is much harder to see.
         for sk in a.skills:
             if known_skills and sk not in known_skills:
                 issues.append(
@@ -317,21 +280,11 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
 
 
 def grant_warnings(spec: "TeamSpec") -> List[ValidationIssue]:
-    """Capability combinations that make an injection serious.
-
-    Raised as warnings rather than errors by default: a data analyst that
-    both reads a file and runs code is a legitimate design, and refusing to
-    build it would push people to turn the check off entirely. Set
-    AGENTFORGE_STRICT_GRANTS=1 to make them refusals instead.
-    """
     import os
     from ...security.trust import grant_conflicts
     strict = os.getenv("AGENTFORGE_STRICT_GRANTS", "0") == "1"
     out: List[ValidationIssue] = []
     for a in [spec.main_agent, *spec.sub_agents]:
-        # trust grades these now: "warning" where a split is genuinely
-        # available, "note" for the read-and-compute shape every data agent
-        # has. Strict mode promotes both to a refusal.
         for level, msg in grant_conflicts(a):
             out.append(ValidationIssue(level="error" if strict else level,
                                        message=msg))
@@ -339,23 +292,6 @@ def grant_warnings(spec: "TeamSpec") -> List[ValidationIssue]:
 
 
 def remove_agent(spec: "TeamSpec", name: str) -> List[str]:
-    """Take one sub-agent out of a team and repair everything that named it.
-
-    Deleting an agent is never just a list removal. Something may manage it,
-    it may manage others, and handoff rules may route through it. Left alone,
-    each of those becomes a validation error or, worse, a silent orphan that
-    never gets any work.
-
-    The repairs, in order:
-      - its reports are promoted to its own manager, so a branch is not lost
-        along with its middle layer; with no manager above, they become
-        top-level reports of the supervisor
-      - every `manages` list that mentioned it drops the entry
-      - handoff rules that start or end at it are removed
-
-    Mutates `spec` and returns a plain-language note for each repair, so the
-    person is told what else changed rather than discovering it later.
-    """
     victim = next((a for a in spec.sub_agents if a.name == name), None)
     if victim is None:
         raise KeyError(name)

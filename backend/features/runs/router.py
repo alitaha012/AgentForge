@@ -1,4 +1,3 @@
-"""Starting a run, resuming one, and reading its trace."""
 from __future__ import annotations
 
 from typing import Any, Dict
@@ -33,13 +32,6 @@ def run_team(team_id: str, body: RunIn,
 @router.post("/api/runs/{run_id}/resume")
 def resume_run(run_id: str,
                user: dict = Depends(current_user)) -> StreamingResponse:
-    """Retry a run, keeping whatever already succeeded.
-
-    A run that died on one agent's timeout threw away every result before it.
-    The finished steps are copied into the new run, so the agents that
-    already answered are not asked again — only the work that never
-    completed is.
-    """
     old = repository.get_run(run_id, user["id"])
     if not old:
         raise HTTPException(404, "unknown run")

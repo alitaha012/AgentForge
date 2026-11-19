@@ -1,7 +1,3 @@
-/* ------------------------------------------------ agents saying things
-   Lines come from what actually happened, not invented chatter: an agent
-   says what it was asked to do, what it reached for, and what it came back
-   with. A bubble that made things up would be worse than no bubble. */
 function say(agentName, text, fault) {
   const el = document.querySelector(`.fig-wrap[data-agent="${CSS.escape(agentName)}"]`);
   if (!el) return;
@@ -31,12 +27,10 @@ function speakEvent(ev) {
   }
 }
 
-/* Which kinds of event are hidden, and whether the trace follows the run.
-   Both are remembered: a person who turned off "thinking" once does not want
-   it back on the next run. */
+
 let hiddenKinds = new Set(prefs().hiddenKinds || []);
 
-let followTrace = prefs().follow !== false;        // on unless turned off
+let followTrace = prefs().follow !== false;
 
 const KIND_WORD = {
   delegate: "handed to", thinking: "thinking", tool_call: "used a tool",
@@ -81,7 +75,7 @@ function renderTrace() {
   const sp = runSpec || spec;
   const a = picked && agentByName(sp, picked);
   const box = $("right");
-  // Remember where the reader was, so a re-render does not yank the view.
+
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
 
   let shown = picked
@@ -112,8 +106,8 @@ function evHtml(ev) {
   const who = ev.kind === "delegate" ? `${ev.agent} → ${ev.to}`
                                      : (ev.agent || ev.kind);
   const text = ev.text || "";
-  // A plan is a checklist, not a sentence: showing it as one line of prose
-  // wastes the one event the supervisor writes for the person to read.
+
+
   if (ev.kind === "plan" && Array.isArray(ev.steps) && ev.steps.length) {
     const steps = ev.steps.map(s =>
       `<li class="st-${esc(s.state || "next")}">${esc(s.text || "")}</li>`
@@ -124,7 +118,7 @@ function evHtml(ev) {
          + `<ol class="plan-steps">${steps}</ol></div>`;
   }
   const long = text.length > CLIP;
-  // Colour alone never carries the meaning: the kind is spelled out.
+
   const body = long
     ? `<span class="clip">${esc(text.slice(0, CLIP))}… `
       + `<button class="more" type="button">show all</button></span>`
@@ -136,24 +130,13 @@ function evHtml(ev) {
        + body + `</div>`;
 }
 
-/* One delegated listener on the container, installed once, instead of
-   per-row handlers.
 
-   The handlers used to be attached by this function alone, which runs only
-   in the full re-render. A live run appends each row with
-   insertAdjacentHTML, so every row that streamed in carried a "show all"
-   button with nothing behind it — the long results you most want to read
-   were exactly the ones that would not open. It worked again the moment any
-   filter forced a re-render, which is why it looked intermittent.
-
-   Delegation survives innerHTML being replaced wholesale, so a row added by
-   any future code path is wired by construction. */
 let traceWired = false;
 
 function wireTraceRows() {
   if (traceWired) return;
   const box = $("right");
-  if (!box) return;                 // called before the panel exists
+  if (!box) return;
   traceWired = true;
   box.addEventListener("click", async (e) => {
     const more = e.target.closest(".more");

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import os
@@ -60,13 +59,12 @@ def list_env(name: str, default: str = "") -> list:
     return [p.strip() for p in os.getenv(name, default).split(",") if p.strip()]
 
 
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 DATA_DIR = PROJECT_ROOT / "data"
 
 def path_env(name: str, default: Path) -> Path:
- 
+
     raw = os.getenv(name, "").strip()
     if not raw:
         return default
@@ -79,14 +77,12 @@ DB_PATH = str(path_env("AGENTFORGE_DB",
 TEAMS_DIR = path_env("AGENTFORGE_TEAMS_DIR", PROJECT_ROOT / "teams")
 SECRETS_DIR = path_env("AGENTFORGE_SECRETS_DIR", PROJECT_ROOT / ".secrets")
 
-# ---------------------------------------------------------------- http
 COOKIE_NAME = "agentforge_session"
 ALLOW_ORIGINS = list_env("AGENTFORGE_ALLOW_ORIGINS",
                          "http://127.0.0.1:8000,http://localhost:8000")
 COOKIE_SECURE = bool_env("AGENTFORGE_COOKIE_SECURE", False)
 TRUST_PROXY = bool_env("AGENTFORGE_TRUST_PROXY", False)
 
-# ---------------------------------------------------------------- limits
 SESSION_TTL_DAYS = int_env("AGENTFORGE_SESSION_TTL_DAYS", 30)
 UPLOAD_MAX_MB = int_env("AGENTFORGE_UPLOAD_MAX_MB", 25)
 WORKSPACE_MAX_MB = int_env("AGENTFORGE_WORKSPACE_MAX_MB", 200)

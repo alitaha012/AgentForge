@@ -1,4 +1,3 @@
-"""Runs, their event trace, and the checkpoints a resume is built from."""
 from __future__ import annotations
 
 import hashlib
@@ -8,7 +7,6 @@ from typing import Any, Dict, List, Optional
 from ...core.db import DB, LOCK, nid
 
 
-# ---------------------------------------------------------------- runs
 def start_run(team_id: str, message: str, user_id: str = "") -> str:
     rid = nid()
     DB.execute("INSERT INTO runs (id,team_id,message,answer,created,finished,"
@@ -36,7 +34,6 @@ def bump_run_agents(run_id: str) -> None:
 
 
 def get_run(run_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """One run. With user_id, another person's run is simply not found."""
     sql = "SELECT * FROM runs WHERE id=?"
     args: tuple = (run_id,)
     if user_id is not None:
@@ -53,9 +50,7 @@ def run_owner(run_id: str) -> Optional[str]:
     return row["u"] if row else None
 
 
-# ---------------------------------------------------------------- checkpoints
 def step_key(agent: str, instruction: str) -> str:
-    """Identity of a unit of work: who was asked, and what for."""
     return hashlib.sha256(
         f"{agent}\x00{(instruction or '').strip()}".encode("utf-8")
     ).hexdigest()[:16]
@@ -82,7 +77,6 @@ def get_step(run_id: str, agent: str, instruction: str) -> Optional[str]:
 
 
 def copy_steps(from_run: str, to_run: str) -> int:
-    """Carry a failed run's finished work into its retry."""
     rows = DB.execute("SELECT step_key,agent,instruction,result FROM run_steps "
                       "WHERE run_id=?", (from_run,)).fetchall()
     for r in rows:
@@ -95,7 +89,6 @@ def copy_steps(from_run: str, to_run: str) -> int:
     return len(rows)
 
 
-# ---------------------------------------------------------------- trace
 def add_trace(run_id: str, agent: str, kind: str, detail: str) -> None:
     with LOCK:
         DB.execute(

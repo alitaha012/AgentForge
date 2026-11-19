@@ -1,11 +1,3 @@
-/* The delivered-files panel.
- *
- * A run's output used to be a comma list in a system line: no sense of who
- * produced what, no size, no file type. The orchestrator now attributes each
- * file to the agent whose turn created it, and this renders that grouping.
- *
- * Usage: node tests/frontend_delivery.mjs [frontend-dir]
- */
 import { JSDOM } from "jsdom";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -67,9 +59,7 @@ chk("the file type is marked",
     xlsx.querySelector(".mark").textContent.trim(), "XLS".toLowerCase());
 chk("the size is shown", xlsx.querySelector(".sz").textContent.trim(), "8 KB");
 
-// a file claimed by an agent but absent from the end-of-run diff is not
-// shown. `const producedBy` is scoped to its eval, so a fresh evaluation is
-// how this harness gets a clean map rather than reaching into it.
+
 d.getElementById("chat").innerHTML = "";
 w.eval(shims + slice(runs, "const producedBy", "\nfunction addEvent"));
 w.eval(`

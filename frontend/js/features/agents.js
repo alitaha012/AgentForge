@@ -1,12 +1,3 @@
-/* Which model one agent runs on.
-
-   Only drawn when a second model is actually configured: offering a choice
-   between one thing and nothing is worse than offering none. A manager is
-   left out too, because the spec refuses a manager on the cheap tier --
-   delegation is the one thing a smaller model reliably breaks.
-
-   The wording is about the work, not about the model, since the model
-   behind each tier is set in .env and will change. */
 function tierField(a) {
   if (!cheapTier.enabled) return "";
   if ((a.manages || []).length) return "";
@@ -26,7 +17,7 @@ function tierField(a) {
       the tier saves.</p>`;
 }
 
-/* ------------------------------------------------------- editing an agent */
+
 async function saveAgent(name, patch) {
   const r = await api(`/api/teams/${activeTeam}/agents/${encodeURIComponent(name)}`, {
     method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -72,8 +63,8 @@ function wireEditor(a) {
   if (del) {
     let armed = false;
     del.onclick = async () => {
-      // Two presses, not a modal: the second press is the confirmation, and
-      // the button says exactly what it will take with it.
+
+
       if (!armed) {
         armed = true;
         del.textContent = `Really delete ${a.name}?`;
@@ -92,8 +83,8 @@ function wireEditor(a) {
           `/api/teams/${activeTeam}/agents/${encodeURIComponent(a.name)}`,
           { method: "DELETE" });
         const out = await r.json();
-        // The chart may have been repaired around it; say so rather than
-        // letting the person find out on the next run.
+
+
         bubble("system", `Deleted ${out.deleted}.`
           + (out.changes && out.changes.length
              ? " " + out.changes.join("; ") + "." : ""));
@@ -130,7 +121,7 @@ function wireEditor(a) {
   }
 }
 
-/* ------------------------------------------------- opening up an agent */
+
 let picked = null, runEvents = [], runStart = 0, runTimer = null, runBusy = false;
 
 function agentByName(sp, name) {
@@ -190,12 +181,12 @@ function briefHtml(a) {
   </div>`;
 }
 
-let briefOpener = null;        // the figure to hand focus back to
+let briefOpener = null;
 
 function pickAgent(name) {
   const opening = picked !== name;
-  // Remember where the person was before the panel took focus, so closing
-  // puts them back on the figure rather than at the top of the document.
+
+
   if (opening) {
     briefOpener = document.querySelector(
       `.fig-wrap[data-agent="${CSS.escape(name)}"]`);
@@ -215,8 +206,7 @@ function pickAgent(name) {
   }
 }
 
-/* While a panel is open, Tab cycles inside it. Without this the next Tab
-   lands on the trace behind the panel, which looks like the panel vanished. */
+
 function trapFocus(panel) {
   panel.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
@@ -235,8 +225,8 @@ function trapFocus(panel) {
 
 function wireCrew() {
   const crew = $("crew");
-  // Hovering one agent dims the hairlines, so the eye follows the figure
-  // rather than the scaffolding between them.
+
+
   crew.onmouseover = (e) => {
     if (e.target.closest(".fig-wrap")) crew.classList.add("focused");
   };

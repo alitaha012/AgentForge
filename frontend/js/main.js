@@ -1,7 +1,3 @@
-/* Wiring: everything above is declarations, this is what runs.
-   Load order is set in index.html; this file must come last. */
-
-/* ---------------------------------------------------------------- wiring */
 $("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
@@ -12,8 +8,8 @@ $("composer").addEventListener("submit", async (e) => {
   try {
     mode === "build" ? await sendBuild(text) : await sendRun(text);
   } catch (err) {
-    // The message is already on screen, so the failure is attached to it
-    // with a way to try again rather than replacing it with an error.
+
+
     failedSend(text, err);
   } finally {
     busy = false; $("send").disabled = false; $("input").focus();
@@ -48,8 +44,8 @@ $("btn-del-team").onclick = async () => {
   if (!activeTeam || runBusy) return;
   const b = $("btn-del-team");
   const name = $("teamsel").selectedOptions[0]?.textContent || "this team";
-  // Armed per team: switching teams cancels it, so a confirm cannot carry
-  // over to a team the person did not mean to delete.
+
+
   if (armedTeam !== activeTeam) {
     armedTeam = activeTeam;
     b.textContent = "Delete everything?";
@@ -68,7 +64,7 @@ $("btn-del-team").onclick = async () => {
       + `its workspace and ${out.runs || 0} run(s) of history.`);
     activeTeam = null; runSpec = null; picked = null;
     working.clear();
-    await loadStatus();   // refills the selector and picks a remaining team
+    await loadStatus();
     renderTrace();
     loadFiles();
   } catch (e) {
@@ -89,7 +85,7 @@ $("teamsel").onchange = (e) => {
   $("chat").innerHTML = "";
   bubble("system", "Your team is listening.");
   loadRunCrew();
-  loadFiles();          // each team sees only its own folder
+  loadFiles();
   armedTeam = null;
   $("btn-del-team").textContent = "Delete team";
 };
@@ -97,7 +93,7 @@ $("teamsel").onchange = (e) => {
 for (const id of ["upl", "upl-dir"]) {
   $(id).onchange = (e) => {
     if (e.target.files.length) uploadFiles([...e.target.files]);
-    e.target.value = "";  // so the same pick can be repeated after a removal
+    e.target.value = "";
   };
 }
 
@@ -106,13 +102,12 @@ wireDrops();
 wireSplit();
 wireVSplits();
 
-// Settle on one of the two at startup and remember it, so the segmented
-// control always has exactly one pressed button.
+
 (() => {
   const choice = currentTheme();
   if (!prefs().theme) savePref("theme", choice);
   applyTheme(choice);
-  renderAccountMenu();     // paint the rail and the segment before first use
+  renderAccountMenu();
 })();
 
 $("rail-acct").onclick = () => {
@@ -143,7 +138,7 @@ $("theme-seg").querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
   renderAccountMenu();
 });
 
-/* One button for both kinds of upload, beside the message box. */
+
 $("attach").onclick = () => togglePop($("attach-menu"), $("attach"), "above");
 
 $("attach-files").onclick  = () => { closePop(); $("upl").click(); };
@@ -167,11 +162,11 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (openPop) { const a = openPop.anchor; closePop(); a.focus(); return; }
     if (!$("keys").hidden) { $("keys").hidden = true; return; }
-    if (picked) { pickAgent(picked); return; }     // closes the brief
+    if (picked) { pickAgent(picked); return; }
     disarmAll();
     return;
   }
-  if (typing(el)) return;                          // everything below is global
+  if (typing(el)) return;
 
   if (e.key === "?") { e.preventDefault(); $("keys").hidden = !$("keys").hidden; }
   else if (e.key === "1") setMode("build");
@@ -181,7 +176,7 @@ document.addEventListener("keydown", (e) => {
 
 $("keys-close").onclick = () => { $("keys").hidden = true; };
 
-// Under 900px the right column is a section you can fold away to read.
+
 $("right-head").onclick = () => {
   if (matchMedia("(max-width: 900px)").matches)
     $("right-pane").classList.toggle("collapsed");
@@ -189,12 +184,12 @@ $("right-head").onclick = () => {
 
 wireAuthValidation();
 
-// Come back to the mode you left, but never to Admin without the right.
+
 (() => {
   const want = prefs().mode;
   if (want === "run" || (want === "admin"
       && $("tab-admin").style.display !== "none")) {
-    // deferred: the tabs are only meaningful once the session is known
+
     setTimeout(() => { if (sessionId || activeTeam) setMode(want); }, 400);
   }
 })();
@@ -206,13 +201,12 @@ document.addEventListener("focusin", (e) => {
 $("mic").onclick = toggleRecording;
 $("golive").onclick = liveToggle;
 
-// Say up front if dictation is not installed, instead of on first press.
+
 micSupported().then(s => {
   if (!s.available) {
     $("mic").classList.add("off");
-    // Live mode is dictation plus a loop around it: without the one, the
-    // other has nothing to hear. Say so on the button rather than letting
-    // it fail on the first press.
+
+
     $("golive").disabled = true;
     $("golive").title = s.install || "Voice input is not set up";
     micLabel(s.install || "Voice input is not set up");
@@ -221,24 +215,21 @@ micSupported().then(s => {
   }
 });
 
-/* -------------------------------------------------- the doorkeeper
-   Eyes follow the cursor. It covers them while a password is being typed,
-   and peeks only when you choose to reveal it — so what it can "see"
-   matches what is actually on screen. */
+
 (function keeper() {
   const svg = document.getElementById("keeper");
   if (!svg) return;
   const pupils = svg.querySelectorAll(".k-pupil");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const EYES = [{ x: 66, y: 54 }, { x: 94, y: 54 }];
-  const REACH = 3.4;                       // how far a pupil may travel
+  const REACH = 3.4;
 
   function look(clientX, clientY) {
     if (still) return;
     const r = svg.getBoundingClientRect();
     if (!r.width) return;
     pupils.forEach((p, i) => {
-      // map the eye's own centre into page space, then aim at the cursor
+
       const cx = r.left + (EYES[i].x / 160) * r.width;
       const cy = r.top + (EYES[i].y / 136) * r.height;
       const dx = clientX - cx, dy = clientY - cy;
@@ -253,7 +244,7 @@ micSupported().then(s => {
     if (e.touches[0]) look(e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: true });
 
-  // an occasional blink, only while it is watching
+
   if (!still) setInterval(() => {
     if (svg.classList.contains("covering")) return;
     svg.classList.add("blinking");
@@ -282,7 +273,7 @@ micSupported().then(s => {
     pass.focus();
   });
 
-  // starting a fresh sign-in should not leave the password exposed
+
   window.resetPeek = () => {
     pass.type = "password";
     peek.setAttribute("aria-pressed", "false");

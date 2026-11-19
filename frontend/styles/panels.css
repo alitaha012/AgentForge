@@ -1,7 +1,6 @@
-  /* ---------- v2: reading measure, trace controls, side panel ---------- */
   .msg .say, .msg .body { max-width:var(--measure); line-height:1.65; }
 
-  /* Filter chips over the trace. Toggles, so they carry aria-pressed. */
+
   .tfilter { display:flex; flex-wrap:wrap; gap:var(--s1);
              padding:var(--s2) var(--pad) 0; align-items:center; }
   .tfilter button {
@@ -29,8 +28,7 @@
   .ev.open .full { display:block; }
   .ev.open .clip { display:none; }
 
-  /* The brief slides the trace aside instead of covering the conversation:
-     a person reading an agent's brief usually wants to see what it just said. */
+
   .brief {
     position:absolute; inset:0; z-index:6; background:var(--surface);
     overflow-y:auto; padding:var(--pad);
@@ -41,12 +39,12 @@
   @media (prefers-reduced-motion: reduce) { .brief { animation:none; } }
   #right { position:relative; }
 
-  /* A state is never colour alone: the word rides with it. */
+
   .fig-wrap .state-word {
     font-size:10px; color:var(--muted); display:block; text-align:center;
   }
 
-  /* Reduced motion turns the recording pulse into a steady dot and a word. */
+
   .mic .recdot { display:none; width:7px; height:7px; border-radius:50%;
                  background:var(--fault); margin-right:5px; }
   @media (prefers-reduced-motion: reduce) {
@@ -54,7 +52,7 @@
     .mic.rec::after { content:"Recording"; font-size:11px; margin-left:4px; }
   }
 
-  /* The shortcut sheet: a panel, not a modal over the conversation. */
+
   .keys { position:fixed; right:18px; bottom:18px; z-index:20; width:290px;
           background:var(--surface); border:1px solid var(--rule-strong);
           border-radius:var(--radius); box-shadow:var(--lift);
@@ -74,7 +72,7 @@
            padding:2px 8px; border:1px solid var(--rule); border-radius:999px;
            background:var(--surface); color:var(--ink); }
 
-  /* Under 900px the right column stacks beneath as collapsible sections. */
+
   @media (max-width: 900px) {
     main { grid-template-columns:1fr; }
     .divider { display:none; }
@@ -82,8 +80,7 @@
     #right.collapsed > :not(.shead) { display:none; }
   }
 
-  /* Deleting an agent is the one irreversible thing in the editor, so it is
-     set apart from the save controls rather than sitting beside them. */
+
   .danger-row { margin-top:14px; padding-top:12px;
                 border-top:1px solid var(--rule); }
   .danger { background:none; color:var(--fault); cursor:pointer;

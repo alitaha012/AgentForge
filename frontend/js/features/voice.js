@@ -1,10 +1,6 @@
-/* ===== dictation =========================================================
-   Record in the browser, transcribe on the machine. The text lands in the
-   message box rather than being sent: a transcript is a draft, and the
-   person should see what was heard before it goes anywhere. */
 let recorder = null, recChunks = [], recStart = 0, recTimer = null;
 
-let voiceReady = null;          // null = not asked yet
+let voiceReady = null;
 
 async function micSupported() {
   if (voiceReady !== null) return voiceReady;
@@ -24,7 +20,7 @@ function micLabel(text) {
 async function toggleRecording() {
   const btn = $("mic");
   if (recorder && recorder.state === "recording") {
-    recorder.stop();                       // onstop does the upload
+    recorder.stop();
     return;
   }
   const status = await micSupported();
@@ -51,18 +47,18 @@ async function toggleRecording() {
   }
 
   recChunks = [];
-  // Let the browser pick the container it actually supports: Chrome gives
-  // webm/opus, Safari mp4/aac. The backend decodes whatever arrives.
+
+
   recorder = new MediaRecorder(stream);
   recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
   recorder.onstop = async () => {
-    stream.getTracks().forEach(t => t.stop());   // release the mic light
+    stream.getTracks().forEach(t => t.stop());
     clearInterval(recTimer);
     btn.classList.remove("rec");
     const secs = (Date.now() - recStart) / 1000;
     if (secs < 0.4 || !recChunks.length) {
       micLabel("Record a message");
-      return;                                    // a stray click, not speech
+      return;
     }
     btn.classList.add("busy"); btn.disabled = true;
     micLabel("Transcribing…");
@@ -76,12 +72,12 @@ async function toggleRecording() {
       if (!out.text) {
         bubble("system", "Nothing was heard in that recording.");
       } else {
-        // Append rather than replace: a person may have typed something
-        // already, and losing it to a dictation would be unforgivable.
+
+
         const box = $("input");
         box.value = (box.value ? box.value.trimEnd() + " " : "") + out.text;
         box.focus();
-        box.dispatchEvent(new Event("input"));   // let the autosize run
+        box.dispatchEvent(new Event("input"));
       }
     } catch (e) {
       bubble("system", e.message || "Could not transcribe that recording.");

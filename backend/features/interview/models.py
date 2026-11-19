@@ -1,4 +1,3 @@
-"""Request bodies for the interview endpoints."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
@@ -12,4 +11,4 @@ class ChatIn(BaseModel):
 
 
 class ConfirmIn(BaseModel):
-    spec: Optional[Dict[str, Any]] = None  # a user-edited spec wins if provided
+    spec: Optional[Dict[str, Any]] = None

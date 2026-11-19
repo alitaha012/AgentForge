@@ -1,17 +1,3 @@
-"""Build a demo team through the running API, the way a person would.
-
-A larger team than the interview usually produces on its first pass: three
-levels of org chart, a manager that only delegates, mixed Hermes toolsets
-and skills, handoff rules, and per-agent reasoning, timeouts and model
-tiers. It exists to exercise the whole path — sign-up, session, spec
-validation, build, workspace upload — against a real server.
-
-    python scripts/demo_team.py                      # default user "noura"
-    python scripts/demo_team.py --user ali --password "..."
-    python scripts/demo_team.py --base http://127.0.0.1:8000
-
-It signs the user in if the account already exists, so it is safe to re-run.
-"""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# --------------------------------------------------------------- the team
 TEAM = {
     "team_name": "nour_power_board_pack",
     "summary": (
@@ -234,9 +219,7 @@ TEAM = {
 }
 
 
-# --------------------------------------------------------------- plumbing
 class Client:
-    """A browser, more or less: keeps the session cookie between calls."""
 
     def __init__(self, base: str) -> None:
         self.base = base.rstrip("/")
@@ -262,7 +245,6 @@ class Client:
                 return {"detail": raw[:400]}, e.code
 
     def upload(self, path, files):
-        """files: [(relative_name, bytes)] — one multipart post."""
         boundary = "----af" + uuid.uuid4().hex
         parts = []
         for name, content in files:
@@ -287,19 +269,10 @@ class Client:
             return {"detail": e.read().decode("utf-8", "replace")[:400]}, e.code
 
 
-# The toolsets this team needs that an ordinary account may not grant by
-# default. `file`, `web` and `vision` are allowed to everyone; running code
-# is withheld until an admin says otherwise, per account.
 NEEDS_GRANT = ["code_execution"]
 
 
 def widen_policy(base, admin_user, admin_password, target_username):
-    """Ask an admin to let one account grant the risky toolsets this team needs.
-
-    This is the same call the Admin tab makes. It is here so the demo shows
-    the whole path — refusal, decision, retry — rather than hiding the
-    policy by handing the account everything up front.
-    """
     a = Client(base)
     out, code = a.call("/api/auth/login",
                        {"username": admin_user, "password": admin_password})
@@ -320,9 +293,8 @@ def widen_policy(base, admin_user, admin_password, target_username):
         next((u for u in overview.get("users", [])
               if u["username"] == target_username), {}).get("allowed_toolsets")
         or []))
-    # Start from what everyone gets, then add what this team needs.
     base_out, _ = a.call(f"/api/admin/users/{target['id']}/toolsets",
-                         {"toolsets": None})          # back to the default
+                         {"toolsets": None})
     allowed = sorted(set(base_out.get("allowed", [])) | set(NEEDS_GRANT))
     out, code = a.call(f"/api/admin/users/{target['id']}/toolsets",
                        {"toolsets": allowed})
@@ -366,7 +338,6 @@ def main() -> int:
         print(f"  the server did not answer ({code}). Is it running?")
         return 1
 
-    # --- the account ----------------------------------------------------
     out, code = c.call("/api/auth/signup",
                        {"username": args.user, "password": args.password})
     if code == 200:
@@ -379,7 +350,6 @@ def main() -> int:
             return 1
         say("signed in", args.user)
 
-    # --- the team -------------------------------------------------------
     out, code = c.call("/api/session", {})
     if code != 200:
         print(f"  could not open a session: {out.get('detail')}")
@@ -432,14 +402,11 @@ def main() -> int:
         for w in warnings:
             print(f"    - {w['message']}")
 
-    # --- the data -------------------------------------------------------
     if not args.no_upload:
         src = ROOT / "data" / "nour-power"
         files = []
         if src.is_dir():
             files += [(p.name, p.read_bytes()) for p in sorted(src.glob("*.csv"))]
-            # Sent with their folder in the path, so this also exercises a
-            # folder-shaped upload rather than a flat list of files.
             files += [(f"site-photos/{p.name}", p.read_bytes())
                       for p in sorted((src / "site-photos").glob("*.png"))]
         if files:

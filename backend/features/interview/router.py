@@ -1,9 +1,3 @@
-"""The conversation that turns a description of work into a team.
-
-Three steps: open a session, talk until a spec is drafted, confirm it. The
-build itself belongs to the teams feature; this router hands over once the
-person says yes.
-"""
 from __future__ import annotations
 
 from typing import Any, Dict
@@ -48,8 +42,6 @@ def chat(body: ChatIn, user: dict = Depends(current_user)) -> Dict[str, Any]:
             text, spec, issues, history, progress = ARCHITECT.repair(
                 history, issues, owner)
     except Exception as e:
-        # Hermes itself failed. Hand the real reason to the user instead of a
-        # bare 500 whose cause only appears in the server log.
         raise HTTPException(503, runtime_hint(e)) from e
 
     repository.set_messages(body.session_id, history)
@@ -84,7 +76,6 @@ def get_spec(session_id: str,
 @router.post("/api/spec/{session_id}/confirm")
 def confirm(session_id: str, body: ConfirmIn,
             user: dict = Depends(current_user)) -> Dict[str, Any]:
-    """Yes, build it. From here the teams feature owns what happens."""
     _own_session(session_id, user)
     raw = body.spec or (repository.latest_spec(session_id) or {}).get("spec")
     if not raw:

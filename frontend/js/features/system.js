@@ -1,11 +1,10 @@
-/* ---------------------------------------------------------------- status */
 async function loadStatus() {
   try {
     const s = await (await api("/api/status")).json();
     if (s.username) $("whoami").textContent = s.username;
     rememberAccount(s.username); renderAccountMenu();
     $("tab-admin").style.display = s.is_admin ? "" : "none";
-    if (s.is_admin && mode === "admin") { /* refreshed by its own loader */ }
+    if (s.is_admin && mode === "admin") {  }
     const rt = s.runtime;
     $("d-rt").className = "dot " + (rt.ok ? "ok" : "bad");
     const pace = rt.median_call_ms

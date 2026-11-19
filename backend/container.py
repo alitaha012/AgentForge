@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from .features.interview.architect import Architect
