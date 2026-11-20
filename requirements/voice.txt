@@ -1,6 +1,6 @@
 # Optional: voice input (speak instead of typing).
 #
-#   pip install --default-timeout=120 --retries 10 -r requirements-voice.txt
+#   pip install --default-timeout=120 --retries 10 -r requirements/voice.txt
 #
 # Use those flags: this pulls ctranslate2, a large wheel, and pip's default
 # 15-second timeout gives up partway on a slow link with a ReadTimeoutError.

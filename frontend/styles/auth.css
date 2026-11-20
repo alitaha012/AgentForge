@@ -242,6 +242,13 @@ async function toggleRecording() {
   .livebar[hidden] { display:none; }
   .livebar[data-state="hearing"] { color:var(--accent); }
   .livebar[data-state="speaking"] { color:var(--ink-soft); }
+  .livebar[data-state="missed"] { color:var(--fault); }
+  .livebar { display:flex; align-items:center; gap:9px; }
+  .livebar .meter { flex:0 0 72px; height:4px; border-radius:2px;
+                    background:var(--rule); overflow:hidden; }
+  .livebar .meter i { display:block; height:100%; width:0;
+                      background:var(--muted); transition:width .06s linear; }
+  .livebar .meter[data-over="1"] i { background:var(--accent); }
   .chip .mark { font-size:10px; letter-spacing:.04em; color:var(--accent);
                 border:1px solid var(--accent); border-radius:4px;
                 padding:0 3px; }

@@ -65,7 +65,7 @@ if ($hermes) {
 
 Write-Host "`n5. Optional" -ForegroundColor Cyan
 $whisper = & ".venv\Scripts\python.exe" -c "import importlib.util as u; print(u.find_spec('faster_whisper') is not None)" 2>$null
-Line "voice input" ($whisper -eq "True") "pip install -r requirements-voice.txt"
+Line "voice input" ($whisper -eq "True") ".venv\Scripts\python.exe -m pip install -r requirements\voice.txt"
 
 Write-Host "`n6. Test it" -ForegroundColor Cyan
 Write-Host "  .venv\Scripts\python.exe tests\full_test.py     # expect 417 passed"

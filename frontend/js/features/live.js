@@ -275,6 +275,7 @@ function liveListen() {
   analyser.getByteTimeDomainData(buf);
   const level = frameLevel(buf);
   const loud = level >= liveCfg.noise_floor;
+  liveMeter(level, loud);
   const { state, emit } = stepTurn(
     liveTurn, { loud, now: Date.now(), agentSpeaking: liveSpeaking }, liveCfg);
   liveTurn = state;
@@ -319,7 +320,21 @@ async function liveSendTurn() {
     liveStatus("listening");
     return;
   }
-  if (!out.text) { liveStatus("listening"); return; }
+  if (!out.text) {
+    liveEmpties += 1;
+    liveStatus("missed");
+    if (liveEmpties === 3) {
+      bubble("system", "I can hear something but nothing is coming back as "
+                     + "words. Three things cause it: the browser is on the "
+                     + "wrong input device, the speech is shorter than the "
+                     + "half second whisper needs, or the tiny model is "
+                     + "struggling — set AGENTFORGE_WHISPER_MODEL=base in "
+                     + ".env and restart. The server log now prints the clip "
+                     + "length and peak level for every attempt.");
+    }
+    return;
+  }
+  liveEmpties = 0;
   liveLang = out.language || liveLang;
 
 
@@ -338,14 +353,29 @@ const LIVE_WORDS = {
   thinking: "Sending…",
   working: "Working…",
   speaking: "Speaking — talk over it to interrupt",
+  missed: "Didn't catch that — still listening",
 };
+
+let liveEmpties = 0;
 
 function liveStatus(state) {
   const bar = $("livebar");
+  const txt = $("livetext");
   if (!bar) return;
   bar.dataset.state = state;
-  bar.textContent = LIVE_WORDS[state] || "";
+  if (txt) txt.textContent = LIVE_WORDS[state] || "";
   bar.hidden = state === "off";
+}
+
+function liveMeter(level, over) {
+  const m = $("livemeter");
+  if (!m) return;
+  const floor = (liveCfg && liveCfg.noise_floor) || 0.014;
+  const fill = Math.max(0, Math.min(1, level / (floor * 5)));
+  const bar = m.firstElementChild;
+  if (bar) bar.style.width = (fill * 100).toFixed(0) + "%";
+  m.dataset.over = over ? "1" : "0";
+  m.title = "level " + level.toFixed(3) + " · threshold " + floor;
 }
 
 async function liveToggle() {

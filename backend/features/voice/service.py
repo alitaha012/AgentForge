@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
+import sys
 import threading
 from typing import Any, Dict, Optional
+
+_log = logging.getLogger("agentforge.voice")
 
 _MODEL = None
 _MODEL_NAME = ""
@@ -20,13 +24,23 @@ def available() -> bool:
     return importlib.util.find_spec("faster_whisper") is not None
 
 
+def _requirements() -> str:
+    from ...config import PROJECT_ROOT
+    for rel in ("requirements/voice.txt", "requirements-voice.txt"):
+        if (PROJECT_ROOT / rel).is_file():
+            return rel
+    return "requirements/voice.txt"
+
+
 def how_to_install() -> str:
-    return ("Voice input needs the faster-whisper package. Install it with: "
-            "pip install --default-timeout=120 --retries 10 -r "
-            "requirements-voice.txt  — the long timeout matters, because the "
-            "download is large and pip's default gives up partway on a slow "
-            "link. The first recording then fetches a small model once, "
-            "about 75MB, and everything after that is local.")
+    return (f'Voice input needs the faster-whisper package. Install it with: '
+            f'"{sys.executable}" -m pip install --default-timeout=120 '
+            f'--retries 10 -r {_requirements()}  \u2014 use that exact python, or it '
+            f'installs somewhere this server cannot see it, and keep the long '
+            f'timeout, because the download is large and pip gives up partway '
+            f'on a slow link. Restart the server afterwards. The first '
+            f'recording then fetches a small model once, about 75MB, and '
+            f'everything after that is local.')
 
 
 def model_name() -> str:
@@ -71,9 +85,12 @@ def decode(path: str, rate: int = 16000):
 def transcribe(path: str, language: Optional[str] = None) -> Dict[str, Any]:
     audio = decode(path)
     seconds = round(len(audio) / 16000.0, 1)
+    peak = float(abs(audio).max()) if len(audio) else 0.0
     if seconds < 0.3:
+        _log.info("clip %.1fs peak %.3f -> too short to transcribe",
+                  seconds, peak)
         return {"text": "", "language": "", "seconds": seconds,
-                "model": model_name()}
+                "model": model_name(), "peak": round(peak, 3)}
 
     model = _load()
     segments, info = model.transcribe(
@@ -83,11 +100,22 @@ def transcribe(path: str, language: Optional[str] = None) -> Dict[str, Any]:
         beam_size=1,
     )
     text = " ".join(s.text.strip() for s in segments).strip()
+    heard = text
     if text.lower().strip(" .") in {e.strip(" .") for e in _EMPTY}:
         text = ""
+    lang = getattr(info, "language", "") or ""
+    if text:
+        _log.info("clip %.1fs peak %.3f lang %s -> %d chars",
+                  seconds, peak, lang, len(text))
+    else:
+        _log.info("clip %.1fs peak %.3f lang %s -> nothing (%s)",
+                  seconds, peak, lang,
+                  f"discarded {heard!r} as a silence hallucination" if heard
+                  else "whisper returned no words")
     return {
         "text": text,
-        "language": getattr(info, "language", "") or "",
+        "language": lang,
         "seconds": seconds,
         "model": _MODEL_NAME,
+        "peak": round(peak, 3),
     }
