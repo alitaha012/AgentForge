@@ -49,4 +49,52 @@ async function exportTeam() {
   a.href = URL.createObjectURL(blob); a.download = `${t.name}.json`; a.click();
 }
 
+function scheduleFromForm() {
+  const days = [...document.querySelectorAll("#sched-days input:checked")]
+    .map(el => Number(el.value));
+  return {
+    enabled: $("sched-enabled").checked,
+    hour: Number($("sched-hour").value) || 0,
+    minute: Number($("sched-minute").value) || 0,
+    days: days.length ? days : [0, 1, 2, 3, 4, 5, 6],
+    message: $("sched-message").value.trim(),
+  };
+}
+
+function fillScheduleForm(schedule) {
+  const s = schedule || {};
+  $("sched-enabled").checked = !!s.enabled;
+  $("sched-hour").value = s.hour ?? 7;
+  $("sched-minute").value = s.minute ?? 0;
+  const days = new Set((s.days && s.days.length) ? s.days : [0, 1, 2, 3, 4, 5, 6]);
+  document.querySelectorAll("#sched-days input").forEach(el => {
+    el.checked = days.has(Number(el.value));
+  });
+  $("sched-message").value = s.message || "";
+  $("sched-note").textContent = "";
+}
+
+function openSchedulePop() {
+  if (!activeTeam) return;
+  fillScheduleForm((runSpec || {}).schedule);
+  togglePop($("schedule-pop"), $("btn-schedule"));
+}
+
+async function saveSchedule() {
+  if (!activeTeam) return;
+  const btn = $("sched-save");
+  btn.disabled = true;
+  $("sched-note").textContent = "Saving…";
+  try {
+    const body = scheduleFromForm();
+    const res = await jpatch(`/api/teams/${activeTeam}/schedule`, body);
+    if (runSpec) runSpec.schedule = res.schedule;
+    $("sched-note").textContent = "Saved.";
+  } catch (e) {
+    $("sched-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 let armedTeam = null;

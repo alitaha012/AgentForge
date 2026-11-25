@@ -85,6 +85,40 @@ class HandoffRule(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class Schedule(BaseModel):
+    """When a team should run itself, with no one clicking anything --
+    the "on a schedule" answer the interview already asks for (trigger
+    slot), finally given somewhere to live and something to act on it.
+    Days are Python's datetime.weekday() numbering: 0=Monday..6=Sunday.
+    Fires in the server's own local time, not a per-user timezone."""
+    enabled: bool = False
+    hour: int = 7
+    minute: int = 0
+    days: List[int] = Field(default_factory=lambda: list(range(7)))
+    message: str = ""
+
+    @field_validator("hour")
+    @classmethod
+    def clamp_hour(cls, v: int) -> int:
+        return max(0, min(23, v))
+
+    @field_validator("minute")
+    @classmethod
+    def clamp_minute(cls, v: int) -> int:
+        return max(0, min(59, v))
+
+    @field_validator("days")
+    @classmethod
+    def valid_days(cls, v: List[int]) -> List[int]:
+        days = sorted({d for d in v if 0 <= d <= 6})
+        return days or list(range(7))
+
+    @field_validator("message")
+    @classmethod
+    def trim_message(cls, v: str) -> str:
+        return (v or "").strip()[:4000]
+
+
 class TeamSpec(BaseModel):
     team_name: str
     summary: str = ""
@@ -93,6 +127,7 @@ class TeamSpec(BaseModel):
     handoff_rules: List[HandoffRule] = Field(default_factory=list)
     missing_credentials: List[str] = Field(default_factory=list)
     unsupported_requests: List[str] = Field(default_factory=list)
+    schedule: Schedule = Field(default_factory=Schedule)
 
     @field_validator("team_name")
     @classmethod

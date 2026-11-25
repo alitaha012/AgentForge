@@ -89,6 +89,7 @@
   <div class="tabs" role="tablist" aria-label="Mode">
     <button id="tab-build" class="on" role="tab" aria-selected="true">Build</button>
     <button id="tab-run" role="tab" aria-selected="false">Run</button>
+    <button id="tab-dashboard" role="tab" aria-selected="false">Dashboard</button>
     <button id="tab-admin" role="tab" aria-selected="false"
             style="display:none">Admin</button>
   </div>
@@ -195,11 +196,40 @@
       <select id="teamsel"></select>
       <span class="grow" id="runnote"></span>
       <button class="ghost" id="btn-retry" style="display:none">Retry what failed</button>
+      <button class="ghost" id="btn-schedule">Schedule</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
     </div>
   </section>
 </main>
+</div>
+
+<div class="pop" id="schedule-pop" hidden role="menu" aria-label="Schedule this team">
+  <div class="label">Run this team automatically</div>
+  <label class="row" style="justify-content:flex-start;gap:8px">
+    <input type="checkbox" id="sched-enabled"> Enabled
+  </label>
+  <div class="label">Time (server's local time)</div>
+  <div class="seg" style="display:flex;gap:6px;padding:0 var(--s2) var(--s1)">
+    <input type="number" id="sched-hour" min="0" max="23" style="width:56px" aria-label="Hour">
+    <span>:</span>
+    <input type="number" id="sched-minute" min="0" max="59" style="width:56px" aria-label="Minute">
+  </div>
+  <div class="label">Days</div>
+  <div class="seg" id="sched-days" style="display:flex;flex-wrap:wrap;gap:4px;padding:0 var(--s2) var(--s1)">
+    <label><input type="checkbox" value="0"> Mon</label>
+    <label><input type="checkbox" value="1"> Tue</label>
+    <label><input type="checkbox" value="2"> Wed</label>
+    <label><input type="checkbox" value="3"> Thu</label>
+    <label><input type="checkbox" value="4"> Fri</label>
+    <label><input type="checkbox" value="5"> Sat</label>
+    <label><input type="checkbox" value="6"> Sun</label>
+  </div>
+  <div class="label">Message to send each time (optional — defaults to the team's goal)</div>
+  <textarea id="sched-message" rows="2" style="width:100%;box-sizing:border-box;margin:0 0 var(--s1)"></textarea>
+  <div class="sep"></div>
+  <span id="sched-note" class="label"></span>
+  <button class="row" id="sched-save" type="button">Save schedule</button>
 </div>
 
 <div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">
@@ -276,6 +306,7 @@
 <script src="/static/js/features/runs.js"></script>
 <script src="/static/js/features/system.js"></script>
 <script src="/static/js/features/admin.js"></script>
+<script src="/static/js/features/dashboard.js"></script>
 <script src="/static/js/core/modes.js"></script>
 <script src="/static/js/main.js"></script>
 </body>

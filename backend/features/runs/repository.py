@@ -33,6 +33,32 @@ def bump_run_agents(run_id: str) -> None:
         DB.commit()
 
 
+def add_run_usage(run_id: str, usage: Dict[str, Any]) -> None:
+    """Accumulate the real token/cost figures the hermes CLI reported for
+    this run (see runtimes.hermes.drain_usage) into the run row. A run can
+    call the CLI many times -- supervisor turns, parallel fan-out workers --
+    so this adds to whatever is already stored rather than replacing it, and
+    is safe to call more than once for the same run."""
+    if not run_id or not usage:
+        return
+    with LOCK:
+        DB.execute(
+            "UPDATE runs SET "
+            "input_tokens = COALESCE(input_tokens,0)+?, "
+            "output_tokens = COALESCE(output_tokens,0)+?, "
+            "cache_read_tokens = COALESCE(cache_read_tokens,0)+?, "
+            "estimated_cost_usd = COALESCE(estimated_cost_usd,0)+?, "
+            "cost_status = COALESCE(?, cost_status) "
+            "WHERE id=?",
+            (usage.get("input_tokens", 0) or 0,
+             usage.get("output_tokens", 0) or 0,
+             usage.get("cache_read_tokens", 0) or 0,
+             usage.get("estimated_cost_usd", 0) or 0,
+             usage.get("cost_status") or None,
+             run_id))
+        DB.commit()
+
+
 def get_run(run_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     sql = "SELECT * FROM runs WHERE id=?"
     args: tuple = (run_id,)
@@ -41,6 +67,18 @@ def get_run(run_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, An
         args += (user_id,)
     row = DB.execute(sql, args).fetchone()
     return dict(row) if row else None
+
+
+def list_runs(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+    rows = DB.execute(
+        "SELECT r.id, r.team_id, t.name AS team_name, r.message, r.status,"
+        " r.created, r.finished, r.agent_calls, r.input_tokens,"
+        " r.output_tokens, r.cache_read_tokens, r.estimated_cost_usd,"
+        " r.cost_status"
+        " FROM runs r LEFT JOIN teams t ON t.id = r.team_id"
+        " WHERE r.user_id=? ORDER BY r.created DESC LIMIT ?",
+        (user_id, limit)).fetchall()
+    return [dict(r) for r in rows]
 
 
 def run_owner(run_id: str) -> Optional[str]:
@@ -102,3 +140,37 @@ def get_trace(run_id: str) -> List[Dict[str, Any]]:
         "SELECT ts,agent,kind,detail FROM trace WHERE run_id=? ORDER BY id",
         (run_id,)).fetchall()
     return [dict(r) for r in rows]
+
+
+def request_cancel(run_id: str) -> bool:
+    """Flag a run for cancellation. Returns False if the run is unknown or
+    already finished, so the caller can tell the difference from a run that
+    genuinely got the signal."""
+    with LOCK:
+        row = DB.execute("SELECT status FROM runs WHERE id=?",
+                         (run_id,)).fetchone()
+        if not row or row["status"] != "running":
+            return False
+        DB.execute("UPDATE runs SET cancel_requested=1 WHERE id=?", (run_id,))
+        DB.commit()
+    return True
+
+
+def is_cancel_requested(run_id: str) -> bool:
+    if not run_id:
+        return False
+    row = DB.execute("SELECT cancel_requested FROM runs WHERE id=?",
+                     (run_id,)).fetchone()
+    return bool(row and row["cancel_requested"])
+
+
+def reconcile_stuck_runs() -> int:
+    """Called once on startup. A run still marked "running" at process start
+    cannot really be running -- the process that was driving it is gone --
+    so it is relabelled rather than left to poll forever in a dashboard."""
+    with LOCK:
+        cur = DB.execute(
+            "UPDATE runs SET status='interrupted', finished=COALESCE(finished,?)"
+            " WHERE status='running'", (time.time(),))
+        DB.commit()
+        return cur.rowcount if cur.rowcount is not None else 0

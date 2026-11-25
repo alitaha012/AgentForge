@@ -9,6 +9,8 @@ from .config import ALLOW_ORIGINS, FRONTEND_DIR
 from .features.admin.router import router as admin_router
 from .features.auth.router import router as auth_router
 from .features.interview.router import router as interview_router
+from .features.runs import repository as runs_repository
+from .features.runs import scheduler as runs_scheduler
 from .features.runs.router import router as runs_router
 from .features.system.router import router as system_router
 from .features.teams.agents_router import router as agents_router
@@ -23,6 +25,20 @@ INDEX = FRONTEND_DIR / "index.html"
 
 def create_app() -> FastAPI:
     app = FastAPI(title="AgentForge", version="0.3")
+
+    @app.on_event("startup")
+    def _reconcile_runs() -> None:
+        # A run still marked "running" at process start means the process
+        # that was driving it is gone (crash, restart, deploy) -- without
+        # this it would poll as "running" in the dashboard forever.
+        runs_repository.reconcile_stuck_runs()
+
+    @app.on_event("startup")
+    def _start_scheduler() -> None:
+        # Teams whose spec says "run me every morning" (or whatever cadence)
+        # need something to actually act on that -- this background poll
+        # loop is it.
+        runs_scheduler.start()
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):

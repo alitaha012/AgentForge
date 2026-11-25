@@ -36,3 +36,8 @@ const jpost = (path, body) => api(path, {
   method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body || {}),
 }).then(r => r.json());
+
+const jpatch = (path, body) => api(path, {
+  method: "PATCH", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body || {}),
+}).then(r => r.json());

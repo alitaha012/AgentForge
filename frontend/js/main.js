@@ -33,12 +33,16 @@ $("tab-build").onclick = () => {
 };
 
 $("tab-run").onclick = () => setMode("run");
+$("tab-dashboard").onclick = () => setMode("dashboard");
 
 $("btn-create").onclick = createTeam;
 
 $("btn-reset").onclick = newSession;
 
 $("btn-export").onclick = exportTeam;
+
+$("btn-schedule").onclick = openSchedulePop;
+$("sched-save").onclick = saveSchedule;
 
 $("btn-del-team").onclick = async () => {
   if (!activeTeam || runBusy) return;
@@ -171,7 +175,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "?") { e.preventDefault(); $("keys").hidden = !$("keys").hidden; }
   else if (e.key === "1") setMode("build");
   else if (e.key === "2") setMode("run");
-  else if (e.key === "3" && $("tab-admin").style.display !== "none") setMode("admin");
+  else if (e.key === "3") setMode("dashboard");
+  else if (e.key === "4" && $("tab-admin").style.display !== "none") setMode("admin");
 });
 
 $("keys-close").onclick = () => { $("keys").hidden = true; };
@@ -187,7 +192,7 @@ wireAuthValidation();
 
 (() => {
   const want = prefs().mode;
-  if (want === "run" || (want === "admin"
+  if (want === "run" || want === "dashboard" || (want === "admin"
       && $("tab-admin").style.display !== "none")) {
 
     setTimeout(() => { if (sessionId || activeTeam) setMode(want); }, 400);

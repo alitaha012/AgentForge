@@ -5,7 +5,9 @@ from fastapi.responses import StreamingResponse
 from ...container import ORCHESTRATOR, RUNTIME
 from ...core.errors import runtime_hint
 from ...core.sse import HEADERS, MEDIA_TYPE, sse
+from ...runtimes.hermes import RunCancelled, drain_usage
 from ..teams.schema import TeamSpec
+from ..tools.registry import clear_notes
 from ..workspace import jail
 from . import repository
 
@@ -31,6 +33,7 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
         if note:
             yield sse({"kind": "resumed", "agent": "system", "text": note})
         answer = ""
+        cancelled = False
         try:
             for ev in ORCHESTRATOR.run(spec, message, owner=owner,
                                        run_id=run_id):
@@ -41,13 +44,37 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
                     repository.bump_run_agents(run_id)
                 if ev.get("kind") == "final":
                     answer = ev.get("text", "")
+                if ev.get("kind") == "cancelled":
+                    cancelled = True
                 yield sse(ev)
+        except RunCancelled:
+            cancelled = True
+            repository.add_trace(run_id, "system", "cancelled",
+                                 "Run cancelled.")
+            yield sse({"kind": "cancelled", "agent": "system",
+                       "text": "Run cancelled."})
         except Exception as e:
             failed = runtime_hint(e)
             repository.add_trace(run_id, "system", "error", failed)
             yield sse({"kind": "error", "agent": "system", "text": failed})
         finally:
-            repository.finish_run(run_id, answer)
+            repository.finish_run(run_id, answer,
+                                  status="cancelled" if cancelled else "")
+            # Free this run's save_note()/read_notes() scratch data now,
+            # rather than leaving it for registry.py's own LRU backstop --
+            # this run_id is never coming back once we're here.
+            clear_notes(run_id)
+            # The hermes CLI reports real token/cost figures per call, but
+            # they're only accumulated in-memory (runtimes.hermes._USAGE)
+            # keyed by run_id -- drain that registry once the run is over
+            # and persist the totals onto the run row.
+            usage = drain_usage(run_id)
+            if usage:
+                repository.add_run_usage(run_id, usage)
+                yield sse({"kind": "usage", "agent": "system",
+                           "text": (f"{int(usage.get('input_tokens', 0))} in / "
+                                    f"{int(usage.get('output_tokens', 0))} out tokens"),
+                           "usage": usage})
             after = _snapshot()
             produced = sorted(n for n, meta in after.items()
                               if before.get(n) != meta)

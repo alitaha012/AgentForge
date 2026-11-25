@@ -67,3 +67,25 @@ def list_teams(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
             "SELECT id,name,runtime,created FROM teams WHERE user_id=?"
             " ORDER BY created DESC", (user_id,)).fetchall()
     return [dict(r) for r in rows]
+
+
+def list_teams_with_schedule() -> List[Dict[str, Any]]:
+    """Every team, across every user -- for the scheduler's own internal
+    poll only. Never exposed through an HTTP endpoint, so there is no
+    per-user filtering here (the scheduler has to see everyone's teams to
+    know whose are due)."""
+    rows = DB.execute(
+        "SELECT id,name,user_id,spec,last_scheduled_run FROM teams"
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["spec"] = json.loads(d["spec"])
+        out.append(d)
+    return out
+
+
+def set_last_scheduled_run(tid: str, ts: float) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET last_scheduled_run=? WHERE id=?", (ts, tid))
+        DB.commit()

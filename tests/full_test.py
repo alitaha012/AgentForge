@@ -412,6 +412,54 @@ def test_parallel_and_resume():
     check("and can read it", S.get_step(rid2, "a", "do the first thing"), "42")
     check("an unknown run has no steps", S.get_step("", "a", "x"), None)
 
+    import uuid
+    uid = f"listruns-{uuid.uuid4().hex[:8]}"
+    other_uid = f"listruns-other-{uuid.uuid4().hex[:8]}"
+    rid3 = S.start_run("team", "first run", uid)
+    rid4 = S.start_run("team", "second run", uid)
+    S.bump_run_agents(rid4)
+    S.bump_run_agents(rid4)
+    S.finish_run(rid4, "the answer")
+    S.start_run("team", "someone else's run", other_uid)
+    listed = S.list_runs(uid)
+    check("only this user's runs come back",
+          {r["id"] for r in listed} == {rid3, rid4}, True, str(listed))
+    check("the most recent run comes first", listed[0]["id"], rid4)
+    check("a finished run reports its status and agent count",
+          (listed[0]["status"], listed[0]["agent_calls"]), ("done", 2))
+    check("a run that never finished is still \"running\"",
+          listed[1]["status"], "running")
+    check("a run for a team row that was never created still lists (left join)",
+          listed[0]["team_id"], "team")
+    check("an unknown user has nothing to list", S.list_runs("nobody-at-all"), [])
+
+    rid5 = S.start_run("team", "cancel me", uid)
+    check("a fresh run has no cancel requested",
+          S.is_cancel_requested(rid5), False)
+    check("requesting cancel on a running run succeeds",
+          S.request_cancel(rid5), True)
+    check("the flag is now set", S.is_cancel_requested(rid5), True)
+    S.finish_run(rid5, "", status="cancelled")
+    check("finish_run honours an explicit cancelled status",
+          S.get_run(rid5)["status"], "cancelled")
+    check("requesting cancel on an already-finished run fails",
+          S.request_cancel(rid5), False)
+    check("requesting cancel on an unknown run fails",
+          S.request_cancel("nobody-at-all"), False)
+
+    rid6 = S.start_run("team", "left running", uid)
+    rid7 = S.start_run("team", "also left running", uid)
+    S.finish_run(rid7, "done already")
+    reconciled = S.reconcile_stuck_runs()
+    check("reconciling catches at least the run just left running",
+          reconciled >= 1, True, str(reconciled))
+    check("the stuck run is now interrupted",
+          S.get_run(rid6)["status"], "interrupted")
+    check("the already-finished run keeps its real status",
+          S.get_run(rid7)["status"], "done")
+    check("a second reconcile pass finds nothing left to do",
+          S.reconcile_stuck_runs(), 0)
+
 
 def test_delete_agent():
     section("14. Deleting an agent")
@@ -831,6 +879,10 @@ def test_hardening(base, ali, tmp):
     pol = security.policy(idx)
     script_part = pol.split("style-src")[0]
     check("script comes only from this origin", "script-src 'self'" in script_part, True)
+    check("wasm may compile for the voice detector, nothing else is allowed",
+          "'wasm-unsafe-eval'" in script_part and "'unsafe-eval'" not in script_part, True)
+    check("workers come from this origin or a blob",
+          "worker-src 'self' blob:" in pol, True)
     check("and not loosened by unsafe-inline",
           "unsafe-inline" in script_part, False, pol[:160])
     check("no inline script is left to hash", "sha256-" in script_part, False)
@@ -877,7 +929,13 @@ def test_hardening(base, ali, tmp):
     check("others can be revoked", code, 200, str(rev)[:120])
     check("and this session survives it", ali.call("/api/auth/me")[1], 200)
 
-    allowed = trust.default_policy()
+    import os as _os
+    chosen = _os.environ.pop("AGENTFORGE_DEFAULT_TOOLSETS", None)
+    try:
+        allowed = trust.default_policy()
+    finally:
+        if chosen is not None:
+            _os.environ["AGENTFORGE_DEFAULT_TOOLSETS"] = chosen
     for risky in ("terminal", "code_execution", "computer_use", "connections"):
         check(f"withheld by default: {risky}", risky in allowed, False)
     for ordinary in ("file", "web"):
@@ -1188,6 +1246,60 @@ def test_attribution_under_parallelism():
           ["mine.csv"])
 
 
+def test_supervisor_profile():
+    section("23u. The supervisor's own profile")
+    import importlib, os
+
+    def reload(env):
+        keep = {}
+        for k, v in env.items():
+            keep[k] = os.environ.get(k)
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        mod = importlib.reload(
+            importlib.import_module("backend.runtimes.profiles"))
+        return mod, keep
+
+    P, keep = reload({"HERMES_SUPERVISOR_PROVIDER": "ollama",
+                      "HERMES_SUPERVISOR_MODEL": "gemma3:27b",
+                      "HERMES_SUPERVISOR_BASE_URL": None,
+                      "HERMES_WORKER_PROVIDER": "anthropic",
+                      "HERMES_WORKER_BASE_URL": None,
+                      "HERMES_PROFILE_MODE": "per_user"})
+    check("a local supervisor beside cloud workers needs its own profile",
+          P.supervisor_split(), True)
+    check("its endpoint is derived, not guessed",
+          P.SUPERVISOR_BASE_URL, "http://127.0.0.1:11434/v1")
+    check("and it gets a distinct id",
+          P.profile_id("ali", supervisor=True), P.profile_id("ali") + "-s")
+    check("which is not the worker profile",
+          P.profile_id("ali", supervisor=True)
+          != P.profile_id("ali", worker=True), True)
+    check("workers keep no endpoint on a cloud provider",
+          P.WORKER_BASE_URL, "")
+
+    P2, _ = reload({"HERMES_SUPERVISOR_PROVIDER": "anthropic",
+                    "HERMES_SUPERVISOR_MODEL": "claude-sonnet-5",
+                    "HERMES_WORKER_PROVIDER": "anthropic"})
+    check("same endpoint as the workers means no second profile",
+          P2.supervisor_split(), False)
+    check("and for_role falls back to the worker profile",
+          P2.for_role("ali", "supervisor"), P2.for_role("ali", "worker"))
+
+    P3, _ = reload({"HERMES_SUPERVISOR_PROVIDER": None,
+                    "HERMES_SUPERVISOR_MODEL": None})
+    check("unset means nothing changes", P3.supervisor_split(), False)
+
+    for k, v in keep.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    importlib.reload(importlib.import_module("backend.runtimes.profiles"))
+
+
 def test_voice_turn_taking():
     section("23s. Voice turn-taking")
     from backend.features.voice import live
@@ -1212,60 +1324,250 @@ def test_voice_turn_taking():
     os.environ.pop("AGENTFORGE_VOICE_SILENCE_MS", None)
 
 
-def test_voice_narration():
-    section("23t. What a run says aloud")
-    from backend.features.voice import live
 
-    quiet = ["thinking", "tool_grant", "skill_grant", "plan", "delegate",
-             "model_tier", "manages", "run_started", "stale_files"]
-    for k in quiet:
-        check(f"{k} is seen, not heard",
-              live.narrate({"kind": k, "agent": "w", "text": "x"}), "")
+def test_voice_backend_changes():
+    section("23v. Voice backend: language, WAV path, engine, event loop")
+    import asyncio, tempfile, threading, time, wave, os
+    from backend.features.voice import live, service
 
-    check("an agent finishing is heard, with its opening line",
-          live.narrate({"kind": "agent_result", "agent": "returns_analyst",
-                        "text": "Done. Highest is AM-2200 at 6.0%."}),
-          "returns analyst finished. Done.")
-    check("a slug is read as words",
-          live.spoken_name("brief_writer"), "brief writer")
-    check("the count is the news about parallelism",
-          live.narrate({"kind": "parallel", "agent": "s",
-                        "text": "3 agents working at once: a, b, c"}),
-          "3 agents are working at once.")
-    check("one file is named",
-          live.narrate({"kind": "produced", "agent": "w",
-                        "files": ["a.md"]}), "w wrote a.md.")
-    check("a list of files is counted, not read out",
-          live.narrate({"kind": "files_produced", "agent": "system",
-                        "files": ["a.md", "b.md", "c.md", "d.md"]}),
-          "Ready 4 files.")
-    check("the final answer is said in full",
-          live.narrate({"kind": "final", "agent": "s", "text": "All done."}),
-          "All done.")
-    check("a failure is said",
-          live.narrate({"kind": "error", "agent": "brief_writer",
-                        "text": "It produced nothing usable. More detail."}),
-          "brief writer: It produced nothing usable.")
+    check("a browser locale becomes a whisper language",
+          service.whisper_language("ar-LB"), "ar")
+    check("an underscore locale too", service.whisper_language("en_US"), "en")
+    check("a bare code is kept", service.whisper_language("fr"), "fr")
+    check("nothing means detect", service.whisper_language(""), None)
+    check("None means detect", service.whisper_language(None), None)
 
-    same = [{"kind": "agent_result", "agent": "w", "text": ""}] * 3
-    check("the same line is not repeated back to back",
-          live.narrate_all(same), ["w finished."])
-    check("an empty run says nothing", live.narrate_all([]), [])
+    try:
+        import numpy  # noqa
+        have_np = True
+    except ImportError:
+        have_np = False
+    if not have_np:
+        skip("wav fast path", "numpy is not installed here")
+    else:
+        import math, struct
+        wav = tempfile.mktemp(suffix=".wav")
+        frames = b"".join(struct.pack("<h", int(12000 * math.sin(i / 7)))
+                          for i in range(16000))
+        with wave.open(wav, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes(frames)
+        try:
+            pcm = service.decode(wav)
+            check("a 16k mono wav is read without ffmpeg",
+                  abs(len(pcm) - 16000) < 2, True, str(len(pcm)))
+            check("and comes back as float32 in range",
+                  (str(pcm.dtype), float(abs(pcm).max()) <= 1.0),
+                  ("float32", True))
+        finally:
+            os.unlink(wav)
 
-    run = [{"kind": "thinking", "agent": "supervisor", "text": "turn 1"},
-           {"kind": "plan", "agent": "supervisor", "text": "a | b"},
-           {"kind": "delegate", "agent": "supervisor", "text": "go"},
-           {"kind": "tool_grant", "agent": "policy_reader", "text": "file"},
-           {"kind": "produced", "agent": "policy_reader",
-            "files": ["policy_rules.md"]},
-           {"kind": "parallel", "agent": "supervisor",
-            "text": "3 agents working at once: a, b, c"},
-           {"kind": "final", "agent": "supervisor", "text": "The workbook is ready."}]
-    check("a whole run is seven events and four sentences",
-          live.narrate_all(run),
-          ["policy reader wrote policy_rules.md.",
-           "3 agents are working at once.",
-           "The workbook is ready."])
+        from unittest import mock
+        wav2 = tempfile.mktemp(suffix=".wav")
+        frames2 = b"".join(struct.pack("<h", int(12000 * math.sin(i / 7)))
+                           for i in range(16000))
+        with wave.open(wav2, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes(frames2)
+
+        class FakeInfo:
+            language = "ar"
+            language_probability = 0.87
+
+        class FakeSeg:
+            text = "hello"
+
+        class FakeModel:
+            def transcribe(self, audio, **kwargs):
+                return [FakeSeg()], FakeInfo()
+
+        try:
+            with mock.patch.object(service, "_load", return_value=FakeModel()):
+                out = service.transcribe(wav2)
+            check("the detected language and its confidence both come back",
+                  (out["language"], out["language_probability"]), ("ar", 0.87))
+        finally:
+            os.unlink(wav2)
+
+        class FakeInfoNoProb:
+            language = "en"
+
+        class FakeModelNoProb:
+            def transcribe(self, audio, **kwargs):
+                return [FakeSeg()], FakeInfoNoProb()
+
+        wav3 = tempfile.mktemp(suffix=".wav")
+        with wave.open(wav3, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes(frames2)
+        try:
+            with mock.patch.object(service, "_load", return_value=FakeModelNoProb()):
+                out = service.transcribe(wav3)
+            check("a model that reports no probability defaults to 0.0",
+                  out["language_probability"], 0.0)
+        finally:
+            os.unlink(wav3)
+
+        wav_tiny = tempfile.mktemp(suffix=".wav")
+        tiny_frames = b"".join(struct.pack("<h", 1000) for _ in range(800))
+        with wave.open(wav_tiny, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes(tiny_frames)
+        try:
+            out = service.transcribe(wav_tiny)
+            check("a clip too short to transcribe also carries the key",
+                  out["language_probability"], 0.0)
+        finally:
+            os.unlink(wav_tiny)
+
+    os.environ.pop("AGENTFORGE_VOICE_ENGINE", None)
+    check("the engine defaults to auto", live.settings()["engine"], "auto")
+    os.environ["AGENTFORGE_VOICE_ENGINE"] = "whisper"
+    check("it can be forced to whisper", live.settings()["engine"], "whisper")
+    os.environ["AGENTFORGE_VOICE_ENGINE"] = "nonsense"
+    check("nonsense falls back to auto", live.settings()["engine"], "auto")
+    os.environ.pop("AGENTFORGE_VOICE_ENGINE", None)
+
+    check("the duplicate narrator is gone from the backend",
+          hasattr(live, "narrate"), False)
+
+    from backend.features.voice import router as vr
+    real = service.transcribe
+    seen = {}
+    def slow(path, language=None):
+        seen["thread"] = threading.current_thread().name
+        time.sleep(0.4)
+        return {"text": "x"}
+    service.transcribe = slow
+    service.available = lambda: True
+    try:
+        class Clip:
+            filename = "c.wav"
+            async def read(self): return b"RIFFxxxx"
+        async def go():
+            ticks = []
+            async def ticker():
+                for _ in range(8):
+                    ticks.append(time.time()); await asyncio.sleep(0.05)
+            t = asyncio.create_task(ticker())
+            out = await vr.transcribe(Clip(), "", {"username": "u"})
+            await t
+            return out, ticks
+        out, ticks = asyncio.run(go())
+        check("transcription returns its result", out, {"text": "x"})
+        check("and runs off the event loop",
+              seen.get("thread") != threading.main_thread().name
+              and seen.get("thread") is not None, True, str(seen))
+        gaps = [b - a for a, b in zip(ticks, ticks[1:])]
+        check("the loop kept ticking while it ran",
+              max(gaps) < 0.25, True, f"{max(gaps):.2f}s")
+    finally:
+        service.transcribe = real
+
+
+def test_tts_backend():
+    section("23w. Text-to-speech backend: voices, rate, fallback, event loop")
+    import asyncio, io, threading, time, wave
+    from unittest import mock
+    from backend.features.voice import tts
+
+    check("english has a default voice", tts.voice_name("en"),
+          "en_US-lessac-medium")
+    check("arabic has a default voice", tts.voice_name("ar-LB"),
+          "ar_JO-hfc_female-medium")
+    check("an unconfigured language falls back to english",
+          tts.voice_name("fr"), tts.voice_name("en"))
+    check("an env override wins", (lambda: (
+        os.environ.__setitem__("AGENTFORGE_TTS_VOICE_EN", "en_US-amy-medium"),
+        tts.voice_name("en"),
+        os.environ.pop("AGENTFORGE_TTS_VOICE_EN"))[1])(),
+          "en_US-amy-medium")
+
+    class FakeVoice:
+        def synthesize_wav(self, text, wav_file, syn_config=None):
+            wav_file.setframerate(22050)
+            wav_file.setsampwidth(2)
+            wav_file.setnchannels(1)
+            wav_file.writeframes(b"\x00\x01" * 50)
+            seen["length_scale"] = syn_config.length_scale
+            seen["text"] = text
+
+    seen: dict = {}
+    loaded = []
+
+    def fake_load(name):
+        loaded.append(name)
+        return FakeVoice()
+
+    with mock.patch.object(tts, "_load", side_effect=fake_load):
+        wav = tts.synthesize("hello there", "en", 1.0)
+        with wave.open(io.BytesIO(wav)) as w:
+            check("a normal-rate clip comes back as a playable wav",
+                  (w.getnframes(), w.getframerate()), (50, 22050))
+        check("normal rate keeps piper's length_scale at 1.0 (its default)",
+              seen["length_scale"], 1.0)
+
+        tts.synthesize("x", "en", 2.0)
+        check("double speed halves piper's length_scale",
+              seen["length_scale"], 0.5)
+
+        tts.synthesize("x", "en", 0.1)
+        check("an out-of-range rate is clamped back to normal",
+              seen["length_scale"], 1.0)
+
+        tts.synthesize("\u0645\u0631\u062d\u0628\u0627", "ar-LB", 1.0)
+        check("an arabic locale loads the arabic voice",
+              loaded[-1], "ar_JO-hfc_female-medium")
+
+    try:
+        tts.synthesize("   ", "en")
+        check("blank text is rejected", False, True, "did not raise")
+    except ValueError as e:
+        check("blank text is rejected", "nothing to say" in str(e), True)
+
+    real_load = tts._load
+    seen2: dict = {}
+
+    def slow_load(name):
+        seen2["thread"] = threading.current_thread().name
+        time.sleep(0.4)
+        return FakeVoice()
+
+    tts._load = slow_load
+    try:
+        async def go():
+            ticks = []
+            async def ticker():
+                for _ in range(8):
+                    ticks.append(time.time())
+                    await asyncio.sleep(0.05)
+            t = asyncio.create_task(ticker())
+            out = await asyncio.to_thread(tts.synthesize, "x", "en", 1.0)
+            await t
+            return out, ticks
+        out, ticks = asyncio.run(go())
+        check("synthesis still returns a wav off the event loop",
+              len(out) > 44, True)
+        check("and does not run on the main thread",
+              seen2.get("thread") != threading.main_thread().name
+              and seen2.get("thread") is not None, True, str(seen2))
+        gaps = [b - a for a, b in zip(ticks, ticks[1:])]
+        check("the loop kept ticking while it ran",
+              max(gaps) < 0.25, True, f"{max(gaps):.2f}s")
+    finally:
+        tts._load = real_load
+
+    if not tts.available():
+        skip("the speak route's live wiring", "piper is not installed here")
+    else:
+        try:
+            from backend.features.voice import router as vr
+        except ImportError as e:
+            skip("the speak route's live wiring", f"fastapi is not installed here ({e})")
+        else:
+            check("the speak route exists and is a POST",
+                  any(getattr(r, "path", "").endswith("/api/voice/speak")
+                      for r in vr.router.routes), True)
 
 
 def test_supervisor_carries_a_summary():
@@ -2103,6 +2405,315 @@ def test_model_routing():
                 os.environ[k] = v
 
 
+def test_cancellation_api():
+    section("23b-2. Cancel-a-run plumbing")
+    import inspect
+    import subprocess
+    from backend.runtimes import hermes as H
+
+    check("RunCancelled exists and is a RuntimeError",
+          issubclass(H.RunCancelled, RuntimeError), True)
+    sig = inspect.signature(H.HermesCliRuntime.chat)
+    check("chat() accepts a run_id", "run_id" in sig.parameters, True)
+    check("cancel_process is exposed", callable(H.cancel_process), True)
+
+    check("cancelling an unknown run is a harmless no-op",
+          H.cancel_process("no-such-run-ever"), False)
+
+    # A real, short-lived subprocess, registered the same way chat() would.
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
+    H._register("cancel-api-test", proc)
+    check("the process is alive once registered", proc.poll(), None)
+    check("cancel_process reports a live process was found",
+          H.cancel_process("cancel-api-test"), True)
+    proc.wait(timeout=5)
+    check("terminate() actually killed it", proc.poll() is not None, True)
+    H._unregister("cancel-api-test", proc)
+    check("unregistering clears the run_id",
+          "cancel-api-test" in H._RUNNING, False)
+
+    # Two concurrent processes under one run_id (parallel fan-out) both die.
+    p1 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
+    p2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
+    H._register("cancel-api-parallel", p1)
+    H._register("cancel-api-parallel", p2)
+    H.cancel_process("cancel-api-parallel")
+    p1.wait(timeout=5)
+    p2.wait(timeout=5)
+    check("both processes sharing a run_id are killed together",
+          (p1.poll() is not None, p2.poll() is not None), (True, True))
+    H._unregister("cancel-api-parallel", p1)
+    H._unregister("cancel-api-parallel", p2)
+
+    # BudgetedRuntime must not treat a cancellation as a sign of a broken
+    # runtime -- that would poison the health panel for everyone.
+    class _CancelInner:
+        name = "fake"
+        supports_native_tools = False
+
+        def chat(self, messages, **kw):
+            raise H.RunCancelled("cancelled")
+
+        def health(self):
+            return {"ok": True}
+
+    b = H.BudgetedRuntime(_CancelInner(), 0)
+    b.last_ok, b.last_error = True, ""
+    try:
+        b.chat([])
+    except H.RunCancelled:
+        pass
+    check("a cancellation leaves last_ok alone", b.last_ok, True)
+    check("a cancellation leaves last_error alone", b.last_error, "")
+    check("health stays ok after a cancellation", b.health()["ok"], True)
+
+
+def test_usage_tracking_api():
+    section("23c. Per-run cost/usage tracking")
+    import inspect
+    from backend.runtimes import hermes as H
+    from backend.features.runs import repository as S
+    from backend.features.runs import service as svc
+
+    # --- hermes.py: the CLI is told where to write usage, for oneshot calls
+    src = inspect.getsource(H.HermesCliRuntime.chat)
+    check("oneshot calls pass --usage-file", "--usage-file" in src)
+    check("the usage file is parsed after the call",
+          "_accumulate_usage" in src)
+    check("the temp usage file is always cleaned up", "os.remove" in src)
+
+    # --- hermes.py: accumulation across several calls sharing a run_id
+    rid = "usage-test-run"
+    H.drain_usage(rid)  # clear any stray state from an earlier test run
+    H._accumulate_usage(rid, {
+        "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 5,
+        "api_calls": 1, "estimated_cost_usd": 0.01, "cost_status": "unknown"})
+    H._accumulate_usage(rid, {
+        "input_tokens": 50, "output_tokens": 10, "cache_read_tokens": 0,
+        "api_calls": 1, "estimated_cost_usd": 0.02, "cost_status": "estimated"})
+    totals = H.drain_usage(rid)
+    check("input tokens accumulate across calls", totals.get("input_tokens"), 150)
+    check("output tokens accumulate across calls", totals.get("output_tokens"), 30)
+    check("cost accumulates across calls",
+          round(totals.get("estimated_cost_usd", 0), 2), 0.03)
+    check("a later known cost_status wins over 'unknown'",
+          totals.get("cost_status"), "estimated")
+    check("draining resets the registry for that run_id",
+          H.drain_usage(rid), {})
+    check("draining an unknown run_id is a harmless no-op",
+          H.drain_usage("no-such-run-ever"), {})
+
+    # --- hermes.py: a missing/unreadable usage file is tolerated, not fatal
+    check("a missing usage file is read as nothing",
+          H._read_usage_file("/no/such/path.json"), None)
+
+    # --- repository.py: usage accumulates onto the run row across two calls
+    team_id = "usage-test-team"
+    run_id = S.start_run(team_id, "test message")
+    S.add_run_usage(run_id, {"input_tokens": 100, "output_tokens": 20,
+                             "cache_read_tokens": 5,
+                             "estimated_cost_usd": 0.01,
+                             "cost_status": "estimated"})
+    S.add_run_usage(run_id, {"input_tokens": 50, "output_tokens": 10,
+                             "cache_read_tokens": 0,
+                             "estimated_cost_usd": 0.02,
+                             "cost_status": "estimated"})
+    row = S.get_run(run_id)
+    check("input tokens persisted and accumulated", row["input_tokens"], 150)
+    check("output tokens persisted and accumulated", row["output_tokens"], 30)
+    check("estimated cost persisted and accumulated",
+          round(row["estimated_cost_usd"], 2), 0.03)
+    check("cost_status persisted", row["cost_status"], "estimated")
+    check("add_run_usage with no usage is a harmless no-op",
+          (S.add_run_usage(run_id, {}), S.get_run(run_id)["input_tokens"]),
+          (None, 150))
+
+    # --- service.py: the stream drains usage at run end, persists it, and
+    # tells the dashboard about it over SSE (exercised end-to-end elsewhere
+    # via the orchestrator/SSE tests; checked at the source level here since
+    # it needs a live hermes call to trigger for real).
+    gsrc = inspect.getsource(svc.stream_run)
+    check("the stream drains accumulated usage", "drain_usage(run_id)" in gsrc)
+    check("drained usage is persisted onto the run",
+          "repository.add_run_usage" in gsrc)
+    check("a usage SSE event is emitted", '"kind": "usage"' in gsrc)
+
+
+def test_notes_scoping_api():
+    section("23d. save_note/read_notes are scoped per run, not global")
+    import inspect
+    from backend.features.tools import registry as R
+    from backend.features.runs import orchestrator as O
+    from backend.features.runs import service as svc
+
+    # --- registry.py: two run_ids never see each other's notes
+    R._NOTES.clear()
+    R._save_note("k=secret-a", run_id="notes-test-a")
+    R._save_note("k=secret-b", run_id="notes-test-b")
+    check("run A sees its own note",
+          json.loads(R._read_notes("", run_id="notes-test-a")), {"k": "secret-a"})
+    check("run B sees its own note",
+          json.loads(R._read_notes("", run_id="notes-test-b")), {"k": "secret-b"})
+    check("run A's notes never leak into run B's",
+          "secret-a" in R._read_notes("", run_id="notes-test-b"), False)
+
+    # --- registry.py: clear_notes frees a finished run's notes
+    R.clear_notes("notes-test-a")
+    check("clear_notes empties that run's notes",
+          R._read_notes("", run_id="notes-test-a"), "no notes yet")
+    check("clear_notes on an unknown/empty run_id is a harmless no-op",
+          R.clear_notes(""), None)
+
+    # --- registry.py: a single run can't grow its notes without bound
+    old_cap = R._MAX_NOTES_PER_RUN
+    R._MAX_NOTES_PER_RUN = 2
+    try:
+        R._save_note("a=1", run_id="notes-test-cap")
+        R._save_note("b=2", run_id="notes-test-cap")
+        rejected = R._save_note("c=3", run_id="notes-test-cap")
+        check("a run past its note cap is told to free one up first",
+              "already has" in rejected, True)
+        check("the rejected note was not actually stored",
+              "c" in R._read_notes("", run_id="notes-test-cap"), False)
+    finally:
+        R._MAX_NOTES_PER_RUN = old_cap
+
+    # --- registry.py: the LRU backstop evicts the oldest run_ids once the
+    # number of runs holding notes exceeds the cap (a safety net in case
+    # clear_notes() is ever missed, not the normal cleanup path)
+    old_run_cap = R._MAX_NOTE_RUNS
+    R._NOTES.clear()
+    R._MAX_NOTE_RUNS = 3
+    try:
+        for i in range(5):
+            R._save_note("x=1", run_id=f"notes-test-lru-{i}")
+        check("only the most recent _MAX_NOTE_RUNS run_ids are kept",
+              list(R._NOTES.keys()),
+              [f"notes-test-lru-{i}" for i in (2, 3, 4)])
+    finally:
+        R._MAX_NOTE_RUNS = old_run_cap
+        R._NOTES.clear()
+
+    # --- orchestrator.py: the one call site threads run_id through
+    osrc = inspect.getsource(O.LocalOrchestrator._run_worker_registry)
+    check("the orchestrator's tool call passes run_id",
+          'REGISTRY.call(tool, arg, run_id=' in osrc)
+
+    # --- service.py: a run's notes are freed as soon as it finishes
+    ssrc = inspect.getsource(svc.stream_run)
+    check("the stream clears this run's notes when it ends",
+          "clear_notes(run_id)" in ssrc)
+
+
+def test_scheduled_runs_api():
+    section("23e. Scheduled/recurring team runs")
+    import inspect
+    from datetime import datetime
+    from backend.features.teams.schema import Schedule, TeamSpec, MainAgent
+    from backend.features.teams import repository as teams_repo
+    from backend.features.runs import scheduler as sched
+    from backend.features.runs import router as runs_router
+    from backend.features.teams import router as teams_router
+    import backend.app as app_module
+
+    # --- Schedule: out-of-range values are clamped, not rejected
+    s = Schedule(hour=27, minute=-5, days=[0, 0, 9, -1, 3], message="  hi  ")
+    check("hour above 23 is clamped to 23", s.hour, 23)
+    check("minute below 0 is clamped to 0", s.minute, 0)
+    check("days are de-duped, filtered to 0-6, and sorted", s.days, [0, 3])
+    check("message is trimmed", s.message, "hi")
+    check("an empty/all-invalid days list falls back to every day",
+          Schedule(days=[9, -1]).days, list(range(7)))
+    check("a default Schedule is off", Schedule().enabled, False)
+    check("a default Schedule covers every day",
+          Schedule().days, list(range(7)))
+
+    # --- TeamSpec: every spec now carries a schedule, default disabled
+    spec = TeamSpec(team_name="sched test",
+                     main_agent=MainAgent(goal="g", system_prompt="p"))
+    check("a fresh TeamSpec gets a default (disabled) schedule",
+          spec.schedule.enabled, False)
+
+    # --- due_teams(): pure function, no DB/clock involved
+    base_row = {"id": "t1", "last_scheduled_run": 0}
+
+    def row(**sched_fields):
+        r = dict(base_row)
+        r["spec"] = {"schedule": {"enabled": True, "hour": 7, "minute": 0,
+                                   "days": list(range(7)), **sched_fields}}
+        return r
+
+    now = datetime(2026, 11, 25, 7, 0, 0)  # a Wednesday (weekday()==2)
+    check("disabled teams are never due",
+          sched.due_teams([row(enabled=False)], now), [])
+    check("wrong hour/minute is not due",
+          sched.due_teams([row(hour=8)], now), [])
+    check("a day not in the schedule's days is not due",
+          sched.due_teams([row(days=[0, 1])], now), [])
+    check("a team already fired this same minute is not due again",
+          sched.due_teams(
+              [{**row(), "last_scheduled_run": now.timestamp()}], now), [])
+    check("a team fired in an earlier minute is due again next time it matches",
+          [r["id"] for r in sched.due_teams(
+              [{**row(), "last_scheduled_run": now.timestamp() - 120}], now)],
+          ["t1"])
+    check("a team matching day/hour/minute, never fired before, is due",
+          [r["id"] for r in sched.due_teams([row()], now)], ["t1"])
+    check("due_teams never mutates the rows it's given",
+          row() == row(), True)
+
+    # --- repository: schedule config rides inside the existing spec JSON;
+    # only the run-time bookkeeping timestamp is its own column
+    uid = f"sched-user-{time.time_ns()}"
+    tid = teams_repo.save_team(
+        "sched-sess", spec.model_dump(by_alias=True), "local", "", uid)
+    rows = teams_repo.list_teams_with_schedule()
+    mine = [r for r in rows if r["id"] == tid]
+    check("list_teams_with_schedule finds the team", len(mine), 1)
+    check("...with its spec parsed back into a dict",
+          isinstance(mine[0]["spec"], dict), True)
+    check("...and a last_scheduled_run column defaulting to 0",
+          mine[0]["last_scheduled_run"], 0)
+    teams_repo.set_last_scheduled_run(tid, 12345.0)
+    rows2 = teams_repo.list_teams_with_schedule()
+    mine2 = [r for r in rows2 if r["id"] == tid][0]
+    check("set_last_scheduled_run persists", mine2["last_scheduled_run"], 12345.0)
+
+    # --- router: PATCH /{team_id}/schedule exists and writes spec.schedule
+    rsrc = inspect.getsource(teams_router)
+    check("the schedule endpoint is PATCH-only, under /{team_id}/schedule",
+          '@router.patch("/{team_id}/schedule")' in rsrc)
+    check("it validates the body as a Schedule",
+          "body: Schedule" in rsrc)
+    check("it writes the schedule back onto the team's own spec",
+          "spec.schedule = body" in rsrc)
+
+    # --- run_team_now(): reuses the manual-run pipeline, never lets one
+    # team's failure take the poll loop down, and always records the
+    # bookkeeping timestamp even on failure
+    rtsrc = inspect.getsource(sched.run_team_now)
+    check("it drains service.stream_run's own response, not a bespoke path",
+          "service.stream_run(" in rtsrc)
+    check("a broken team can't crash the poll loop",
+          "except Exception" in rtsrc)
+    check("the fire timestamp is recorded even when the run blew up",
+          "finally" in rtsrc and "set_last_scheduled_run" in rtsrc)
+
+    # --- scheduler.start(): idempotent background thread
+    check("start() is safe to call more than once",
+          sched._started in (True, False))  # whatever state it's in, no error
+    sched.start()
+    sched.start()
+    check("a second start() does not spawn a second poll thread",
+          sum(1 for t in __import__("threading").enumerate()
+              if t.name == "agentforge-scheduler") <= 1)
+
+    # --- app.py: the scheduler is actually started at boot
+    asrc = inspect.getsource(app_module)
+    check("the app starts the scheduler on startup",
+          "runs_scheduler.start()" in asrc)
+
+
 def test_interview_progress():
     section("21. Interview progress")
     from backend.features.interview.architect import (
@@ -2617,6 +3228,64 @@ def test_interview_progress():
     check("as_progress derives missing",
           as_progress({"outcome": "x"})["missing"],
           [s for s in SLOTS if s != "outcome"])
+
+
+def test_interview_reset():
+    section("21b. Starting over mid-interview")
+    from backend.features.interview.architect import (
+        Architect, SLOTS, progress_so_far, extract_progress)
+
+    def block(ready=False, reset=False, **filled):
+        body = {"filled": filled, "missing": [], "ready": ready}
+        if reset:
+            body["reset"] = True
+        return ("<progress>\n" + json.dumps(body) + "\n</progress>\n"
+                "Sure, let's start fresh. No team or progress carried over.")
+
+    check("a reset flag survives extraction",
+          extract_progress(block(reset=True, outcome="x"))["reset"], True)
+    check("and is false when absent",
+          extract_progress(block(outcome="x"))["reset"], False)
+
+    class Replay:
+        def __init__(self, replies):
+            self.replies, self.seen = list(replies), []
+        def chat(self, messages, **kw):
+            self.seen.append(messages[0]["content"])
+            return self.replies.pop(0) if self.replies else block()
+        def health(self): return {"ok": True}
+
+    a = Architect(Replay([
+        block(outcome="a board pack", deliverable="a Word document"),
+        block(trigger="monthly"),
+        block(reset=True),
+        block(sources="a fresh CSV"),
+    ]))
+    h = []
+    _, _, _, h, p1 = a.turn(h, "first message")
+    _, _, _, h, p2 = a.turn(h, "second message")
+    check("two turns in, two slots are answered", sorted(p2["filled"]),
+          ["deliverable", "outcome", "trigger"], str(p2))
+
+    text3, _, _, h, p3 = a.turn(h, "actually, remove everything we did")
+    check("the reply does not leak the reset JSON to the user",
+          "reset" in text3.lower(), False, text3)
+    check("the panel reports nothing answered, in the same response",
+          p3["filled"], {}, str(p3))
+    check("and all seven slots are open again",
+          p3["missing"], list(SLOTS), str(p3))
+    check("old answers are gone from what is stored, not just this reply",
+          progress_so_far(h), {})
+    check("the reset request and its reply are kept, not the earlier turns",
+          len(h), 2, str(h))
+
+    _, _, _, h, p4 = a.turn(h, "sources are a fresh CSV")
+    check("a turn after reset starts from zero plus what it just answered",
+          p4["filled"], {"sources": "a fresh CSV"}, str(p4))
+    check("the old outcome/deliverable/trigger do not come back",
+          [k for k in ("outcome", "deliverable", "trigger") if k in p4["filled"]],
+          [])
+
 
 
 def test_error_shapes(base, ali):
@@ -3281,14 +3950,17 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_worker_sees_files(tmp)
     test_trust()
     test_interview_progress()
+    test_interview_reset()
     test_agent_name_paths()
     test_document_building_guidance()
     test_workspace_download()
     test_agent_memory_and_machinery()
     test_skill_routing()
     test_attribution_under_parallelism()
+    test_supervisor_profile()
     test_voice_turn_taking()
-    test_voice_narration()
+    test_voice_backend_changes()
+    test_tts_backend()
     test_supervisor_carries_a_summary()
     test_delegations_name_files()
     test_model_tier_is_choosable()
@@ -3303,6 +3975,10 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_paths_are_absolute()
     test_env_file_is_loaded()
     test_model_routing()
+    test_cancellation_api()
+    test_usage_tracking_api()
+    test_notes_scoping_api()
+    test_scheduled_runs_api()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

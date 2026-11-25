@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Set
+
+from ...config import int_env
 
 
 @dataclass
@@ -14,10 +18,10 @@ class Tool:
     name: str
     description: str
     requires: List[str] = field(default_factory=list)
-    run: Callable[[str], str] | None = None
+    run: Callable[..., str] | None = None
 
 
-def _web_search(query: str) -> str:
+def _web_search(query: str, run_id: str = "") -> str:
     searx = os.getenv("SEARX_BASE_URL")
     if searx:
         url = searx.rstrip("/") + "/search?" + urllib.parse.urlencode(
@@ -46,7 +50,7 @@ def _web_search(query: str) -> str:
     return "\n".join(out) or "no results"
 
 
-def _fetch_url(url: str) -> str:
+def _fetch_url(url: str, run_id: str = "") -> str:
     if not url.startswith(("http://", "https://")):
         return "[fetch_url: need an http(s) url]"
     req = urllib.request.Request(url, headers={"User-Agent": "agentforge/0.1"})
@@ -58,7 +62,7 @@ def _fetch_url(url: str) -> str:
     return re.sub(r"\s+", " ", body)[:8000]
 
 
-def _calculator(expr: str) -> str:
+def _calculator(expr: str, run_id: str = "") -> str:
     import ast
     import operator as op
     ops = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.Div: op.truediv,
@@ -78,21 +82,51 @@ def _calculator(expr: str) -> str:
         return f"[calculator error: {e}]"
 
 
-def _notes_store() -> Dict[str, str]:
-    return _NOTES
+# Notes are scoped per run_id, not global -- a single shared dict would mean
+# one team's scratch data is readable by every other run, team and user on
+# this process, forever (nothing ever evicted it). An OrderedDict doubles as
+# a tiny LRU over run_ids: once more runs have saved a note than
+# _MAX_NOTE_RUNS, the oldest run's notes are dropped as a backstop, in case
+# a run's own cleanup (clear_notes(), called from service.py when a run
+# finishes) is ever missed -- a hard crash, say.
+_NOTES_LOCK = threading.Lock()
+_NOTES: "OrderedDict[str, Dict[str, str]]" = OrderedDict()
+_MAX_NOTE_RUNS = int_env("AGENTFORGE_MAX_NOTE_RUNS", 200)
+_MAX_NOTES_PER_RUN = int_env("AGENTFORGE_MAX_NOTES_PER_RUN", 200)
+_MAX_NOTE_VALUE_CHARS = int_env("AGENTFORGE_MAX_NOTE_VALUE_CHARS", 2000)
 
 
-_NOTES: Dict[str, str] = {}
+def clear_notes(run_id: str) -> None:
+    """Free a run's notes as soon as it finishes, rather than leaving them
+    for the LRU backstop above to eventually get around to."""
+    if not run_id:
+        return
+    with _NOTES_LOCK:
+        _NOTES.pop(run_id, None)
 
 
-def _save_note(arg: str) -> str:
+def _save_note(arg: str, run_id: str = "") -> str:
     key, _, val = arg.partition("=")
-    _NOTES[key.strip()] = val.strip()
-    return f"saved note '{key.strip()}'"
+    key, val = key.strip(), val.strip()[:_MAX_NOTE_VALUE_CHARS]
+    with _NOTES_LOCK:
+        notes = _NOTES.setdefault(run_id, {})
+        _NOTES.move_to_end(run_id)
+        while len(_NOTES) > _MAX_NOTE_RUNS:
+            _NOTES.popitem(last=False)
+        if len(notes) >= _MAX_NOTES_PER_RUN and key not in notes:
+            return (f"[save_note: this run already has {_MAX_NOTES_PER_RUN} "
+                    "notes -- drop one before adding another]")
+        notes[key] = val
+    return f"saved note '{key}'"
 
 
-def _read_notes(_: str) -> str:
-    return json.dumps(_NOTES, ensure_ascii=False) if _NOTES else "no notes yet"
+def _read_notes(_: str, run_id: str = "") -> str:
+    with _NOTES_LOCK:
+        notes = _NOTES.get(run_id)
+        if notes:
+            _NOTES.move_to_end(run_id)
+        notes = dict(notes) if notes else {}
+    return json.dumps(notes, ensure_ascii=False) if notes else "no notes yet"
 
 
 class ToolRegistry:
@@ -184,12 +218,12 @@ class ToolRegistry:
             lines.append(f"- {t.name}: {t.description}{creds}")
         return "\n".join(lines)
 
-    def call(self, name: str, arg: str) -> str:
+    def call(self, name: str, arg: str, run_id: str = "") -> str:
         t = self._tools.get(name)
         if not t or not t.run:
             return f"[tool '{name}' not available]"
         try:
-            return t.run(arg)
+            return t.run(arg, run_id=run_id)
         except Exception as e:
             return f"[tool '{name}' failed: {e}]"
 

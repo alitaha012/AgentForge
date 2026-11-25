@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Protocol, Set
 
 from ...runtimes import profiles
+from ...runtimes.hermes import RunCancelled
 from ...security import trust
 from . import verify
 from ..teams import builder
@@ -357,14 +358,27 @@ class LocalOrchestrator:
         by_name = {a.name: a for a in self._direct_reports(spec)}
 
         for turn in range(sup.max_turns_per_run):
+            if self.deadline.expired():
+                yield _event("final", sup.name,
+                             "Stopped: the run reached its time budget before "
+                             "finishing.")
+                return
+            if store.is_cancel_requested(run_id):
+                yield _event("cancelled", sup.name, "Run cancelled.")
+                return
             yield _event("thinking", sup.name, f"turn {turn + 1}")
             sup_dir = str(workspace.ensure(owner, spec.team_name))
-            reply = self.runtime.chat(convo, temperature=0.2,
-                                      reasoning=sup.reasoning,
-                                      workdir=sup_dir,
-                                      role="worker", stage="supervisor",
-                                      profile=profiles.for_role(owner, "worker") or "",
-                                      timeout_s=sup.timeout_s, cwd=ws)
+            try:
+                reply = self.runtime.chat(convo, temperature=0.2,
+                                          reasoning=sup.reasoning,
+                                          workdir=sup_dir,
+                                          role="worker", stage="supervisor",
+                                          profile=profiles.for_role(owner, "supervisor") or "",
+                                          timeout_s=sup.timeout_s, cwd=ws,
+                                          run_id=run_id)
+            except RunCancelled:
+                yield _event("cancelled", sup.name, "Run cancelled.")
+                return
 
             ev, self._plan = _plan_event(sup.name, reply,
                                          getattr(self, "_plan", []))
@@ -536,16 +550,26 @@ class LocalOrchestrator:
                              f"time budget before this branch finished]")
                 yield _event("error", manager.name, out)
                 return out
+            if store.is_cancel_requested(getattr(self, "run_id", "")):
+                out = Failed(f"[{manager.name} stopped: the run was cancelled]")
+                yield _event("cancelled", manager.name, out)
+                return out
             yield _event("thinking", manager.name,
                          f"turn {turn + 1} of {spec.main_agent.max_turns_per_run}"
                          + (f" · {dl.spent:.0f}s elapsed" if dl else ""))
-            reply = self.runtime.chat(
-                convo, temperature=0.2, reasoning=manager.reasoning,
-                workdir=ws_dir,
-                role="worker", stage="supervisor",
-                profile=profiles.for_role(owner, "worker") or "",
-                timeout_s=manager.timeout_s, model=manager.model,
-                provider=manager.provider, cwd=ws_dir)
+            try:
+                reply = self.runtime.chat(
+                    convo, temperature=0.2, reasoning=manager.reasoning,
+                    workdir=ws_dir,
+                    role="worker", stage="supervisor",
+                    profile=profiles.for_role(owner, "supervisor") or "",
+                    timeout_s=manager.timeout_s, model=manager.model,
+                    provider=manager.provider, cwd=ws_dir,
+                    run_id=getattr(self, "run_id", ""))
+            except RunCancelled:
+                out = Failed(f"[{manager.name} stopped: the run was cancelled]")
+                yield _event("cancelled", manager.name, out)
+                return out
             _m, mgr_events, mgr_problem = _audit(
                 manager.name, reply, ws_dir, mgr_before,
                 getattr(self, "_prior", set()),
@@ -627,7 +651,12 @@ class LocalOrchestrator:
                 timeout_s=agent.timeout_s,
                 model=agent.model, provider=agent.provider,
                 cwd=ws_dir,
+                run_id=getattr(self, "run_id", ""),
             ).strip()
+        except RunCancelled:
+            out = Failed(f"[{agent.name} stopped: the run was cancelled]")
+            yield _event("cancelled", agent.name, out)
+            return out
         except Exception as e:
             out = Failed(f"[{agent.name} failed: {e}]")
             yield _event("error", agent.name, out)
@@ -664,7 +693,8 @@ class LocalOrchestrator:
         ]
         last = ""
         for _ in range(4):
-            reply = self.runtime.chat(convo, temperature=0.3)
+            reply = self.runtime.chat(convo, temperature=0.3,
+                                      run_id=getattr(self, "run_id", ""))
             call = _TOOL_CALL.search(reply)
             if not call:
                 yield _event("agent_result", agent.name, reply.strip())
@@ -674,7 +704,7 @@ class LocalOrchestrator:
                 out = f"[{tool} is not in your allowed tools: {', '.join(agent.tools)}]"
             else:
                 yield _event("tool_call", agent.name, f"{tool}({arg[:120]})", tool=tool)
-                out = REGISTRY.call(tool, arg)
+                out = REGISTRY.call(tool, arg, run_id=getattr(self, "run_id", ""))
                 yield _event("tool_result", agent.name, out[:400], tool=tool)
             convo.append({"role": "assistant", "content": reply})
             convo.append({"role": "user", "content": f"Tool result:\n{out[:4000]}"})

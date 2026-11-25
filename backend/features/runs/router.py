@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from ..auth.dependencies import current_user
 from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
+from ...runtimes.hermes import cancel_process
 from . import repository, service
 
 router = APIRouter(tags=["runs"])
@@ -44,6 +45,23 @@ def resume_run(run_id: str,
     return service.stream_run(
         spec, old["message"], user, new_id, team["name"],
         note=f"resumed from {run_id}: {reused} finished step(s) carried over")
+
+
+@router.get("/api/runs")
+def list_runs(user: dict = Depends(current_user)) -> Dict[str, Any]:
+    return {"runs": repository.list_runs(user["id"])}
+
+
+@router.post("/api/runs/{run_id}/cancel")
+def cancel_run(run_id: str,
+               user: dict = Depends(current_user)) -> Dict[str, Any]:
+    if repository.run_owner(run_id) != user["id"]:
+        raise HTTPException(404, "No such run.")
+    flagged = repository.request_cancel(run_id)
+    killed = cancel_process(run_id)
+    if not flagged and not killed:
+        return {"ok": False, "detail": "This run has already finished."}
+    return {"ok": True}
 
 
 @router.get("/api/runs/{run_id}/trace")
