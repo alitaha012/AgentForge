@@ -250,6 +250,45 @@ def delivery_info(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str,
             "last": team.get("delivery_last") or ""}
 
 
+# When the team's saved tests run by themselves. Its own columns, apart from
+# the work schedule that lives in the spec: a test schedule is about checking
+# the team, and must survive the spec being edited, restored or re-imported.
+def tests_schedule(team: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    try:
+        data = json.loads((team or {}).get("tests_schedule") or "{}")
+    except ValueError:
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def set_tests_schedule(tid: str, sched: Dict[str, Any]) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET tests_schedule=? WHERE id=?",
+                   (json.dumps(sched), tid))
+        DB.commit()
+
+
+def set_tests_last_run(tid: str, ts: float) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET tests_last_run=? WHERE id=?", (ts, tid))
+        DB.commit()
+
+
+def list_teams_with_tests_schedule() -> List[Dict[str, Any]]:
+    """Every team that has a test schedule saved, across all users -- for
+    the scheduler's own poll only, never behind an endpoint."""
+    rows = DB.execute("SELECT id,name,user_id,spec,tests_schedule,tests_last_run"
+                      " FROM teams WHERE tests_schedule != '' AND "
+                      "tests_schedule IS NOT NULL").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["spec"] = json.loads(d["spec"])
+        d["tests_schedule"] = tests_schedule(d)
+        out.append(d)
+    return out
+
+
 # Which agents pause for a human decision before they run. Its own column,
 # like the webhook/delivery settings: a regenerated or re-imported spec must
 # not silently switch a safety gate off.

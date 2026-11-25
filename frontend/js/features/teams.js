@@ -468,6 +468,7 @@ async function loadTests() {
     renderCases(null);
   }
   loadVersions();
+  loadTestSchedule();
 }
 
 function openTestsPop() {
@@ -617,6 +618,64 @@ async function restoreVersion(n) {
     loadVersions();
   } catch (e) {
     $("tst-note").textContent = e.message;
+  }
+}
+
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function fillTestSchedule(info) {
+  const i = info || { enabled: false, hour: 7, minute: 0, days: [0,1,2,3,4,5,6],
+                      notify: "failures", delivery_configured: false };
+  $("tsch-on").checked = !!i.enabled;
+  const pad = (n) => String(n).padStart(2, "0");
+  $("tsch-time").value = `${pad(i.hour)}:${pad(i.minute)}`;
+  $("tsch-notify").value = i.notify || "failures";
+  const box = $("tsch-days");
+  box.textContent = "";
+  DAY_NAMES.forEach((name, d) => {
+    const label = el("label", "", "ptt");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = String(d);
+    cb.checked = (i.days || []).includes(d);
+    label.append(cb, document.createTextNode(name));
+    box.append(label);
+  });
+  $("tsch-note").textContent = i.delivery_configured || !i.enabled ? ""
+    : "No delivery URL is set, so results stay in this list. Add one under Webhook to get a message.";
+}
+
+async function loadTestSchedule() {
+  if (!activeTeam) { fillTestSchedule(null); return; }
+  try {
+    fillTestSchedule(await (await api(`/api/teams/${activeTeam}/tests/schedule`)).json());
+  } catch {
+    fillTestSchedule(null);
+  }
+}
+
+async function saveTestSchedule() {
+  if (!activeTeam) return;
+  const btn = $("tsch-save");
+  btn.disabled = true;
+  $("tsch-note").textContent = "Saving…";
+  try {
+    const [h, m] = ($("tsch-time").value || "07:00").split(":").map(n => parseInt(n, 10));
+    const res = await jpatch(`/api/teams/${activeTeam}/tests/schedule`, {
+      enabled: $("tsch-on").checked,
+      hour: h, minute: m,
+      days: [...$("tsch-days").querySelectorAll("input:checked")].map(i => parseInt(i.value, 10)),
+      notify: $("tsch-notify").value
+    });
+    fillTestSchedule(res);
+    if (!$("tsch-note").textContent) {
+      $("tsch-note").textContent = res.enabled ? "Saved. The tests will run on schedule." : "Saved. Scheduled tests are off.";
+    }
+  } catch (e) {
+    $("tsch-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
   }
 }
 

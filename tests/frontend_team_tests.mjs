@@ -16,7 +16,8 @@ const html = `<!doctype html><button id="btn-tests"></button>
   <input id="tst-name"><textarea id="tst-message"></textarea><textarea id="tst-criteria"></textarea>
   <select id="tst-attempts"><option value="1">1</option><option value="3" selected>3</option></select>
   <span id="tst-note"></span><button id="tst-add"></button><button id="tst-from-run"></button>
-  <div id="ver-list"></div></div><div id="crew"></div><span id="right-tag"></span>`;
+  <div id="ver-list"></div>
+  <input type="checkbox" id="tsch-on"><input id="tsch-time"><div id="tsch-days"></div><select id="tsch-notify"></select><span id="tsch-note"></span><button id="tsch-save"></button></div><div id="crew"></div><span id="right-tag"></span>`;
 const dom = new JSDOM(html, { url: "http://localhost", runScripts: "dangerously" });
 const { window } = dom;
 function inject(code) {

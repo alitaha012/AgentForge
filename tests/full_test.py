@@ -3575,6 +3575,169 @@ def test_team_tests():
           [erepo.count_cases(tid), len(teams_repo.list_versions(tid)), len(erepo.list_test_runs(tid))], [0, 0, 0])
 
 
+def test_scheduled_tests():
+    section("23k. Scheduled test runs that notify")
+    import inspect
+    import json as _json
+    import threading
+    import time as _time
+    from datetime import datetime
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, TeamSpec
+    from backend.features.evals import repository as erepo
+    from backend.features.evals import runner, schedule as sch
+    from backend.features.runs import delivery, scheduler
+    import backend.app as app_module
+
+    n = sch.normalize
+    check("normalize clamps and defaults",
+          n({"enabled": 1, "hour": 99, "minute": -4, "days": [9, 2, 2, "x"], "notify": "spam"}),
+          {"enabled": True, "hour": 23, "minute": 0, "days": [2], "notify": "failures"})
+    check("no days means every day", n({"days": []})["days"], list(range(7)))
+
+    # 2026-11-25 is a Wednesday (weekday 2)
+    now = datetime(2026, 11, 25, 7, 0, 30)
+    row = lambda **k: {"id": "t", "tests_last_run": 0, **k}
+    on = {"enabled": True, "hour": 7, "minute": 0, "days": [2], "notify": "failures"}
+    check("due at the matching minute", len(sch.due([row(tests_schedule=on)], now)), 1)
+    check("not due when disabled", len(sch.due([row(tests_schedule=dict(on, enabled=False))], now)), 0)
+    check("not due on another weekday", len(sch.due([row(tests_schedule=dict(on, days=[0, 1]))], now)), 0)
+    check("not due at another minute", len(sch.due([row(tests_schedule=dict(on, minute=1))], now)), 0)
+    check("starts at most once per minute",
+          len(sch.due([row(tests_schedule=on, tests_last_run=now.replace(second=0).timestamp() + 5)], now)), 0)
+
+    sm = lambda **k: {"failed": 0, "regressions": 0, **k}
+    check("a clean run is quiet under 'failures'",
+          runner.should_notify("failures", "done", sm()), False)
+    check("a failing case notifies", runner.should_notify("failures", "done", sm(failed=1)), True)
+    check("a regression notifies", runner.should_notify("failures", "done", sm(regressions=1)), True)
+    check("'always' notifies on success", runner.should_notify("always", "done", sm()), True)
+    check("an interrupted or failed suite always notifies",
+          (runner.should_notify("failures", "interrupted", sm()), runner.should_notify("failures", "failed", sm())),
+          (True, True))
+
+    # --- receiver + team
+    got = []
+
+    class Recv(BaseHTTPRequestHandler):
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length", 0))
+            got.append((dict(self.headers), self.rfile.read(ln)))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Recv)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/hook"
+    prev = os.environ.get("AGENTFORGE_DELIVERY_ALLOW_PRIVATE")
+    os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = "1"
+    client = TestClient(app_module.app)
+    name = f"sched-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    spec = TeamSpec(team_name="sched tests", main_agent=MainAgent(goal="g", system_prompt="p" * 40))
+    tid = teams_repo.save_team("sch-sess", spec.model_dump(by_alias=True), "local", "", uid)
+    base = f"/api/teams/{tid}/tests"
+    real_start = runner.start_suite
+    try:
+        r = client.get(f"{base}/schedule")
+        check("default schedule is off", (r.status_code, r.json()["enabled"], r.json()["delivery_configured"]),
+              (200, False, False), r.text)
+        r = client.patch(f"{base}/schedule", json={"enabled": True, "hour": 7, "minute": 0, "days": [2]})
+        check("can't schedule with no tests", r.status_code, 400, r.text)
+        erepo.create_case(tid, "c1", "hello", ["contains: hi"], 1)
+        r = client.patch(f"{base}/schedule", json={"enabled": True, "hour": 7, "minute": 0,
+                                                   "days": [2], "notify": "bogus"})
+        check("a bad notify value is refused", r.status_code, 400, r.text)
+        r = client.patch(f"{base}/schedule", json={"enabled": True, "hour": 7, "minute": 0,
+                                                   "days": [2], "notify": "always"})
+        check("a schedule can be saved", (r.status_code, r.json()["enabled"], r.json()["notify"]),
+              (200, True, "always"), r.text)
+
+        # editing the spec must not touch the schedule or leak it
+        live = teams_repo.get_team(tid)["spec"]
+        teams_repo.update_team_spec(tid, dict(live, main_agent=dict(live["main_agent"], goal="other")))
+        check("editing the team keeps the test schedule",
+              client.get(f"{base}/schedule").json()["enabled"], True)
+        check("the export never carries the test schedule",
+              "tests_schedule" in _json.dumps(client.get(f"/api/teams/{tid}").json().get("spec", {})), False)
+
+        other = TestClient(app_module.app)
+        other.post("/api/auth/signup", json={"username": f"sched-x-{_time.time_ns()}",
+                                             "password": "another-strong-pw-1"})
+        check("another user can't read or change it",
+              (other.get(f"{base}/schedule").status_code, other.patch(f"{base}/schedule", json={"enabled": False}).status_code),
+              (404, 404))
+
+        # --- start_due starts a suite as 'scheduled'
+        started = []
+        runner.start_suite = lambda team_id, trigger="manual": started.append((team_id, trigger)) or "tr1"
+        wed = datetime(2026, 11, 25, 7, 0, 10)
+        check("a due suite is started", (sch.start_due(wed), started), (1, [(tid, "scheduled")]))
+        check("it isn't started twice in the same minute", sch.start_due(wed), 0)
+        check("a team with no tests is skipped, not retried",
+              (erepo.delete_case(tid, erepo.list_cases(tid)[0]["id"]), sch.start_due(datetime(2026, 11, 25, 7, 0, 20))),
+              (True, 0))
+        runner.start_suite = real_start
+
+        # --- delivery of a finished suite
+        team = teams_repo.get_team(tid)
+        check("no delivery URL means nowhere to send",
+              delivery.deliver_test_run(team, {"id": "x", "status": "done", "summary": {}, "results": []}), None)
+        r = client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url})
+        secret = r.json().get("secret", "")
+        check("schedule view sees the delivery URL", client.get(f"{base}/schedule").json()["delivery_configured"], True)
+        erepo.create_case(tid, "c1", "hello", ["contains: hi"], 1)
+        trid = erepo.start_test_run(tid, 1)
+        erepo.finish_test_run(trid, "done", {"cases": 1, "passed": 0, "failed": 1, "regressions": ["c1"],
+                                             "cost": 0.02, "version": 1},
+                             [{"name": "c1", "passed": False}])
+        del got[:]
+        runner.notify_finished(tid, trid)
+        check("a failing scheduled suite is delivered", len(got), 1)
+        body = _json.loads(got[0][1]) if got else {}
+        check("payload says what happened",
+              (body.get("event"), body.get("status"), body.get("failed"), body.get("run_id")),
+              ("tests.finished", "done", 1, trid))
+        check("payload is signed", "X-AgentForge-Signature" in (got[0][0] if got else {}), True)
+        check("payload names what failed", (body.get("failing"), "Got worse" in body.get("text", "")), (["c1"], True))
+        ok_run = erepo.start_test_run(tid, 1)
+        erepo.finish_test_run(ok_run, "done", {"cases": 1, "passed": 1, "failed": 0, "regressions": []}, [])
+        teams_repo.set_tests_schedule(tid, dict(sch.normalize({"enabled": True}), notify="failures"))
+        del got[:]
+        runner.notify_finished(tid, ok_run)
+        check("a clean suite stays quiet under 'failures'", len(got), 0)
+        teams_repo.set_tests_schedule(tid, dict(sch.normalize({"enabled": True}), notify="always"))
+        runner.notify_finished(tid, ok_run)
+        check("a clean suite is reported under 'always'", len(got), 1)
+        srv.shutdown()
+        runner.notify_finished(tid, trid)
+        check("a dead receiver never raises", True, True)
+
+        # --- wiring
+        check("the scheduler tick also starts due suites",
+              "start_due" in inspect.getsource(scheduler._tick), True)
+        check("only scheduled suites notify",
+              'trigger == "scheduled"' in inspect.getsource(runner.run_suite), True)
+    finally:
+        runner.start_suite = real_start
+        try:
+            srv.shutdown()
+        except Exception:
+            pass
+        if prev is None:
+            os.environ.pop("AGENTFORGE_DELIVERY_ALLOW_PRIVATE", None)
+        else:
+            os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = prev
+        teams_repo.delete_team(tid, uid)
+
+
 def test_interview_progress():
     section("21. Interview progress")
     from backend.features.interview.architect import (
@@ -4845,6 +5008,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_approvals_api()
     test_team_chat()
     test_team_tests()
+    test_scheduled_tests()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

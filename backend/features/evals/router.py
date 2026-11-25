@@ -9,6 +9,7 @@ from ..auth.dependencies import current_user
 from ..runs import repository as runs_repo
 from ..teams import repository as teams_repo
 from . import criteria as crit_mod
+from . import schedule as sched_mod
 from . import repository, runner
 
 # Mounted by the teams router, which supplies the /api/teams/{team_id} part.
@@ -29,6 +30,14 @@ class FromRunIn(BaseModel):
     name: str = Field(default="", max_length=80)
     criteria: List[str] = []
     attempts: int = Field(default=1, ge=1, le=5)
+
+
+class TestsScheduleIn(BaseModel):
+    enabled: bool = False
+    hour: int = 7
+    minute: int = 0
+    days: List[int] = []
+    notify: str = "failures"
 
 
 def _team(team_id: str, user: dict) -> dict:
@@ -153,6 +162,34 @@ def stop_run(team_id: str, test_run_id: str,
     if not repository.get_test_run(team_id, test_run_id):
         raise HTTPException(404, "No such test run.")
     return {"ok": repository.request_stop(test_run_id)}
+
+
+# ---- scheduled runs ---------------------------------------------------------
+
+def _schedule_view(team: dict) -> Dict[str, Any]:
+    out = sched_mod.normalize(teams_repo.tests_schedule(team))
+    out["delivery_configured"] = bool(team.get("delivery_url"))
+    return out
+
+
+@router.get("/tests/schedule")
+def get_schedule(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    return _schedule_view(_team(team_id, user))
+
+
+@router.patch("/tests/schedule")
+def set_schedule(team_id: str, body: TestsScheduleIn,
+                 user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Run the saved tests on a timetable. Results go to the team's
+    delivery URL; without one they are still kept in the test history."""
+    _team(team_id, user)
+    if body.notify not in sched_mod.NOTIFY_CHOICES:
+        raise HTTPException(400, "notify must be one of: "
+                                 + ", ".join(sched_mod.NOTIFY_CHOICES))
+    if body.enabled and not repository.count_cases(team_id):
+        raise HTTPException(400, "Add at least one test before scheduling them.")
+    teams_repo.set_tests_schedule(team_id, sched_mod.normalize(body.model_dump()))
+    return _schedule_view(teams_repo.get_team(team_id, user["id"]))
 
 
 # ---- version history --------------------------------------------------------

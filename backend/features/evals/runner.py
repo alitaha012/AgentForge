@@ -136,8 +136,36 @@ def summarise(results: List[Dict[str, Any]], version: int,
     return summary
 
 
+def should_notify(policy: str, status: str, summary: Dict[str, Any]) -> bool:
+    """Whether a finished scheduled suite is worth a message. A suite that
+    could not finish at all always is: silence there would hide the very
+    thing the schedule exists to catch."""
+    if status in ("failed", "interrupted"):
+        return True
+    if policy == "always":
+        return True
+    return bool(summary.get("failed") or summary.get("regressions"))
+
+
+def notify_finished(team_id: str, test_run_id: str) -> None:
+    """Tell the team's delivery URL how a scheduled suite went. Never
+    raises: a dead receiver must not undo the suite's own result."""
+    try:
+        from ..runs import delivery
+        team = teams_repo.get_team(team_id)
+        run = repository.get_test_run(team_id, test_run_id)
+        if not team or not run:
+            return
+        policy = (teams_repo.tests_schedule(team) or {}).get("notify", "failures")
+        if should_notify(policy, run["status"], run["summary"]):
+            delivery.deliver_test_run(team, run)
+    except Exception:
+        pass
+
+
 def run_suite(team_id: str, test_run_id: str,
-              judge: Optional[Callable[[str, str, str], Tuple[bool, str]]] = None) -> None:
+              judge: Optional[Callable[[str, str, str], Tuple[bool, str]]] = None,
+              trigger: str = "manual") -> None:
     """Run every case, saving progress after each attempt so a page that is
     watching sees results arrive. Never raises: whatever happens, the suite
     ends in a final state."""
@@ -181,10 +209,13 @@ def run_suite(team_id: str, test_run_id: str,
         status = "failed"
         summary = {"version": version, "error": str(e)[:300],
                    "cases": len(results)}
+    summary["trigger"] = trigger
     repository.finish_test_run(test_run_id, status, summary, results)
+    if trigger == "scheduled":
+        notify_finished(team_id, test_run_id)
 
 
-def start_suite(team_id: str) -> Optional[str]:
+def start_suite(team_id: str, trigger: str = "manual") -> Optional[str]:
     """Begin a suite in the background. Returns its id, or None when this
     team already has one running."""
     if repository.active_test_run(team_id):
@@ -192,6 +223,7 @@ def start_suite(team_id: str) -> Optional[str]:
     team = teams_repo.get_team(team_id)
     version = teams_repo.snapshot_version(team_id, team["spec"], "tested")
     tid = repository.start_test_run(team_id, version)
-    threading.Thread(target=run_suite, args=(team_id, tid), daemon=True,
+    threading.Thread(target=run_suite, args=(team_id, tid, None, trigger),
+                     daemon=True,
                      name=f"agentforge-tests-{tid}").start()
     return tid

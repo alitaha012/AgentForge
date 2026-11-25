@@ -302,6 +302,16 @@
   <button class="row" id="tst-add" type="button">Add test</button>
   <button class="row" id="tst-from-run" type="button">Save the last run as a test</button>
   <div class="sep"></div>
+  <label class="ptt"><input type="checkbox" id="tsch-on">Run these tests automatically</label>
+  <input type="time" id="tsch-time" value="07:00" aria-label="Time of day" style="margin:0 0 4px">
+  <div id="tsch-days"></div>
+  <select id="tsch-notify" aria-label="When to send a message">
+    <option value="failures">Send a message only when something fails</option>
+    <option value="always">Send a message after every run</option>
+  </select>
+  <span id="tsch-note" class="label" role="status"></span>
+  <button class="row" id="tsch-save" type="button">Save schedule</button>
+  <div class="sep"></div>
   <div class="label">Earlier versions of this team</div>
   <div id="ver-list"></div>
 </div>

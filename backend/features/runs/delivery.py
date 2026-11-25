@@ -157,6 +157,62 @@ def build_payload(team: Dict[str, Any], run: Dict[str, Any],
     }
 
 
+def build_test_payload(team: Dict[str, Any], test_run: Dict[str, Any]) -> Dict[str, Any]:
+    """The message for a finished test suite: what ran, what failed, what
+    got worse, in one line a person can read in a chat app."""
+    sm = test_run.get("summary") or {}
+    status = test_run.get("status") or ""
+    name = team.get("name") or "team"
+    failing = [r["name"] for r in (test_run.get("results") or [])
+               if not r.get("passed")]
+    if status in ("failed", "interrupted"):
+        text = f"Tests for {name} could not finish ({status})."
+        if sm.get("error"):
+            text += f" {sm['error']}"
+    else:
+        text = (f"Tests for {name}: {sm.get('passed', 0)}/{sm.get('cases', 0)} "
+                f"passed.")
+        if sm.get("regressions"):
+            text += " Got worse: " + ", ".join(sm["regressions"]) + "."
+        if failing:
+            text += " Failing: " + ", ".join(failing) + "."
+        if sm.get("fixed"):
+            text += " Got better: " + ", ".join(sm["fixed"]) + "."
+    text = text[:SUMMARY_CHARS]
+    return {
+        "event": "tests.finished",
+        "text": text,
+        "content": text,
+        "team_id": team.get("id"),
+        "team_name": name,
+        "run_id": test_run.get("id"),
+        "test_run_id": test_run.get("id"),
+        "status": status,
+        "version": sm.get("version"),
+        "cases": sm.get("cases"),
+        "passed": sm.get("passed"),
+        "failed": sm.get("failed"),
+        "pass_rate": sm.get("pass_rate"),
+        "regressions": sm.get("regressions") or [],
+        "fixed": sm.get("fixed") or [],
+        "failing": failing,
+        "cost_usd": sm.get("cost"),
+        "seconds": sm.get("seconds"),
+        "started_at": _iso(test_run.get("started")),
+        "finished_at": _iso(test_run.get("finished")),
+    }
+
+
+def deliver_test_run(team: Dict[str, Any], test_run: Dict[str, Any]) -> Optional[bool]:
+    """Post a finished suite to the team's delivery URL. None = no delivery
+    URL is set up, so there is nowhere to send it."""
+    if not team.get("delivery_url") or not team.get("delivery_secret"):
+        return None
+    ok, detail = _send(team, build_test_payload(team, test_run))
+    teams_repo.set_delivery_last(team["id"], _stamp(ok, detail))
+    return ok
+
+
 def _post_once(url: str, body: bytes, headers: Dict[str, str]) -> Tuple[int, str]:
     """One POST, connection pinned to a validated address, no redirects.
     Returns (status, ""), or (0, reason) when it never got an HTTP answer."""

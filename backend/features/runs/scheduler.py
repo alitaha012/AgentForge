@@ -128,6 +128,13 @@ def _tick() -> None:
     rows = teams_repo.list_teams_with_schedule()
     for row in due_teams(rows, datetime.now()):
         run_team_now(row)
+    # Test suites have their own timetable; imported here because the
+    # evals package itself uses this module to start the runs it tests.
+    try:
+        from ..evals import schedule as test_schedule
+        test_schedule.start_due()
+    except Exception:
+        pass
 
 
 def _loop() -> None:

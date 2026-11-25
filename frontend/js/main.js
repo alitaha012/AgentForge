@@ -52,6 +52,7 @@ $("tst-add").onclick = addTestCase;
 $("tst-from-run").onclick = saveRunAsTest;
 $("tst-run").onclick = runTests;
 $("tst-stop").onclick = stopTests;
+$("tsch-save").onclick = saveTestSchedule;
 $("whk-rotate").onclick = rotateWebhook;
 $("whk-copy").onclick = copyWebhookCommand;
 $("whk-save-msg").onclick = saveWebhookMessage;
