@@ -23,3 +23,8 @@ class WebhookMessageIn(BaseModel):
     # still work -- it falls back to the team's saved webhook_message,
     # and from there to the team's own goal.
     message: Optional[str] = None
+
+
+class DeliveryIn(BaseModel):
+    # Empty / missing url means "turn result delivery off".
+    url: Optional[str] = None

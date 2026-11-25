@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from ...security import ratelimit
 from ..auth.dependencies import current_user
 from ..auth.service import token_hash
-from ..runs import scheduler
+from ..runs import delivery, scheduler
+from ..runs import repository as runs_repo
 from . import repository
-from .models import WebhookMessageIn
+from .models import DeliveryIn, WebhookMessageIn
 from .router import team_or_404
 
 router = APIRouter(prefix="/api/teams/{team_id}/webhook", tags=["webhook"])
@@ -58,6 +59,33 @@ def set_webhook_message(team_id: str, body: WebhookMessageIn,
     return {"message": body.message or ""}
 
 
+def _authenticate(team_id: str, authorization: str) -> Dict[str, Any]:
+    """Shared bearer-token check for every public webhook endpoint (trigger
+    and result polling). Constant-time compare against the stored hash,
+    per-team rate limit, and one generic 404 for every kind of rejection."""
+    bucket = f"webhook:{team_id}"
+    wait = ratelimit.locked_for(bucket)
+    if wait > 0:
+        raise HTTPException(429, f"Too many attempts. Try again in {int(wait) + 1}s.",
+                            headers={"Retry-After": str(int(wait) + 1)})
+
+    team = repository.get_team(team_id)  # no user_id filter: the caller has no session
+    presented = (authorization or "")
+    if presented.lower().startswith("bearer "):
+        presented = presented[7:]
+    presented = presented.strip()
+
+    valid = bool(
+        team and team.get("webhook_enabled") and team.get("webhook_token_hash")
+        and presented
+        and hmac.compare_digest(token_hash(presented), team["webhook_token_hash"]))
+    if not valid:
+        ratelimit.note_failure(bucket, "webhook")
+        raise HTTPException(404, "No such webhook.")
+    ratelimit.clear(bucket)
+    return team
+
+
 @router.post("/trigger", status_code=202)
 async def trigger_webhook(team_id: str, request: Request,
                           authorization: str = Header(default="")) -> Dict[str, Any]:
@@ -79,26 +107,7 @@ async def trigger_webhook(team_id: str, request: Request,
     common case of "just fire it" -- only a JSON body with a non-empty
     "message" field is ever used, and anything else is silently ignored
     in favor of the team's own configured message."""
-    bucket = f"webhook:{team_id}"
-    wait = ratelimit.locked_for(bucket)
-    if wait > 0:
-        raise HTTPException(429, f"Too many attempts. Try again in {int(wait) + 1}s.",
-                            headers={"Retry-After": str(int(wait) + 1)})
-
-    team = repository.get_team(team_id)  # no user_id filter: the caller has no session
-    presented = (authorization or "")
-    if presented.lower().startswith("bearer "):
-        presented = presented[7:]
-    presented = presented.strip()
-
-    valid = bool(
-        team and team.get("webhook_enabled") and team.get("webhook_token_hash")
-        and presented
-        and hmac.compare_digest(token_hash(presented), team["webhook_token_hash"]))
-    if not valid:
-        ratelimit.note_failure(bucket, "webhook")
-        raise HTTPException(404, "No such webhook.")
-    ratelimit.clear(bucket)
+    team = _authenticate(team_id, authorization)
 
     override = ""
     try:
@@ -118,3 +127,74 @@ async def trigger_webhook(team_id: str, request: Request,
         # the caller's fault, and not something a retry will fix.
         raise HTTPException(409, "This team can't be run right now.")
     return {"ok": True, "run_id": run_id}
+
+
+@router.get("/runs/{run_id}")
+def poll_run(run_id: str, team_id: str,
+             authorization: str = Header(default="")) -> Dict[str, Any]:
+    """Public, bearer-token authenticated: lets whoever fired the webhook
+    fetch the outcome with the same token. Only runs of THIS team are ever
+    visible, and a run of another team looks exactly like a missing one."""
+    team = _authenticate(team_id, authorization)
+    run = runs_repo.get_run(run_id)
+    if not run or run.get("team_id") != team_id:
+        raise HTTPException(404, "No such run.")
+    payload = delivery.build_payload(team, run)
+    payload["finished"] = bool(run.get("finished"))
+    for k in ("text", "content", "event"):
+        payload.pop(k, None)
+    return payload
+
+
+# ---- result delivery (owner-only management) ------------------------------
+
+@router.get("/delivery")
+def delivery_status(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    team_or_404(team_id, user)
+    return repository.delivery_info(team_id, user["id"])
+
+
+@router.patch("/delivery")
+def update_delivery(team_id: str, body: DeliveryIn,
+                 user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Set or clear the delivery URL. A new secret is generated (and
+    returned once) whenever a URL is set where none existed; changing the
+    URL alone keeps the existing secret. An empty url turns delivery off."""
+    team = team_or_404(team_id, user)
+    url = (body.url or "").strip()
+    if not url:
+        repository.set_delivery(team_id, "", None)
+        return {"url": "", "configured": False, "last": ""}
+    err = delivery.check_url(url)
+    if err:
+        raise HTTPException(400, err)
+    secret = None
+    if not team.get("delivery_secret"):
+        secret = secrets.token_urlsafe(32)
+    repository.set_delivery(team_id, url, secret)
+    out = repository.delivery_info(team_id, user["id"])
+    if secret:
+        out["secret"] = secret
+    return out
+
+
+@router.post("/delivery/rotate")
+def rotate_delivery_secret(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    team = team_or_404(team_id, user)
+    if not team.get("delivery_url"):
+        raise HTTPException(400, "Set a delivery URL first.")
+    secret = secrets.token_urlsafe(32)
+    repository.set_delivery(team_id, team["delivery_url"], secret)
+    return {"secret": secret}
+
+
+@router.post("/delivery/test")
+def test_delivery(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    team = team_or_404(team_id, user)
+    if not team.get("delivery_url") or not team.get("delivery_secret"):
+        raise HTTPException(400, "Set a delivery URL first.")
+    err = delivery.check_url(team["delivery_url"])
+    if err:
+        raise HTTPException(400, err)
+    ok, detail = delivery.send_test(team)
+    return {"ok": ok, "detail": detail}

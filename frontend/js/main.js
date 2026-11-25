@@ -49,6 +49,9 @@ $("whk-rotate").onclick = rotateWebhook;
 $("whk-copy").onclick = copyWebhookCommand;
 $("whk-save-msg").onclick = saveWebhookMessage;
 $("whk-disable").onclick = disableWebhook;
+$("dlv-save").onclick = saveDelivery;
+$("dlv-test").onclick = testDelivery;
+$("dlv-rotate").onclick = rotateDeliverySecret;
 
 $("btn-del-team").onclick = async () => {
   if (!activeTeam || runBusy) return;

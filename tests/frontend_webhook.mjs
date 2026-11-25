@@ -23,6 +23,8 @@ const html = `<!doctype html><div id="runbar">
     <button id="whk-save-msg">Save message</button>
     <button id="whk-rotate">Generate new URL</button>
     <button id="whk-disable">Disable</button>
+    <input id="dlv-url"><div id="dlv-reveal" hidden><textarea id="dlv-secret"></textarea></div>
+    <span id="dlv-status"></span><span id="dlv-note"></span>
   </div>
 </div>`;
 
@@ -121,8 +123,8 @@ console.log("\n=== loading status on open ===");
   togglePopCalls = [];
   await ev("openWebhookPop()");
   await tick();
-  check("opening with an active team fetches that team's own status",
-    apiCalls, ["/api/teams/t1/webhook"]);
+  check("opening with an active team fetches that team's own status (and its delivery status)",
+    apiCalls, ["/api/teams/t1/webhook", "/api/teams/t1/webhook/delivery"]);
   check("...and toggles the popover open",
     togglePopCalls.length, 1);
 }

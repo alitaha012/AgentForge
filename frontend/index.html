@@ -252,6 +252,20 @@
   <button class="row" id="whk-save-msg" type="button">Save message</button>
   <button class="row" id="whk-rotate" type="button">Generate new URL</button>
   <button class="danger" id="whk-disable" type="button">Disable</button>
+  <div class="sep"></div>
+  <div class="label">Send each run's result to this URL (Slack, Discord, Zapier, n8n or your own server)</div>
+  <input id="dlv-url" type="url" placeholder="https://…" autocomplete="off"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
+  <div id="dlv-reveal" hidden>
+    <div class="label">Signing secret — shown once, copy it now</div>
+    <textarea id="dlv-secret" rows="1" readonly
+             style="width:100%;box-sizing:border-box;margin:0 0 4px"></textarea>
+  </div>
+  <span id="dlv-status" class="label"></span>
+  <span id="dlv-note" class="label"></span>
+  <button class="row" id="dlv-save" type="button">Save URL</button>
+  <button class="row" id="dlv-test" type="button">Send a test</button>
+  <button class="row" id="dlv-rotate" type="button">New signing secret</button>
 </div>
 
 <div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">

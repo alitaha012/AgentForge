@@ -30,6 +30,9 @@ def team_detail(team_id: str, user: dict = Depends(current_user)) -> Dict[str, A
     # leave the server, so strip it rather than rely on that alone.
     team = dict(team_or_404(team_id, user))
     team.pop("webhook_token_hash", None)
+    # The delivery signing secret is stored in plaintext (it has to be, to
+    # sign), so it must never ride along in any team response.
+    team.pop("delivery_secret", None)
     return team
 
 

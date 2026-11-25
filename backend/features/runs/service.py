@@ -75,6 +75,15 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
                            "text": (f"{int(usage.get('input_tokens', 0))} in / "
                                     f"{int(usage.get('output_tokens', 0))} out tokens"),
                            "usage": usage})
+            # Tell the team's delivery URL (if it has one) that the run
+            # ended. Runs on its own thread, after the totals are saved so
+            # the payload carries real cost figures, and never raises: a
+            # dead receiver must not touch the run's own stream.
+            try:
+                from . import delivery
+                delivery.deliver_in_background(run_id)
+            except Exception:
+                pass
             after = _snapshot()
             produced = sorted(n for n, meta in after.items()
                               if before.get(n) != meta)

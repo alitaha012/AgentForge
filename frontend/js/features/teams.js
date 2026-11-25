@@ -107,12 +107,84 @@ function fillWebhookStatus(info) {
   $("whk-note").textContent = "";
 }
 
+function fillDelivery(info) {
+  const i = info || { url: "", configured: false, last: "" };
+  $("dlv-url").value = i.url || "";
+  $("dlv-reveal").hidden = true;
+  $("dlv-note").textContent = "";
+  $("dlv-status").textContent = i.configured
+    ? (i.last ? `Last delivery: ${i.last}` : "On — results are sent when a run ends")
+    : "Off — no delivery URL";
+}
+
 async function loadWebhookStatus() {
-  if (!activeTeam) { fillWebhookStatus(null); return; }
+  if (!activeTeam) { fillWebhookStatus(null); fillDelivery(null); return; }
   try {
     fillWebhookStatus(await (await api(`/api/teams/${activeTeam}/webhook`)).json());
   } catch {
     fillWebhookStatus(null);
+  }
+  try {
+    fillDelivery(await (await api(`/api/teams/${activeTeam}/webhook/delivery`)).json());
+  } catch {
+    fillDelivery(null);
+  }
+}
+
+function showSecret(secret) {
+  $("dlv-secret").value = secret;
+  $("dlv-reveal").hidden = false;
+}
+
+async function saveDelivery() {
+  if (!activeTeam) return;
+  const btn = $("dlv-save");
+  btn.disabled = true;
+  $("dlv-note").textContent = "Saving…";
+  try {
+    const res = await jpatch(`/api/teams/${activeTeam}/webhook/delivery`,
+                             { url: $("dlv-url").value.trim() });
+    fillDelivery(res);
+    if (res.secret) showSecret(res.secret);
+    $("dlv-note").textContent = res.configured
+      ? (res.secret ? "Saved. Copy the secret now — it won't be shown again." : "Saved.")
+      : "Delivery turned off.";
+  } catch (e) {
+    $("dlv-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function testDelivery() {
+  if (!activeTeam) return;
+  const btn = $("dlv-test");
+  btn.disabled = true;
+  $("dlv-note").textContent = "Sending…";
+  try {
+    const res = await jpost(`/api/teams/${activeTeam}/webhook/delivery/test`, {});
+    $("dlv-note").textContent = res.ok ? `Test delivered (${res.detail}).`
+                                       : `Test failed: ${res.detail}`;
+  } catch (e) {
+    $("dlv-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function rotateDeliverySecret() {
+  if (!activeTeam) return;
+  const btn = $("dlv-rotate");
+  btn.disabled = true;
+  $("dlv-note").textContent = "Generating…";
+  try {
+    const res = await jpost(`/api/teams/${activeTeam}/webhook/delivery/rotate`, {});
+    showSecret(res.secret);
+    $("dlv-note").textContent = "Copy the new secret now — the old one no longer works.";
+  } catch (e) {
+    $("dlv-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
   }
 }
 

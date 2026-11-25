@@ -2871,8 +2871,214 @@ def test_webhook_api():
     trsrc = inspect.getsource(whk_router.trigger_webhook)
     check("the trigger endpoint takes no current_user dependency",
           "Depends(current_user)" not in trsrc, True, trsrc)
+    check("the trigger authenticates through the shared bearer-token helper",
+          "_authenticate(" in trsrc)
+    authsrc = inspect.getsource(whk_router._authenticate)
+    check("the helper takes no current_user dependency",
+          "Depends(current_user)" not in authsrc)
     check("it compares the presented token in constant time",
-          "hmac.compare_digest" in trsrc)
+          "hmac.compare_digest" in authsrc)
+
+
+def test_delivery_api():
+    section("23g. Result delivery (completion callbacks)")
+    import hashlib
+    import hmac as _hmac
+    import inspect
+    import json as _json
+    import os
+    import threading
+    import time as _time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, TeamSpec
+    from backend.features.runs import delivery, repository as runs_repo
+    from backend.features.runs import service as runs_service
+    from backend.security import ratelimit
+    import backend.app as app_module
+
+    # --- a tiny local receiver that records what it is sent
+    got, mode = [], {"status": 200}
+
+    class Recv(BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            got.append((self.path, dict(self.headers), self.rfile.read(n)))
+            self.send_response(mode["status"])
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Recv)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/hook"
+
+    client = TestClient(app_module.app)
+    name = f"dlv-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    spec = TeamSpec(team_name="delivery test",
+                    main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
+    tid = teams_repo.save_team("dlv-sess", spec.model_dump(by_alias=True), "local", "", uid)
+
+    prev = os.environ.pop("AGENTFORGE_DELIVERY_ALLOW_PRIVATE", None)
+    try:
+        # --- SSRF: private/loopback/odd URLs are refused by default
+        for bad in ("http://127.0.0.1/x", "http://169.254.169.254/latest",
+                    "http://10.0.0.5/x", "http://[::1]/x", "ftp://example.com/x",
+                    "http://user:pw@example.com/x", "file:///etc/passwd", ""):
+            check(f"unsafe URL refused: {bad!r}", bool(delivery.check_url(bad)), True)
+        r = client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": "http://127.0.0.1/x"})
+        check("the API refuses a loopback delivery URL", r.status_code, 400, r.text)
+
+        os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = "1"
+
+        # --- owner API
+        st = client.get(f"/api/teams/{tid}/webhook/delivery").json()
+        check("delivery is off by default", st.get("configured"), False)
+        r = client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url})
+        check("setting a URL succeeds", r.status_code, 200, r.text)
+        secret = r.json().get("secret", "")
+        check("the secret is shown once on first set", len(secret) > 20, True)
+        check("the stored secret matches", teams_repo.get_team(tid)["delivery_secret"], secret)
+        again = client.get(f"/api/teams/{tid}/webhook/delivery").json()
+        check("status never carries the secret", "secret" in again, False)
+        det = client.get(f"/api/teams/{tid}").json()
+        check("team detail never leaks the secret",
+              ("delivery_secret" in det, secret in _json.dumps(det)), (False, False))
+        r2 = client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url + "?b=1"})
+        check("changing the URL keeps the secret (none returned)", "secret" in r2.json(), False)
+        client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url})
+
+        other = TestClient(app_module.app)
+        other.post("/api/auth/signup", json={"username": f"dlv-x-{_time.time_ns()}",
+                                             "password": "another-strong-pw-1"})
+        check("another user can't read or change delivery",
+              (other.get(f"/api/teams/{tid}/webhook/delivery").status_code,
+               other.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url}).status_code,
+               other.post(f"/api/teams/{tid}/webhook/delivery/test").status_code), (404, 404, 404))
+
+        # --- test send: signed, correct headers
+        got.clear()
+        r = client.post(f"/api/teams/{tid}/webhook/delivery/test")
+        check("test send reports ok", (r.status_code, r.json().get("ok")), (200, True), r.text)
+        check("the receiver got exactly one POST", len(got), 1)
+        path, hdr, body = got[0]
+        hdr = {k.lower(): v for k, v in hdr.items()}
+        ts = hdr.get("x-agentforge-timestamp", "")
+        want = "sha256=" + _hmac.new(secret.encode(), ts.encode() + b"." + body,
+                                     hashlib.sha256).hexdigest()
+        check("the signature verifies with the shared secret",
+              hdr.get("x-agentforge-signature"), want)
+        pl = _json.loads(body)
+        check("payload is a test event with Slack/Discord text fields",
+              (pl["event"], bool(pl["text"]), pl["text"] == pl["content"]), ("test", True, True))
+        check("the last-delivery status is recorded",
+              client.get(f"/api/teams/{tid}/webhook/delivery").json()["last"].startswith("delivered"), True)
+
+        # --- a finished run is delivered with answer, status and usage
+        rid = runs_repo.start_run(tid, "hello", uid)
+        runs_repo.finish_run(rid, "the final answer")
+        runs_repo.add_run_usage(rid, {"input_tokens": 10, "output_tokens": 5,
+                                      "estimated_cost_usd": 0.01})
+        got.clear()
+        check("deliver_run reports success", delivery.deliver_run(rid), True)
+        pl = _json.loads(got[0][2])
+        check("run payload carries id, team, answer, status",
+              (pl["run_id"], pl["team_name"], pl["answer"], pl["status"], pl["event"]),
+              (rid, teams_repo.get_team(tid)["name"], "the final answer", "done", "run.finished"))
+        check("run payload carries usage", pl["usage"]["output_tokens"], 5)
+
+        # --- failure handling: 4xx stops at once, 5xx retries, last status says failed
+        mode["status"] = 404
+        got.clear()
+        ok, detail = delivery._send(teams_repo.get_team(tid), {"event": "x", "run_id": "r"},
+                                    attempts=(0, 0, 0))
+        check("a 4xx is not retried", (ok, len(got)), (False, 1), detail)
+        mode["status"] = 500
+        got.clear()
+        ok, detail = delivery._send(teams_repo.get_team(tid), {"event": "x", "run_id": "r"},
+                                    attempts=(0, 0, 0))
+        check("a 5xx is retried", (ok, len(got)), (False, 3), detail)
+        mode["status"] = 200
+        dead = HTTPServer(("127.0.0.1", 0), Recv)
+        dead_port = dead.server_address[1]
+        dead.server_close()
+        teams_repo.set_delivery(tid, f"http://127.0.0.1:{dead_port}/x", None)
+        check("an unreachable receiver fails quietly",
+              delivery._send(teams_repo.get_team(tid), {"event": "x"}, attempts=(0,))[0], False)
+        check("deliver_run never raises", delivery.deliver_run("no-such-run"), None)
+        teams_repo.set_delivery(tid, url, None)
+
+        # --- redirects are never followed
+        class Redir(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(302)
+                self.send_header("Location", url)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        rsrv = HTTPServer(("127.0.0.1", 0), Redir)
+        threading.Thread(target=rsrv.serve_forever, daemon=True).start()
+        teams_repo.set_delivery(tid, f"http://127.0.0.1:{rsrv.server_address[1]}/r", None)
+        got.clear()
+        ok, _ = delivery._send(teams_repo.get_team(tid), {"event": "x"}, attempts=(0,))
+        check("a redirect is not followed", (ok, len(got)), (False, 0))
+        rsrv.shutdown()
+        teams_repo.set_delivery(tid, url, None)
+
+        # --- the run stream hooks delivery in, off the stream's own thread
+        src = inspect.getsource(runs_service)
+        check("stream_run schedules delivery after usage is saved",
+              src.index("add_run_usage") < src.index("deliver_in_background"), True)
+
+        # --- token-authenticated polling of a run's result
+        tok = client.post(f"/api/teams/{tid}/webhook/rotate").json()["token"]
+        ratelimit.clear(f"webhook:{tid}")
+        H = {"Authorization": f"Bearer {tok}"}
+        r = client.get(f"/api/teams/{tid}/webhook/runs/{rid}", headers=H)
+        check("polling with the token returns the run", r.status_code, 200, r.text)
+        j = r.json()
+        check("poll result has answer, status and finished flag",
+              (j["answer"], j["status"], j["finished"]), ("the final answer", "done", True))
+        check("poll result carries no delivery internals",
+              any(k in j for k in ("text", "content", "delivery_secret")), False)
+        spec2 = TeamSpec(team_name="other team",
+                         main_agent=MainAgent(goal="g", system_prompt="p" * 40))
+        tid2 = teams_repo.save_team("dlv-sess2", spec2.model_dump(by_alias=True), "local", "", uid)
+        rid2 = runs_repo.start_run(tid2, "x", uid)
+        r = client.get(f"/api/teams/{tid}/webhook/runs/{rid2}", headers=H)
+        check("another team's run looks like a missing one", r.status_code, 404)
+        r = client.get(f"/api/teams/{tid}/webhook/runs/{rid}", headers={"Authorization": "Bearer nope"})
+        check("a wrong token can't poll", r.status_code, 404)
+        ratelimit.clear(f"webhook:{tid}")
+        r = client.get(f"/api/teams/{tid}/webhook/runs/{rid}")
+        check("no token can't poll", r.status_code, 404)
+        ratelimit.clear(f"webhook:{tid}")
+
+        # --- rotate + clear
+        r = client.post(f"/api/teams/{tid}/webhook/delivery/rotate")
+        new = r.json().get("secret", "")
+        check("rotating returns a new secret",
+              (r.status_code, new != secret, teams_repo.get_team(tid)["delivery_secret"]),
+              (200, True, new))
+        r = client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": ""})
+        t = teams_repo.get_team(tid)
+        check("clearing removes URL, secret and last status",
+              (t["delivery_url"], t["delivery_secret"], t["delivery_last"]), ("", None, ""))
+        check("with no URL, deliver_run does nothing", delivery.deliver_run(rid), None)
+    finally:
+        srv.shutdown()
+        if prev is None:
+            os.environ.pop("AGENTFORGE_DELIVERY_ALLOW_PRIVATE", None)
+        else:
+            os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = prev
 
 
 def test_interview_progress():
@@ -4141,6 +4347,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_notes_scoping_api()
     test_scheduled_runs_api()
     test_webhook_api()
+    test_delivery_api()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

@@ -133,3 +133,41 @@ def webhook_info(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, 
     return {"enabled": bool(team.get("webhook_enabled")),
             "configured": bool(team.get("webhook_token_hash")),
             "message": team.get("webhook_message") or ""}
+
+
+# Result delivery (outbound callback) config, same reasoning as the webhook
+# columns above: its own columns, never inside the exportable spec. Unlike the
+# inbound token, the signing secret has to be stored in plaintext -- we must
+# be able to compute an HMAC with it on every delivery -- so it is only ever
+# handed to the owner (on set/rotate) and stripped from every team response.
+
+def set_delivery(tid: str, url: str, secret: Optional[str]) -> None:
+    """Set (or clear, with url="") the delivery URL. A secret is only
+    replaced when one is passed; clearing the URL also clears the secret."""
+    with LOCK:
+        if not url:
+            DB.execute("UPDATE teams SET delivery_url='', delivery_secret=NULL,"
+                       " delivery_last='' WHERE id=?", (tid,))
+        elif secret is not None:
+            DB.execute("UPDATE teams SET delivery_url=?, delivery_secret=? "
+                       "WHERE id=?", (url, secret, tid))
+        else:
+            DB.execute("UPDATE teams SET delivery_url=? WHERE id=?", (url, tid))
+        DB.commit()
+
+
+def set_delivery_last(tid: str, text: str) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET delivery_last=? WHERE id=?",
+                   (text[:300], tid))
+        DB.commit()
+
+
+def delivery_info(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Owner-facing status. Never includes the signing secret."""
+    team = get_team(tid, user_id)
+    if team is None:
+        return None
+    return {"url": team.get("delivery_url") or "",
+            "configured": bool(team.get("delivery_url")),
+            "last": team.get("delivery_last") or ""}
