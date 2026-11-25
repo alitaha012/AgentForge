@@ -195,6 +195,12 @@ def reconcile_stuck_runs() -> int:
     """Called once on startup. A run still marked "running" at process start
     cannot really be running -- the process that was driving it is gone --
     so it is relabelled rather than left to poll forever in a dashboard."""
+    # A test suite cut off by the same restart is closed off here too.
+    try:
+        from ..evals import repository as _evals
+        _evals.reconcile_stuck()
+    except Exception:
+        pass
     with LOCK:
         cur = DB.execute(
             "UPDATE runs SET status='interrupted', finished=COALESCE(finished,?)"

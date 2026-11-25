@@ -199,6 +199,7 @@
       <button class="ghost" id="btn-schedule">Schedule</button>
       <button class="ghost" id="btn-webhook">Webhook</button>
       <button class="ghost" id="btn-approvals">Approvals</button>
+      <button class="ghost" id="btn-tests">Tests</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
     </div>
@@ -275,6 +276,34 @@
   <span id="apr-status" class="label"></span>
   <span id="apr-note" class="label"></span>
   <button class="row" id="apr-save" type="button">Save</button>
+</div>
+
+<div class="pop" id="tests-pop" hidden role="menu" aria-label="Team tests"
+     style="max-height:75vh;overflow:auto;min-width:340px">
+  <div class="label">Check that this team still does its job after you change it</div>
+  <span id="tst-status" class="label"></span>
+  <div id="tst-list"></div>
+  <button class="row" id="tst-run" type="button">Run all tests</button>
+  <button class="danger" id="tst-stop" type="button" hidden>Stop</button>
+  <div id="tst-results"></div>
+  <div class="sep"></div>
+  <div class="label">Add a test</div>
+  <input id="tst-name" type="text" maxlength="80" placeholder="Name"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
+  <textarea id="tst-message" rows="2" placeholder="Message to send the team"
+            style="width:100%;box-sizing:border-box;margin:0 0 4px"></textarea>
+  <textarea id="tst-criteria" rows="3"
+            placeholder="What the answer must satisfy, one per line. Plain sentences are graded by a model. Or: contains: …  not contains: …  regex: …  file: …  max cost: 0.05  max seconds: 60"
+            style="width:100%;box-sizing:border-box;margin:0 0 4px"></textarea>
+  <label class="ptt">Tries per run
+    <select id="tst-attempts"><option value="1">1</option><option value="3">3</option><option value="5">5</option></select>
+  </label>
+  <span id="tst-note" class="label" role="status"></span>
+  <button class="row" id="tst-add" type="button">Add test</button>
+  <button class="row" id="tst-from-run" type="button">Save the last run as a test</button>
+  <div class="sep"></div>
+  <div class="label">Earlier versions of this team</div>
+  <div id="ver-list"></div>
 </div>
 
 <div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">

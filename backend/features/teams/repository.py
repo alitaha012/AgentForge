@@ -20,10 +20,83 @@ def save_team(sid: str, spec: Dict[str, Any], runtime: str, runtime_ref: str,
     return tid
 
 
-def update_team_spec(tid: str, spec: Dict[str, Any]) -> None:
+def _setup_key(spec: Dict[str, Any]) -> str:
+    """What makes two team setups the same: everything but the schedule,
+    which changes for reasons unrelated to how the team behaves."""
+    return json.dumps({k: v for k, v in (spec or {}).items() if k != "schedule"},
+                      sort_keys=True, ensure_ascii=False)
+
+
+def snapshot_version(tid: str, spec: Dict[str, Any], note: str = "") -> int:
+    """Remember this setup and return its version number. A setup equal to
+    the newest snapshot is not stored twice."""
+    with LOCK:
+        last = DB.execute("SELECT version, spec FROM team_versions WHERE "
+                          "team_id=? ORDER BY version DESC LIMIT 1",
+                          (tid,)).fetchone()
+        if last and _setup_key(json.loads(last["spec"])) == _setup_key(spec):
+            return last["version"]
+        n = (last["version"] if last else 0) + 1
+        DB.execute("INSERT INTO team_versions (id,team_id,version,spec,created,"
+                   "note) VALUES (?,?,?,?,?,?)",
+                   (nid(), tid, n, json.dumps(spec, ensure_ascii=False),
+                    time.time(), note))
+        DB.commit()
+        return n
+
+
+def list_versions(tid: str) -> List[Dict[str, Any]]:
+    rows = DB.execute("SELECT version, created, note FROM team_versions "
+                      "WHERE team_id=? ORDER BY version DESC", (tid,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_version(tid: str, version: int) -> Optional[Dict[str, Any]]:
+    row = DB.execute("SELECT version, spec, created, note FROM team_versions "
+                     "WHERE team_id=? AND version=?", (tid, version)).fetchone()
+    if not row:
+        return None
+    out = dict(row)
+    out["spec"] = json.loads(out["spec"])
+    return out
+
+
+def current_version(tid: str, spec: Dict[str, Any]) -> Optional[int]:
+    """The version number of the live setup, if it has been snapshotted."""
+    key = _setup_key(spec)
+    for r in DB.execute("SELECT version, spec FROM team_versions WHERE "
+                        "team_id=? ORDER BY version DESC", (tid,)):
+        if _setup_key(json.loads(r["spec"])) == key:
+            return r["version"]
+    return None
+
+
+def update_team_spec(tid: str, spec: Dict[str, Any], note: str = "") -> None:
+    # Keep the setup being replaced, so an edit can be undone.
+    old = DB.execute("SELECT spec FROM teams WHERE id=?", (tid,)).fetchone()
+    if old and old["spec"]:
+        try:
+            before = json.loads(old["spec"])
+            if _setup_key(before) != _setup_key(spec):
+                snapshot_version(tid, before, note or "before an edit")
+        except ValueError:
+            pass
     DB.execute("UPDATE teams SET spec=? WHERE id=?",
                (json.dumps(spec, ensure_ascii=False), tid))
     DB.commit()
+
+
+def restore_version(tid: str, version: int) -> Optional[Dict[str, Any]]:
+    """Put an earlier setup back. The live setup is kept first, so the
+    restore itself can be undone, and the live schedule is left alone."""
+    target = get_version(tid, version)
+    live = get_team(tid)
+    if not target or not live:
+        return None
+    spec = dict(target["spec"])
+    spec["schedule"] = (live["spec"] or {}).get("schedule", spec.get("schedule"))
+    update_team_spec(tid, spec, note=f"before restoring version {version}")
+    return spec
 
 
 def get_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -51,6 +124,10 @@ def delete_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, i
                                  (rid,)).rowcount or 0
             steps += DB.execute("DELETE FROM run_steps WHERE run_id=?",
                                 (rid,)).rowcount or 0
+        for rid in runs:
+            DB.execute("DELETE FROM approvals WHERE run_id=?", (rid,))
+        for table in ("team_versions", "test_cases", "test_runs"):
+            DB.execute(f"DELETE FROM {table} WHERE team_id=?", (tid,))
         DB.execute("DELETE FROM runs WHERE team_id=?", (tid,))
         DB.execute("DELETE FROM teams WHERE id=?", (tid,))
         DB.commit()

@@ -53,6 +53,25 @@ CREATE TABLE IF NOT EXISTS approvals (
   status TEXT, note TEXT, edited TEXT, created REAL, decided REAL
 );
 CREATE INDEX IF NOT EXISTS ix_approvals_run ON approvals(run_id);
+-- Team test suites. A snapshot of the team's agent setup is kept whenever it
+-- changes (so a bad edit can be rolled back and a test score can say which
+-- setup earned it); test cases are saved messages with pass criteria; a test
+-- run is one pass over a team's cases, with its results as JSON.
+CREATE TABLE IF NOT EXISTS team_versions (
+  id TEXT PRIMARY KEY, team_id TEXT, version INTEGER, spec TEXT,
+  created REAL, note TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_versions_team ON team_versions(team_id, version);
+CREATE TABLE IF NOT EXISTS test_cases (
+  id TEXT PRIMARY KEY, team_id TEXT, name TEXT, message TEXT,
+  criteria TEXT, attempts INTEGER, created REAL
+);
+CREATE INDEX IF NOT EXISTS ix_cases_team ON test_cases(team_id);
+CREATE TABLE IF NOT EXISTS test_runs (
+  id TEXT PRIMARY KEY, team_id TEXT, version INTEGER, status TEXT,
+  started REAL, finished REAL, summary TEXT, results TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_testruns_team ON test_runs(team_id, started);
 -- Failed sign-in attempts, kept per bucket (a username, or an address).
 -- On disk rather than in memory so a restart is not a way to clear a
 -- lockout, and so the admin can see that one happened at all.

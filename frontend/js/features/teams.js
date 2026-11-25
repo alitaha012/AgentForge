@@ -382,3 +382,241 @@ function closeApproval(ev) {
     status.textContent = ev.status === "expired" ? "Expired — the agent was skipped." : (ev.text || "");
   }
 }
+
+
+// ---- team tests and version history ---------------------------------------
+
+let testPoll = null;
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function renderCases(data) {
+  const box = $("tst-list");
+  box.textContent = "";
+  const cases = (data && data.cases) || [];
+  const last = ((data && data.runs) || [])[0];
+  for (const c of cases) {
+    const row = el("div", "", "row");
+    row.style.cssText = "justify-content:space-between;gap:8px";
+    const label = el("span", `${c.name} · ${c.criteria.length} check(s)` +
+                             (c.attempts > 1 ? ` · ${c.attempts} tries` : ""));
+    const del = el("button", "Remove", "danger");
+    del.type = "button";
+    del.onclick = () => deleteTestCase(c.id);
+    row.append(label, del);
+    box.append(row);
+  }
+  $("tst-status").textContent = cases.length
+    ? `${cases.length} test(s)` + (last && last.summary && last.summary.cases
+        ? ` · last run: ${last.summary.passed}/${last.summary.cases} passed` : "")
+    : "No tests yet — save a run below, or add one";
+  $("tst-run").disabled = !cases.length || !!(data && data.active);
+}
+
+function renderTestRun(run) {
+  const box = $("tst-results");
+  box.textContent = "";
+  if (!run) return;
+  const sm = run.summary || {};
+  const running = run.status === "running" || run.status === "stopping";
+  const done = (run.results || []).length;
+  box.append(el("div", running
+    ? `Running… ${done} test(s) started`
+    : sm.error ? `The tests could not finish: ${sm.error}`
+    : `${sm.passed}/${sm.cases} passed · $${(sm.cost || 0).toFixed(4)} · ${Math.round(sm.seconds || 0)}s` +
+      (run.status === "stopped" ? " · stopped early" : ""), "label"));
+  if (sm.regressions && sm.regressions.length) {
+    box.append(el("div", "Got worse: " + sm.regressions.join(", "), "label"));
+  }
+  if (sm.fixed && sm.fixed.length) {
+    box.append(el("div", "Got better: " + sm.fixed.join(", "), "label"));
+  }
+  for (const r of run.results || []) {
+    const head = el("div", `${r.passed ? "Passed" : "Failed"} · ${r.name} · ` +
+                            `${r.passes}/${r.attempts.length} tries ok (needs ${r.needed})`);
+    box.append(head);
+    if (!r.passed) {
+      const bad = new Set();
+      for (const a of r.attempts) {
+        if (a.error) bad.add(a.error);
+        for (const c of a.criteria) if (!c.ok) bad.add(`${c.criterion} — ${c.detail}`);
+      }
+      for (const b of bad) box.append(el("div", "  ✗ " + b, "label"));
+    }
+  }
+}
+
+async function loadTests() {
+  if (!activeTeam) { renderCases(null); renderTestRun(null); return; }
+  try {
+    const data = await (await api(`/api/teams/${activeTeam}/tests`)).json();
+    renderCases(data);
+    const show = data.active || (data.runs[0] && data.runs[0].id);
+    if (show) {
+      const run = await (await api(`/api/teams/${activeTeam}/tests/runs/${show}`)).json();
+      renderTestRun(run);
+      if (data.active) pollTestRun(data.active);
+    } else {
+      renderTestRun(null);
+    }
+  } catch {
+    renderCases(null);
+  }
+  loadVersions();
+}
+
+function openTestsPop() {
+  if (!activeTeam) return;
+  loadTests();
+  togglePop($("tests-pop"), $("btn-tests"));
+}
+
+function parseCriteria(text) {
+  return text.split("\n").map(l => l.trim()).filter(Boolean);
+}
+
+async function addTestCase() {
+  if (!activeTeam) return;
+  const btn = $("tst-add");
+  btn.disabled = true;
+  $("tst-note").textContent = "Saving…";
+  try {
+    await jpost(`/api/teams/${activeTeam}/tests/cases`, {
+      name: $("tst-name").value.trim(),
+      message: $("tst-message").value.trim(),
+      criteria: parseCriteria($("tst-criteria").value),
+      attempts: parseInt($("tst-attempts").value, 10) || 1
+    });
+    $("tst-name").value = $("tst-message").value = $("tst-criteria").value = "";
+    $("tst-note").textContent = "Test added.";
+    loadTests();
+  } catch (e) {
+    $("tst-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function saveRunAsTest() {
+  if (!activeTeam) return;
+  if (typeof lastRunId === "undefined" || !lastRunId) {
+    $("tst-note").textContent = "Run the team once first, then save that run as a test.";
+    return;
+  }
+  $("tst-note").textContent = "Saving…";
+  try {
+    const res = await jpost(`/api/teams/${activeTeam}/tests/cases/from-run`, {
+      run_id: lastRunId,
+      criteria: parseCriteria($("tst-criteria").value),
+      attempts: parseInt($("tst-attempts").value, 10) || 1
+    });
+    $("tst-note").textContent = res.default_criteria
+      ? "Saved with a general check. Add specific checks by removing it and adding the test yourself."
+      : "Saved.";
+    loadTests();
+  } catch (e) {
+    $("tst-note").textContent = e.message;
+  }
+}
+
+async function deleteTestCase(id) {
+  if (!activeTeam) return;
+  try {
+    await api(`/api/teams/${activeTeam}/tests/cases/${id}`, { method: "DELETE" });
+    loadTests();
+  } catch (e) {
+    $("tst-note").textContent = e.message;
+  }
+}
+
+async function runTests() {
+  if (!activeTeam) return;
+  const btn = $("tst-run");
+  btn.disabled = true;
+  $("tst-note").textContent = "Starting…";
+  try {
+    const res = await jpost(`/api/teams/${activeTeam}/tests/run`, {});
+    $("tst-note").textContent = `Running ${res.runs} run(s)…`;
+    pollTestRun(res.test_run_id);
+  } catch (e) {
+    $("tst-note").textContent = e.message;
+    btn.disabled = false;
+  }
+}
+
+function pollTestRun(id) {
+  clearInterval(testPoll);
+  $("tst-stop").hidden = false;
+  $("tst-stop").dataset.id = id;
+  const tick = async () => {
+    try {
+      const run = await (await api(`/api/teams/${activeTeam}/tests/runs/${id}`)).json();
+      renderTestRun(run);
+      if (run.status !== "running" && run.status !== "stopping") {
+        clearInterval(testPoll);
+        $("tst-stop").hidden = true;
+        $("tst-run").disabled = false;
+        $("tst-note").textContent = "";
+        loadVersions();
+      }
+    } catch {
+      clearInterval(testPoll);
+    }
+  };
+  testPoll = setInterval(tick, 2000);
+  tick();
+}
+
+async function stopTests() {
+  const id = $("tst-stop").dataset.id;
+  if (!activeTeam || !id) return;
+  try {
+    await jpost(`/api/teams/${activeTeam}/tests/runs/${id}/stop`, {});
+    $("tst-note").textContent = "Stopping after the current run…";
+  } catch (e) {
+    $("tst-note").textContent = e.message;
+  }
+}
+
+async function loadVersions() {
+  const box = $("ver-list");
+  box.textContent = "";
+  if (!activeTeam) return;
+  try {
+    const data = await (await api(`/api/teams/${activeTeam}/versions`)).json();
+    for (const v of data.versions || []) {
+      const row = el("div", "", "row");
+      row.style.cssText = "justify-content:space-between;gap:8px";
+      const when = new Date(v.created * 1000).toLocaleString();
+      row.append(el("span", `v${v.version}${v.version === data.current ? " (current)" : ""} · ${when}` +
+                            (v.note ? ` · ${v.note}` : "")));
+      if (v.version !== data.current) {
+        const b = el("button", "Restore", "row");
+        b.type = "button";
+        b.onclick = () => restoreVersion(v.version);
+        row.append(b);
+      }
+      box.append(row);
+    }
+    if (!(data.versions || []).length) box.append(el("span", "No earlier versions yet", "label"));
+  } catch { /* history is a convenience; testing still works */ }
+}
+
+async function restoreVersion(n) {
+  if (!activeTeam) return;
+  $("tst-note").textContent = `Restoring v${n}…`;
+  try {
+    await jpost(`/api/teams/${activeTeam}/versions/${n}/restore`, {});
+    $("tst-note").textContent = `Restored v${n}. The previous setup is kept in the list.`;
+    loadRunCrew();
+    loadVersions();
+  } catch (e) {
+    $("tst-note").textContent = e.message;
+  }
+}
+

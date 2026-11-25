@@ -3336,8 +3336,243 @@ def test_team_chat():
           inspect.getsource(runs_router.run_team).index("recent_turns")
           < inspect.getsource(runs_router.run_team).index("start_run"), True)
     check("automatic runs are marked so they never become chat history",
-          'source="auto"' in inspect.getsource(scheduler.fire_team), True)
+          'source: str = "auto"' in inspect.getsource(scheduler.fire_team), True)
     check("the history length is configurable", "AGENTFORGE_CHAT_HISTORY" in inspect.getsource(runs_router), True)
+
+
+def test_team_tests():
+    section("23j. Team test suites and version history")
+    import inspect
+    import time as _time
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec
+    from backend.features.evals import criteria as crit
+    from backend.features.evals import repository as erepo
+    from backend.features.evals import runner
+    from backend.features.runs import orchestrator as orch
+    from backend.features.runs import repository as runs_repo
+    import backend.app as app_module
+
+    # --- criteria lines
+    p = crit.parse
+    check("plain checks are recognised",
+          [p(l)["kind"] for l in ("contains: a", "Not Contains: b", "regex: x+", "file: r.md",
+                                  "max cost: 0.05", "max seconds: 60", "Gives a clear answer")],
+          ["contains", "not contains", "regex", "file", "max cost", "max seconds", "judge"])
+    for bad in ("", "contains:", "regex: (", "max cost: free", "max seconds: -3"):
+        try:
+            p(bad)
+            check(f"bad criterion refused: {bad!r}", "accepted", "refused")
+        except ValueError:
+            check(f"bad criterion refused: {bad!r}", True, True)
+    try:
+        crit.parse_all([])
+        check("no criteria is refused", "accepted", "refused")
+    except ValueError:
+        check("no criteria is refused", True, True)
+    try:
+        crit.parse_all(["a"] * (crit.MAX_LINES + 1))
+        check("too many criteria are refused", "accepted", "refused")
+    except ValueError:
+        check("too many criteria are refused", True, True)
+    run = {"created": 100.0, "finished": 130.0, "estimated_cost_usd": 0.02}
+    ev = lambda line, ans="The refund policy is 30 days. 2025-01-02", prod="": crit.evaluate(
+        crit.parse(line), run, "q", ans, prod, lambda r, a, c: (True, "ok"))[0]
+    check("contains ignores case", (ev("contains: REFUND policy"), ev("contains: warranty")), (True, False))
+    check("not contains", (ev("not contains: warranty"), ev("not contains: refund")), (True, False))
+    check("regex", (ev(r"regex: \d{4}-\d{2}-\d{2}"), ev(r"regex: ^zzz")), (True, False))
+    check("file looks at what the run produced", (ev("file: report.md", prod="made report.md"), ev("file: report.md")), (True, False))
+    check("max seconds", (ev("max seconds: 60"), ev("max seconds: 10")), (True, False))
+    check("max cost", (ev("max cost: 0.05"), ev("max cost: $0.01")), (True, False))
+    nocost = crit.evaluate(crit.parse("max cost: 1"), {"estimated_cost_usd": None}, "q", "a", "", None)
+    check("a cost limit can't pass when no cost was reported", nocost[0], False)
+    check("a sentence goes to the grader", ev("It is polite"), True)
+    check("with no grader a sentence fails", crit.evaluate(crit.parse("It is polite"), run, "q", "a", "", None)[0], False)
+    check("a clear PASS verdict", crit.read_verdict("VERDICT: PASS\nREASON: it does"), (True, "it does"))
+    check("a clear FAIL verdict", crit.read_verdict("verdict: fail\nreason: no"), (False, "no"))
+    check("an unclear verdict fails", crit.read_verdict("looks good to me")[0], False)
+
+    # --- version history
+    client = TestClient(app_module.app)
+    name = f"evals-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    spec = TeamSpec(team_name="evals test",
+                    main_agent=MainAgent(goal="g", system_prompt="p" * 40),
+                    sub_agents=[SubAgent(name="analyst", role="analyses", system_prompt="s" * 40)])
+    tid = teams_repo.save_team("ev-sess", spec.model_dump(by_alias=True), "local", "", uid)
+    other = TestClient(app_module.app)
+    other.post("/api/auth/signup", json={"username": f"evals-x-{_time.time_ns()}",
+                                         "password": "another-strong-pw-1"})
+
+    check("no versions yet", client.get(f"/api/teams/{tid}/versions").json()["versions"], [])
+    sched = {"enabled": True, "hour": 5, "minute": 0, "days": [0], "message": "x"}
+    client.patch(f"/api/teams/{tid}/schedule", json=sched)
+    check("changing only the schedule makes no version",
+          client.get(f"/api/teams/{tid}/versions").json()["versions"], [])
+    live = teams_repo.get_team(tid)["spec"]
+    edited = dict(live)
+    edited["main_agent"] = dict(live["main_agent"], goal="a different goal")
+    teams_repo.update_team_spec(tid, edited)
+    vs = client.get(f"/api/teams/{tid}/versions").json()["versions"]
+    check("an edit keeps the setup it replaced", [v["version"] for v in vs], [1])
+    check("the older setup is the one stored",
+          teams_repo.get_version(tid, 1)["spec"]["main_agent"]["goal"], "g")
+    teams_repo.update_team_spec(tid, edited)
+    check("saving the same setup again adds nothing", len(teams_repo.list_versions(tid)), 1)
+    check("the live setup is not yet a numbered version", teams_repo.current_version(tid, edited), None)
+    check("another user can't see the history", other.get(f"/api/teams/{tid}/versions").status_code, 404)
+    r = client.post(f"/api/teams/{tid}/versions/1/restore")
+    check("restoring works", (r.status_code, r.json().get("restored")), (200, 1), r.text)
+    back = teams_repo.get_team(tid)["spec"]
+    check("the old setup is back", back["main_agent"]["goal"], "g")
+    check("the live schedule survived the restore", back["schedule"]["hour"], 5)
+    check("the setup that was live is kept, so a restore can be undone",
+          [teams_repo.get_version(tid, n)["spec"]["main_agent"]["goal"] for n in (1, 2)], ["g", "a different goal"])
+    check("restoring an unknown version is a 404", client.post(f"/api/teams/{tid}/versions/99/restore").status_code, 404)
+
+    # --- cases API
+    base = f"/api/teams/{tid}/tests"
+    check("no tests yet", client.get(base).json()["cases"], [])
+    r = client.post(f"{base}/cases", json={"name": "greets", "message": "hello",
+                                           "criteria": ["contains: hi", "Is friendly"], "attempts": 3})
+    check("a test can be added", (r.status_code, r.json()["criteria"], r.json()["attempts"]),
+          (201, ["contains: hi", "Is friendly"], 3), r.text)
+    cid = r.json()["id"]
+    check("a test needs criteria", client.post(f"{base}/cases", json={"name": "x", "message": "m"}).status_code, 400)
+    check("a bad criterion is explained",
+          "pattern" in client.post(f"{base}/cases", json={"name": "x", "message": "m", "criteria": ["regex: ("]}).json()["detail"], True)
+    check("attempts are limited", client.post(f"{base}/cases", json={"name": "x", "message": "m", "criteria": ["a"], "attempts": 9}).status_code, 422)
+    check("another user can't see or add tests",
+          (other.get(base).status_code, other.post(f"{base}/cases", json={"name": "x", "message": "m", "criteria": ["a"]}).status_code), (404, 404))
+    r = client.patch(f"{base}/cases/{cid}", json={"name": "greets", "message": "hello there",
+                                                  "criteria": ["contains: hi"], "attempts": 1})
+    check("a test can be edited", (r.status_code, r.json()["message"]), (200, "hello there"), r.text)
+    done_run = runs_repo.start_run(tid, "what is the refund policy?", uid)
+    runs_repo.finish_run(done_run, "30 days")
+    r = client.post(f"{base}/cases/from-run", json={"run_id": done_run})
+    check("a finished run becomes a test", (r.status_code, r.json()["message"], r.json()["default_criteria"]),
+          (201, "what is the refund policy?", True), r.text)
+    check("a run from elsewhere is refused", client.post(f"{base}/cases/from-run", json={"run_id": "nope"}).status_code, 404)
+    extra = client.post(f"{base}/cases/from-run", json={"run_id": done_run}).json()["id"]
+    check("a test can be deleted", client.delete(f"{base}/cases/{extra}").status_code, 200)
+    check("deleting twice is a 404", client.delete(f"{base}/cases/{extra}").status_code, 404)
+
+    # --- running a suite, with the team's runs faked
+    answers = {"hello there": "Hi! Nice to meet you.", "what is the refund policy?": "30 days"}
+    fired = []
+
+    def fake_fire(row, message, note, source="auto"):
+        fired.append((message, source))
+        rid = runs_repo.start_run(row["id"], message, row["user_id"], source=source)
+        runs_repo.finish_run(rid, answers.get(message, "?"))
+        runs_repo.add_run_usage(rid, {"input_tokens": 5, "output_tokens": 5, "estimated_cost_usd": 0.01})
+        return rid
+
+    real_fire, real_judge = runner.scheduler.fire_team, runner.make_judge
+    runner.scheduler.fire_team = fake_fire
+    runner.make_judge = lambda: (lambda req, ans, claim: ("hi" in ans.lower() or "30" in ans, "stub"))
+    try:
+        client.patch(f"{base}/cases/{cid}", json={"name": "greets", "message": "hello there",
+                                                  "criteria": ["contains: hi", "Is friendly"], "attempts": 3})
+        r = client.post(f"{base}/run")
+        check("a suite starts", (r.status_code, r.json().get("runs")), (202, 4), r.text)
+        trid = r.json()["test_run_id"]
+        for _ in range(100):
+            res = client.get(f"{base}/runs/{trid}").json()
+            if res["status"] != "running":
+                break
+            _time.sleep(0.1)
+        check("it finishes", res["status"], "done", str(res.get("summary")))
+        sm = res["summary"]
+        check("every case ran every attempt, as a test run",
+              (len(fired), {src for _, src in fired}), (4, {"test"}))
+        check("summary counts cases and cost",
+              (sm["cases"], sm["passed"], sm["failed"], round(sm["cost"], 2)), (2, 2, 0, 0.04))
+        check("the suite is tied to a team version", sm["version"] >= 1, True)
+        check("two of three attempts are needed", [e["needed"] for e in res["results"]][0], 2)
+        check("each attempt links to its run and criteria",
+              (bool(res["results"][0]["attempts"][0]["run_id"]), len(res["results"][0]["attempts"][0]["criteria"])), (True, 2))
+        check("test runs are not chat history",
+              [q for q, _ in runs_repo.recent_turns(tid, uid)], ["what is the refund policy?"])
+
+        # a worse team: the answer no longer says hi -> that case regresses
+        answers["hello there"] = "Go away."
+        trid2 = client.post(f"{base}/run").json()["test_run_id"]
+        for _ in range(100):
+            res2 = client.get(f"{base}/runs/{trid2}").json()
+            if res2["status"] != "running":
+                break
+            _time.sleep(0.1)
+        sm2 = res2["summary"]
+        check("a regression is named", (sm2["regressions"], sm2["fixed"], sm2["failed"]), (["greets"], [], 1))
+        check("the previous run is compared", (sm2["previous_id"], sm2["previous_pass_rate"]), (trid, 1.0))
+        answers["hello there"] = "Hi!"
+        trid3 = client.post(f"{base}/run").json()["test_run_id"]
+        for _ in range(100):
+            res3 = client.get(f"{base}/runs/{trid3}").json()
+            if res3["status"] != "running":
+                break
+            _time.sleep(0.1)
+        check("a fix is named", res3["summary"]["fixed"], ["greets"])
+        check("history lists the runs, newest first",
+              [x["id"] for x in client.get(f"{base}/runs").json()["runs"]], [trid3, trid2, trid])
+        check("another user can't read results", other.get(f"{base}/runs/{trid}").status_code, 404)
+
+        # one at a time, and stopping
+        slow_started = {"n": 0}
+
+        def slow_fire(row, message, note, source="auto"):
+            slow_started["n"] += 1
+            _time.sleep(0.4)
+            return fake_fire(row, message, note, source)
+
+        runner.scheduler.fire_team = slow_fire
+        t4 = client.post(f"{base}/run").json()["test_run_id"]
+        check("a second suite is refused while one runs", client.post(f"{base}/run").status_code, 409)
+        check("restoring is refused while tests run", client.post(f"/api/teams/{tid}/versions/1/restore").status_code, 409)
+        check("stop is accepted", client.post(f"{base}/runs/{t4}/stop").json()["ok"], True)
+        for _ in range(100):
+            res4 = client.get(f"{base}/runs/{t4}").json()
+            if res4["status"] not in ("running", "stopping"):
+                break
+            _time.sleep(0.1)
+        check("a stopped suite ends as stopped, with unfinished tests failed",
+              (res4["status"], res4["summary"]["failed"] >= 1), ("stopped", True))
+
+        # a run that can't start fails its attempt, not the suite
+        runner.scheduler.fire_team = lambda row, message, note, source="auto": None
+        t5 = client.post(f"{base}/run").json()["test_run_id"]
+        for _ in range(100):
+            res5 = client.get(f"{base}/runs/{t5}").json()
+            if res5["status"] != "running":
+                break
+            _time.sleep(0.1)
+        check("an unstartable team fails the cases", (res5["status"], res5["summary"]["passed"]), ("done", 0))
+    finally:
+        runner.scheduler.fire_team, runner.make_judge = real_fire, real_judge
+
+    # --- limits and wiring
+    for i in range(erepo.MAX_CASES):
+        if erepo.count_cases(tid) >= erepo.MAX_CASES:
+            break
+        erepo.create_case(tid, f"c{i}", "m", ["contains: x"], 5)
+    check("the number of tests is capped",
+          client.post(f"{base}/cases", json={"name": "z", "message": "m", "criteria": ["a"]}).status_code, 400)
+    check("a suite that would make too many runs is refused",
+          "per suite" in client.post(f"{base}/run").json()["detail"], True)
+    check("needed attempts round up", [runner.needed(n) for n in (1, 2, 3, 4, 5)], [1, 2, 2, 3, 4])
+    gate_src = inspect.getsource(orch.LocalOrchestrator._approval_gate)
+    check("approval-gated agents are skipped during a test run",
+          '"test"' in gate_src, True)
+    check("a test run never waits for a person",
+          gate_src.index('"test"') < gate_src.index("approvals.request"), True)
+    counts = teams_repo.delete_team(tid, uid)
+    check("deleting a team removes its tests and history",
+          [erepo.count_cases(tid), len(teams_repo.list_versions(tid)), len(erepo.list_test_runs(tid))], [0, 0, 0])
 
 
 def test_interview_progress():
@@ -4609,6 +4844,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_delivery_api()
     test_approvals_api()
     test_team_chat()
+    test_team_tests()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

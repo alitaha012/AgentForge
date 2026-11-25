@@ -6,11 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..auth.dependencies import current_user
+from ..evals.router import router as evals_router
 from ..runs import approvals
 from . import repository, service
 from .schema import Schedule, TeamSpec
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
+router.include_router(evals_router, prefix="/{team_id}")
 
 
 def team_or_404(team_id: str, user: dict) -> dict:

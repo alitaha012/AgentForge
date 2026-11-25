@@ -562,6 +562,14 @@ class LocalOrchestrator:
         run_id = getattr(self, "run_id", "")
         if not run_id or not approvals.needs_approval(run_id, agent.name):
             return instruction
+        run = store.get_run(run_id) or {}
+        if run.get("source") == "test":
+            # Nobody is there to answer during a test, and an agent that
+            # needs a person's OK must not act just because it was tested.
+            why = "skipped: approvals can't be given during a test run"
+            yield _event("approval_decided", agent.name, why,
+                         status="expired")
+            return Failed(f"[{agent.name} was not run -- {why}]")
         aid = approvals.request(run_id, agent.name, instruction)
         yield _event("approval_requested", agent.name, instruction,
                      approval_id=aid)
