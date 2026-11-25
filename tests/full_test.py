@@ -3247,6 +3247,99 @@ def test_approvals_api():
     check("the timeout is configurable and positive", approvals.timeout_s() > 0, True)
 
 
+def test_team_chat():
+    section("23i. Talking with the team")
+    import inspect
+    import time as _time
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec
+    from backend.features.runs import orchestrator as orch
+    from backend.features.runs import repository as runs_repo
+    from backend.features.runs import router as runs_router
+    from backend.features.runs import scheduler
+    import backend.app as app_module
+
+    client = TestClient(app_module.app)
+    name = f"chat-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    spec = TeamSpec(team_name="chat test",
+                    main_agent=MainAgent(goal="analyse sales", system_prompt="p" * 40),
+                    sub_agents=[SubAgent(name="analyst", role="analyses", system_prompt="s" * 40)])
+    tid = teams_repo.save_team("chat-sess", spec.model_dump(by_alias=True), "local", "", uid)
+
+    # --- the supervisor is told it may simply talk
+    lo = orch.LocalOrchestrator(None)
+    top = lo._supervisor_system(spec)
+    check("the top-level supervisor may chat and answer directly",
+          ("TALKING IS PART OF THE JOB" in top, "FINAL" in top), (True, True))
+    check("a manager inside the team is not told to chat with the user",
+          "TALKING IS PART OF THE JOB" in lo._supervisor_system(spec, "analyst", "p", "g"), False)
+
+    # --- remembered turns: only finished, manual ones
+    def finish(msg, answer, source="manual", status=""):
+        rid = runs_repo.start_run(tid, msg, uid, source=source)
+        runs_repo.finish_run(rid, answer, status=status)
+        _time.sleep(0.01)
+        return rid
+
+    check("a run is manual unless told otherwise",
+          runs_repo.get_run(runs_repo.start_run(tid, "x", uid))["source"], "manual")
+    finish("hello", "Hi, I'm the sales team!")
+    finish("daily digest", "scheduled output", source="auto")
+    finish("broken", "", status="failed")
+    finish("what can you do?", "I analyse sales.")
+    turns = runs_repo.recent_turns(tid, uid)
+    check("history is finished manual turns, oldest first",
+          turns, [("hello", "Hi, I'm the sales team!"), ("what can you do?", "I analyse sales.")])
+    check("another user has no history", runs_repo.recent_turns(tid, "someone-else"), [])
+    check("a limit of 0 switches history off", runs_repo.recent_turns(tid, uid, 0), [])
+    check("the limit keeps the newest turns", runs_repo.recent_turns(tid, uid, 1),
+          [("what can you do?", "I analyse sales.")])
+    finish("long one", "z" * 5000)
+    clipped = runs_repo.recent_turns(tid, uid, 6, budget=1550)
+    check("a long answer is clipped and the budget drops the oldest",
+          (len(clipped[-1][1]), len(clipped) < 3), (1500, True))
+
+    # --- the transcript the supervisor sees, and a plain chat reply
+    seen = []
+
+    class Rt:
+        supports_native_tools = False
+
+        def chat(self, convo, **kw):
+            seen.append([dict(m) for m in convo])
+            return "FINAL: Hello! I'm the sales team's lead."
+
+    o = orch.LocalOrchestrator(Rt())
+    events = list(o.run(spec, "hi there", owner=name, run_id="",
+                        history=[("hello", "Hi!"), ("who are you", "Sales lead.")]))
+    roles = [m["role"] for m in seen[0]]
+    check("history sits between the system prompt and the new message",
+          roles, ["system", "user", "assistant", "user", "assistant", "user"])
+    check("past answers are shown in the supervisor's own FINAL format",
+          (seen[0][2]["content"], seen[0][-1]["content"]), ("FINAL: Hi!", "hi there"))
+    check("a greeting is answered directly, no delegation",
+          [e["kind"] for e in events if e["kind"] in ("delegate", "final")], ["final"])
+    check("the answer reaches the user",
+          [e["text"] for e in events if e["kind"] == "final"], ["Hello! I'm the sales team's lead."])
+    seen.clear()
+    list(o.run(spec, "first message", owner=name, run_id=""))
+    check("with no history the transcript is just system + message",
+          [m["role"] for m in seen[0]], ["system", "user"])
+
+    # --- wiring
+    check("the chat route loads history before it starts the run",
+          inspect.getsource(runs_router.run_team).index("recent_turns")
+          < inspect.getsource(runs_router.run_team).index("start_run"), True)
+    check("automatic runs are marked so they never become chat history",
+          'source="auto"' in inspect.getsource(scheduler.fire_team), True)
+    check("the history length is configurable", "AGENTFORGE_CHAT_HISTORY" in inspect.getsource(runs_router), True)
+
+
 def test_interview_progress():
     section("21. Interview progress")
     from backend.features.interview.architect import (
@@ -4515,6 +4608,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_webhook_api()
     test_delivery_api()
     test_approvals_api()
+    test_team_chat()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

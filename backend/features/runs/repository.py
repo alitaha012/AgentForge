@@ -7,14 +7,41 @@ from typing import Any, Dict, List, Optional
 from ...core.db import DB, LOCK, nid
 
 
-def start_run(team_id: str, message: str, user_id: str = "") -> str:
+def start_run(team_id: str, message: str, user_id: str = "",
+              source: str = "manual") -> str:
+    """source is "manual" for something a person typed into the chat and
+    "auto" for a schedule or webhook; only manual turns count as part of the
+    conversation the team can look back on."""
     rid = nid()
     DB.execute("INSERT INTO runs (id,team_id,message,answer,created,finished,"
-               "user_id,status,agent_calls) VALUES (?,?,?,?,?,?,?,?,?)",
+               "user_id,status,agent_calls,source) VALUES (?,?,?,?,?,?,?,?,?,?)",
                (rid, team_id, message, None, time.time(), None, user_id,
-                "running", 0))
+                "running", 0, source))
     DB.commit()
     return rid
+
+
+def recent_turns(team_id: str, user_id: str, limit: int = 6,
+                 budget: int = 6000) -> List[tuple]:
+    """The last few finished chat turns with this team, oldest first, as
+    (message, answer) pairs, so a follow-up can refer back to them. Answers
+    are clipped and the whole set kept under `budget` characters (dropping
+    the oldest first) so a long chat can't crowd out the actual task."""
+    if limit <= 0:
+        return []
+    rows = DB.execute(
+        "SELECT message, answer FROM runs WHERE team_id=? AND user_id=? "
+        "AND status='done' AND source='manual' AND answer IS NOT NULL "
+        "AND answer != '' ORDER BY created DESC LIMIT ?",
+        (team_id, user_id, limit)).fetchall()
+    turns, used = [], 0
+    for r in rows:  # newest first, so the budget is spent on the latest
+        q, a = (r["message"] or "")[:1000], (r["answer"] or "")[:1500]
+        if used + len(q) + len(a) > budget and turns:
+            break
+        used += len(q) + len(a)
+        turns.append((q, a))
+    return list(reversed(turns))
 
 
 def finish_run(run_id: str, answer: str, status: str = "") -> None:

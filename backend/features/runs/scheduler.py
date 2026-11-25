@@ -91,7 +91,8 @@ def fire_team(row: Dict[str, Any], message: str, note: str) -> Optional[str]:
         if not owner:
             return None
         user = {"id": row["user_id"], "username": owner["username"]}
-        run_id = repository.start_run(row["id"], message, row["user_id"])
+        run_id = repository.start_run(row["id"], message, row["user_id"],
+                                       source="auto")
     except Exception:
         return None
 

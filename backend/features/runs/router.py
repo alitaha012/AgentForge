@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from ..auth.dependencies import current_user
 from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
+from ...config import int_env
 from ...runtimes.hermes import cancel_process
 from . import approvals, repository, service
 
@@ -32,8 +33,11 @@ def run_team(team_id: str, body: RunIn,
     if not team:
         raise HTTPException(404, "unknown team")
     spec = TeamSpec.model_validate(team["spec"])
+    history = repository.recent_turns(
+        team_id, user["id"], int_env("AGENTFORGE_CHAT_HISTORY", 6))
     run_id = repository.start_run(team_id, body.message, user["id"])
-    return service.stream_run(spec, body.message, user, run_id, team["name"])
+    return service.stream_run(spec, body.message, user, run_id, team["name"],
+                              history=history)
 
 
 @router.post("/api/runs/{run_id}/resume")

@@ -73,6 +73,7 @@ _MIGRATIONS = [
     "ALTER TABLE teams ADD COLUMN delivery_secret TEXT",
     "ALTER TABLE teams ADD COLUMN delivery_last TEXT DEFAULT ''",
     "ALTER TABLE teams ADD COLUMN approval_agents TEXT DEFAULT ''",
+    "ALTER TABLE runs ADD COLUMN source TEXT DEFAULT 'manual'",
     "ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0",
     "ALTER TABLE users ADD COLUMN allowed_toolsets TEXT",
     "ALTER TABLE runs ADD COLUMN user_id TEXT",

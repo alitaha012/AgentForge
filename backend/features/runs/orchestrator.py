@@ -191,7 +191,8 @@ class Orchestrator(Protocol):
 
     def create_team(self, spec: TeamSpec, owner: str = "shared") -> str: ...
     def run(self, spec: TeamSpec, message: str, owner: str = "shared",
-            run_id: str = "") -> Iterator[Dict[str, Any]]: ...
+            run_id: str = "",
+            history: Optional[List[tuple]] = None) -> Iterator[Dict[str, Any]]: ...
 
 
 _TOOL_CALL = re.compile(r"TOOL\s*:\s*(\w+)\s*\(\s*(.*?)\s*\)", re.S)
@@ -235,10 +236,28 @@ class LocalOrchestrator:
             f"- {r.from_agent} -> {r.to_agent} when {r.when}"
             for r in spec.handoff_rules
             if r.to_agent in names) or "- use your judgement"
+        # Only the top-level supervisor talks to the user; a manager inside
+        # the team is handed instructions by its own supervisor instead.
+        talk = (
+            "TALKING IS PART OF THE JOB.\n"
+            "The user may simply talk to you: a greeting, thanks, how you "
+            "are, who you are, what your team can do, or a question about "
+            "something said earlier in this conversation. Answer those "
+            "yourself with FINAL, warmly and in your own voice, without "
+            "delegating and without starting work nobody asked for. Staying "
+            "in role means staying yourself, not refusing to chat; when it "
+            "helps, say briefly what the team can do for them.\n"
+            "If a message mixes chat with a task, do the task and keep the "
+            "friendly tone. If you cannot tell whether they want work done "
+            "or just want to talk, ask one short question with FINAL rather "
+            "than guessing. Earlier turns of this conversation, if any, come "
+            "before the user's latest message.\n\n"
+        ) if not manager else ""
         return (
             f"{role_prompt or spec.main_agent.system_prompt}\n\n"
             f"GOAL: {goal or spec.main_agent.goal}\n\n"
             f"Your team:\n{roster}\n\nHandoff guidance:\n{rules}\n\n"
+            f"{talk}"
             "Reply with ONLY these lines and nothing else:\n"
             "PLAN: <step> | <step> | <step>        (optional, see below)\n"
             "DELEGATE: <agent_name> | <the full instruction for that agent>\n"
@@ -320,7 +339,8 @@ class LocalOrchestrator:
         )
 
     def run(self, spec: TeamSpec, message: str,
-            owner: str = "shared", run_id: str = "") -> Iterator[Dict[str, Any]]:
+            owner: str = "shared", run_id: str = "",
+            history: Optional[List[tuple]] = None) -> Iterator[Dict[str, Any]]:
         self.deadline = Deadline(int_env("AGENTFORGE_RUN_DEADLINE_S", 900))
         self.run_id = run_id
         sup = spec.main_agent
@@ -354,8 +374,15 @@ class LocalOrchestrator:
         convo: List[Dict[str, str]] = [
             {"role": "system", "content": self._supervisor_system(spec)
                                           + "\n\n" + here},
-            {"role": "user", "content": message},
         ]
+        # Earlier turns of this chat, so "and the second one?" or "thanks,
+        # now shorten it" make sense. Answers are shown the way the
+        # supervisor itself writes them (FINAL: ...), keeping the format
+        # it is asked to follow consistent across the whole transcript.
+        for past_q, past_a in (history or []):
+            convo.append({"role": "user", "content": past_q})
+            convo.append({"role": "assistant", "content": f"FINAL: {past_a}"})
+        convo.append({"role": "user", "content": message})
         by_name = {a.name: a for a in self._direct_reports(spec)}
 
         for turn in range(sup.max_turns_per_run):
