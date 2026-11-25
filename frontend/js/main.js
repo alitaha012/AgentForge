@@ -45,6 +45,8 @@ $("btn-schedule").onclick = openSchedulePop;
 $("sched-save").onclick = saveSchedule;
 
 $("btn-webhook").onclick = openWebhookPop;
+$("btn-approvals").onclick = openApprovalPop;
+$("apr-save").onclick = saveApprovals;
 $("whk-rotate").onclick = rotateWebhook;
 $("whk-copy").onclick = copyWebhookCommand;
 $("whk-save-msg").onclick = saveWebhookMessage;

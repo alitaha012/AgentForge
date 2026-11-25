@@ -41,6 +41,7 @@ const KIND_WORD = {
   ungrounded: "not from the data", stale_files: "left over",
   plan: "plan", parallel: "in parallel",
   files_produced: "files from this run",
+  approval_requested: "needs your OK", approval_decided: "approval",
 };
 
 function renderFilters() {

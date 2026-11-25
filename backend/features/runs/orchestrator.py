@@ -17,6 +17,7 @@ from . import verify
 from ..teams import builder
 from ..workspace import jail as workspace
 from ..workspace import provenance
+from . import approvals
 from . import repository as store
 from ...config import int_env
 from ..tools.registry import REGISTRY
@@ -502,6 +503,11 @@ class LocalOrchestrator:
             yield _event("agent_result", agent.name, cached)
             return cached
 
+        gated = yield from self._approval_gate(agent, instruction)
+        if isinstance(gated, Failed):
+            return gated
+        instruction = gated
+
         if agent.manages:
             result = yield from self._run_manager(spec, agent, instruction,
                                                   owner, depth)
@@ -519,6 +525,48 @@ class LocalOrchestrator:
             store.save_step(getattr(self, "run_id", ""), agent.name,
                             instruction, result)
         return result
+
+    def _approval_gate(self, agent, instruction: str):
+        """Pause for the owner's decision when this agent is marked as needing
+        one. Returns the instruction to use (possibly edited), or Failed when
+        the agent must not run -- rejected, expired or the run was cancelled.
+        Declined work comes back as a failed step so the supervisor can
+        carry on without it instead of the whole run dying."""
+        run_id = getattr(self, "run_id", "")
+        if not run_id or not approvals.needs_approval(run_id, agent.name):
+            return instruction
+        aid = approvals.request(run_id, agent.name, instruction)
+        yield _event("approval_requested", agent.name, instruction,
+                     approval_id=aid)
+        row = yield from self._wait_for_approval(aid, run_id)
+        if row["status"] == "approved":
+            edited = (row.get("edited") or "").strip()
+            yield _event("approval_decided", agent.name,
+                         "approved with an edited instruction" if edited
+                         else "approved", approval_id=aid, status="approved")
+            return edited or instruction
+        note = (row.get("note") or "").strip()
+        why = ("rejected" if row["status"] == "rejected"
+               else "approval expired")
+        if note:
+            why += f": {note}"
+        yield _event("approval_decided", agent.name, why, approval_id=aid,
+                     status=row["status"])
+        return Failed(f"[{agent.name} was not run -- {why}]")
+
+    def _wait_for_approval(self, aid: str, run_id: str):
+        # Wait in short slices so the stream can show a sign of life; a
+        # silent connection can be dropped by a proxy while a human thinks.
+        deadline = time.monotonic() + approvals.timeout_s()
+        while True:
+            left = deadline - time.monotonic()
+            row = approvals.wait(aid, run_id, timeout=max(0.0, min(left, 20)),
+                                 expire_on_timeout=False)
+            if row["status"] != "pending":
+                return row
+            if left <= 0:
+                return approvals.expire(aid)
+            yield _event("approval_waiting", "", "")
 
     def _run_manager(self, spec: TeamSpec, manager, instruction: str,
                      owner: str, depth: int):

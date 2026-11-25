@@ -171,3 +171,23 @@ def delivery_info(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str,
     return {"url": team.get("delivery_url") or "",
             "configured": bool(team.get("delivery_url")),
             "last": team.get("delivery_last") or ""}
+
+
+# Which agents pause for a human decision before they run. Its own column,
+# like the webhook/delivery settings: a regenerated or re-imported spec must
+# not silently switch a safety gate off.
+def approval_agents(team: Optional[Dict[str, Any]]) -> List[str]:
+    if not team:
+        return []
+    try:
+        names = json.loads(team.get("approval_agents") or "[]")
+    except ValueError:
+        return []
+    return [n for n in names if isinstance(n, str)]
+
+
+def set_approval_agents(tid: str, names: List[str]) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET approval_agents=? WHERE id=?",
+                   (json.dumps(names), tid))
+        DB.commit()

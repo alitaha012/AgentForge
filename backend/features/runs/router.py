@@ -10,13 +10,19 @@ from ..auth.dependencies import current_user
 from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from ...runtimes.hermes import cancel_process
-from . import repository, service
+from . import approvals, repository, service
 
 router = APIRouter(tags=["runs"])
 
 
 class RunIn(BaseModel):
     message: str
+
+
+class DecisionIn(BaseModel):
+    approve: bool
+    note: str = ""
+    instruction: str = ""
 
 
 @router.post("/api/teams/{team_id}/run")
@@ -69,3 +75,30 @@ def trace(run_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     if repository.run_owner(run_id) != user["id"]:
         raise HTTPException(404, "No such run.")
     return {"run_id": run_id, "trace": repository.get_trace(run_id)}
+
+
+@router.get("/api/runs/{run_id}/approvals")
+def run_approvals(run_id: str,
+                  user: dict = Depends(current_user)) -> Dict[str, Any]:
+    if repository.run_owner(run_id) != user["id"]:
+        raise HTTPException(404, "No such run.")
+    return {"approvals": approvals.for_run(run_id)}
+
+
+@router.get("/api/approvals/pending")
+def pending_approvals(user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Everything still waiting on this user, so a reloaded page can show
+    the decision a paused run is blocked on."""
+    return {"approvals": approvals.pending_for_user(user["id"])}
+
+
+@router.post("/api/approvals/{approval_id}/decide")
+def decide_approval(approval_id: str, body: DecisionIn,
+                    user: dict = Depends(current_user)) -> Dict[str, Any]:
+    done = approvals.decide(approval_id, user["id"], body.approve,
+                            body.note, body.instruction)
+    if done is None:
+        raise HTTPException(404, "No such approval request.")
+    if not done:
+        raise HTTPException(409, "That request was already answered or has expired.")
+    return {"ok": True, "status": "approved" if body.approve else "rejected"}

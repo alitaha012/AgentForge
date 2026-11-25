@@ -198,6 +198,7 @@
       <button class="ghost" id="btn-retry" style="display:none">Retry what failed</button>
       <button class="ghost" id="btn-schedule">Schedule</button>
       <button class="ghost" id="btn-webhook">Webhook</button>
+      <button class="ghost" id="btn-approvals">Approvals</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
     </div>
@@ -266,6 +267,14 @@
   <button class="row" id="dlv-save" type="button">Save URL</button>
   <button class="row" id="dlv-test" type="button">Send a test</button>
   <button class="row" id="dlv-rotate" type="button">New signing secret</button>
+</div>
+
+<div class="pop" id="approval-pop" hidden role="menu" aria-label="Agents that need approval">
+  <div class="label">Ask me before these agents start</div>
+  <div id="apr-list"></div>
+  <span id="apr-status" class="label"></span>
+  <span id="apr-note" class="label"></span>
+  <button class="row" id="apr-save" type="button">Save</button>
 </div>
 
 <div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">

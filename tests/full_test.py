@@ -3081,6 +3081,172 @@ def test_delivery_api():
             os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = prev
 
 
+def test_approvals_api():
+    section("23h. Human approval gate")
+    import inspect
+    import os
+    import threading
+    import time as _time
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec
+    from backend.features.runs import approvals, repository as runs_repo
+    from backend.features.runs import orchestrator as orch
+    from backend.features.runs import service as runs_service
+    import backend.app as app_module
+
+    client = TestClient(app_module.app)
+    name = f"apr-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    spec = TeamSpec(team_name="approval test",
+                    main_agent=MainAgent(goal="g", system_prompt="p" * 40),
+                    sub_agents=[SubAgent(name="mailer", role="sends mail",
+                                         system_prompt="s" * 40),
+                                SubAgent(name="reader", role="reads",
+                                         system_prompt="s" * 40)])
+    tid = teams_repo.save_team("apr-sess", spec.model_dump(by_alias=True), "local", "", uid)
+
+    other = TestClient(app_module.app)
+    other.post("/api/auth/signup", json={"username": f"apr-x-{_time.time_ns()}",
+                                         "password": "another-strong-pw-1"})
+
+    # --- the per-team setting
+    r = client.get(f"/api/teams/{tid}/approvals")
+    check("nothing is gated by default", (r.status_code, r.json()["agents"]), (200, []))
+    r = client.patch(f"/api/teams/{tid}/approvals", json={"agents": ["mailer", "mailer"]})
+    check("gating an agent is saved once", (r.status_code, r.json()["agents"]), (200, ["mailer"]))
+    r = client.patch(f"/api/teams/{tid}/approvals", json={"agents": ["ghost"]})
+    check("an unknown agent is refused", r.status_code, 400, r.text)
+    check("another user can't read or change the setting",
+          (other.get(f"/api/teams/{tid}/approvals").status_code,
+           other.patch(f"/api/teams/{tid}/approvals", json={"agents": []}).status_code), (404, 404))
+    check("the setting lives outside the spec",
+          "approval_agents" in teams_repo.get_team(tid)["spec"], False)
+
+    run_id = runs_repo.start_run(tid, "go", uid)
+    check("only the marked agent needs approval",
+          (approvals.needs_approval(run_id, "mailer"), approvals.needs_approval(run_id, "reader"),
+           approvals.needs_approval("no-such-run", "mailer")), (True, False, False))
+
+    # --- deciding
+    aid = approvals.request(run_id, "mailer", "send the report")
+    check("a request starts pending", approvals.get(aid)["status"], "pending")
+    check("it shows in the pending list",
+          [a["id"] for a in client.get("/api/approvals/pending").json()["approvals"]], [aid])
+    check("another user sees nothing pending",
+          other.get("/api/approvals/pending").json()["approvals"], [])
+    check("another user can't decide it",
+          other.post(f"/api/approvals/{aid}/decide", json={"approve": True}).status_code, 404)
+    check("it's still pending", approvals.get(aid)["status"], "pending")
+    r = client.post(f"/api/approvals/{aid}/decide",
+                    json={"approve": True, "instruction": "send the SHORT report"})
+    check("the owner can approve", (r.status_code, r.json().get("status")), (200, "approved"), r.text)
+    row = approvals.get(aid)
+    check("an edited instruction is kept", (row["status"], row["edited"]), ("approved", "send the SHORT report"))
+    r = client.post(f"/api/approvals/{aid}/decide", json={"approve": False})
+    check("a second answer is refused", r.status_code, 409)
+    check("the first answer stands", approvals.get(aid)["status"], "approved")
+    check("the run lists its requests",
+          [a["id"] for a in client.get(f"/api/runs/{run_id}/approvals").json()["approvals"]], [aid])
+    check("another user can't list them",
+          other.get(f"/api/runs/{run_id}/approvals").status_code, 404)
+
+    aid2 = approvals.request(run_id, "mailer", "x")
+    r = client.post(f"/api/approvals/{aid2}/decide", json={"approve": True, "instruction": "x"})
+    check("approving unchanged records no edit", approvals.get(aid2)["edited"], "")
+
+    # --- waiting: a decision from another thread releases the waiter
+    aid3 = approvals.request(run_id, "mailer", "slow")
+    threading.Timer(0.3, lambda: approvals.decide(aid3, uid, False, "too risky")).start()
+    t0 = _time.monotonic()
+    row = approvals.wait(aid3, run_id, timeout=10)
+    check("wait returns as soon as it is decided",
+          (row["status"], row["note"], _time.monotonic() - t0 < 5), ("rejected", "too risky", True))
+    aid4 = approvals.request(run_id, "mailer", "ignored")
+    check("with no answer it expires, failing safe",
+          (approvals.wait(aid4, run_id, timeout=0.6)["status"], approvals.get(aid4)["note"]),
+          ("expired", "no one answered in time"))
+    check("an expired request can no longer be approved",
+          approvals.decide(aid4, uid, True), False)
+    aid5 = approvals.request(run_id, "mailer", "slice")
+    check("a timed slice can leave it pending",
+          approvals.wait(aid5, run_id, timeout=0.6, expire_on_timeout=False)["status"], "pending")
+    approvals.expire(aid5)
+    runs_repo.request_cancel(run_id)
+    aid6 = approvals.request(run_id, "mailer", "cancelled")
+    check("cancelling the run ends the wait",
+          (approvals.wait(aid6, run_id, timeout=10)["status"], approvals.get(aid6)["note"]),
+          ("expired", "the run was cancelled"))
+
+    # --- the orchestrator gate itself
+    def drive(gen):
+        events = []
+        try:
+            while True:
+                events.append(next(gen))
+        except StopIteration as stop:
+            return events, stop.value
+
+    wait_fn = orch.LocalOrchestrator._wait_for_approval
+    me = SimpleNamespace(run_id="")
+    me._wait_for_approval = lambda a, r: wait_fn(me, a, r)
+    gate = orch.LocalOrchestrator._approval_gate
+    agent = SimpleNamespace(name="mailer")
+    ev, out = drive(gate(me, agent, "do it"))
+    check("with no run id the gate lets it through", (ev, out), ([], "do it"))
+    run2 = runs_repo.start_run(tid, "go", uid)
+    me = SimpleNamespace(run_id=run2)
+    me._wait_for_approval = lambda a, r: wait_fn(me, a, r)
+    ev, out = drive(gate(me, SimpleNamespace(name="reader"), "read"))
+    check("an ungated agent runs without asking", (ev, out), ([], "read"))
+
+    def answer_next(approve, note="", instruction="", run=run2):
+        def go():
+            for _ in range(100):
+                pend = [a for a in approvals.for_run(run) if a["status"] == "pending"]
+                if pend:
+                    approvals.decide(pend[0]["id"], uid, approve, note, instruction)
+                    return
+                _time.sleep(0.05)
+        threading.Thread(target=go, daemon=True).start()
+
+    answer_next(True)
+    ev, out = drive(gate(me, agent, "do it"))
+    check("approval lets the agent run with its instruction",
+          ([e["kind"] for e in ev], out), (["approval_requested", "approval_decided"], "do it"))
+    check("the request event carries the instruction and id",
+          (ev[0]["text"], bool(ev[0]["approval_id"])), ("do it", True))
+    answer_next(True, instruction="do it gently")
+    ev, out = drive(gate(me, agent, "do it"))
+    check("an edited instruction replaces the original", out, "do it gently")
+    answer_next(False, note="not today")
+    ev, out = drive(gate(me, agent, "do it"))
+    check("a rejection comes back as a failed step with the reason",
+          (isinstance(out, orch.Failed), "not today" in out, "mailer" in out), (True, True, True))
+    prev = os.environ.get("AGENTFORGE_APPROVAL_TIMEOUT_S")
+    os.environ["AGENTFORGE_APPROVAL_TIMEOUT_S"] = "1"
+    try:
+        ev, out = drive(gate(me, agent, "do it"))
+    finally:
+        if prev is None:
+            os.environ.pop("AGENTFORGE_APPROVAL_TIMEOUT_S")
+        else:
+            os.environ["AGENTFORGE_APPROVAL_TIMEOUT_S"] = prev
+    check("no answer in time skips the agent", (isinstance(out, orch.Failed), "expired" in out), (True, True))
+    check("the decision is reported on the stream", ev[-1]["status"], "expired")
+
+    # --- wiring
+    wsrc = inspect.getsource(orch.LocalOrchestrator._run_worker)
+    check("every worker passes through the gate before running",
+          wsrc.index("_approval_gate") < wsrc.index("_run_manager"), True)
+    ssrc = inspect.getsource(runs_service)
+    check("the heartbeat is not written to the trace", "approval_waiting" in ssrc, True)
+    check("the timeout is configurable and positive", approvals.timeout_s() > 0, True)
+
+
 def test_interview_progress():
     section("21. Interview progress")
     from backend.features.interview.architect import (
@@ -4348,6 +4514,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_scheduled_runs_api()
     test_webhook_api()
     test_delivery_api()
+    test_approvals_api()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

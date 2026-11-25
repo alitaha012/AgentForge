@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS run_steps (
   PRIMARY KEY (run_id, step_key)
 );
 CREATE INDEX IF NOT EXISTS ix_steps_run ON run_steps(run_id);
+-- Human approval gate: a run that reaches an agent marked "needs approval"
+-- writes a pending row here and waits for the owner to decide. On disk so a
+-- decision made from another tab or device is seen by the waiting run.
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, run_id TEXT, agent TEXT, instruction TEXT,
+  status TEXT, note TEXT, edited TEXT, created REAL, decided REAL
+);
+CREATE INDEX IF NOT EXISTS ix_approvals_run ON approvals(run_id);
 -- Failed sign-in attempts, kept per bucket (a username, or an address).
 -- On disk rather than in memory so a restart is not a way to clear a
 -- lockout, and so the admin can see that one happened at all.
@@ -64,6 +72,7 @@ _MIGRATIONS = [
     "ALTER TABLE teams ADD COLUMN delivery_url TEXT DEFAULT ''",
     "ALTER TABLE teams ADD COLUMN delivery_secret TEXT",
     "ALTER TABLE teams ADD COLUMN delivery_last TEXT DEFAULT ''",
+    "ALTER TABLE teams ADD COLUMN approval_agents TEXT DEFAULT ''",
     "ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0",
     "ALTER TABLE users ADD COLUMN allowed_toolsets TEXT",
     "ALTER TABLE runs ADD COLUMN user_id TEXT",

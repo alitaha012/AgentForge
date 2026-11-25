@@ -37,9 +37,12 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
         try:
             for ev in ORCHESTRATOR.run(spec, message, owner=owner,
                                        run_id=run_id):
-                repository.add_trace(run_id, ev.get("agent", ""),
-                                     ev.get("kind", ""),
-                                     ev.get("text", "")[:4000])
+                # The approval heartbeat only keeps the connection alive;
+                # it is not a step worth keeping in the trace.
+                if ev.get("kind") != "approval_waiting":
+                    repository.add_trace(run_id, ev.get("agent", ""),
+                                         ev.get("kind", ""),
+                                         ev.get("text", "")[:4000])
                 if ev.get("kind") == "agent_result":
                     repository.bump_run_agents(run_id)
                 if ev.get("kind") == "final":

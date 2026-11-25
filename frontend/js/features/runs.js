@@ -96,6 +96,8 @@ async function streamRun(url, body) {
           $("btn-retry").style.display = "none";
         }
         if (ev.kind === "error") runFailed = true;
+        if (ev.kind === "approval_requested") showApproval(ev);
+        if (ev.kind === "approval_decided") closeApproval(ev);
 
 
         if (ev.kind === "produced") noteProduced(ev.agent, ev.files);
@@ -187,7 +189,7 @@ function showProduced(names) {
 
 
 function addEvent(ev) {
-  if (["run_started", "run_finished"].includes(ev.kind)) return;
+  if (["run_started", "run_finished", "approval_waiting"].includes(ev.kind)) return;
   runEvents.push(ev);
   tickRunStat();
   if (picked && ev.agent !== picked && ev.to !== picked) return;

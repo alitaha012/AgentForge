@@ -256,3 +256,129 @@ async function disableWebhook() {
 }
 
 let armedTeam = null;
+
+
+function fillApprovals(info) {
+  const gated = new Set((info && info.agents) || []);
+  const names = ((runSpec || {}).sub_agents || []).map(a => a.name);
+  const box = $("apr-list");
+  box.textContent = "";
+  for (const n of names) {
+    const label = document.createElement("label");
+    label.className = "ptt";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = n;
+    cb.checked = gated.has(n);
+    label.append(cb, document.createTextNode(n));
+    box.append(label);
+  }
+  $("apr-status").textContent = names.length
+    ? "Checked agents wait for your OK before they start"
+    : "This team has no agents to gate";
+  $("apr-note").textContent = "";
+}
+
+async function loadApprovals() {
+  if (!activeTeam) { fillApprovals(null); return; }
+  try {
+    fillApprovals(await (await api(`/api/teams/${activeTeam}/approvals`)).json());
+  } catch {
+    fillApprovals(null);
+  }
+  try {
+    const pending = (await (await api("/api/approvals/pending")).json()).approvals || [];
+    for (const a of pending) {
+      showApproval({ approval_id: a.id, agent: a.agent, text: a.instruction });
+    }
+  } catch { /* the card list is a convenience; the gate itself still holds */ }
+}
+
+function openApprovalPop() {
+  if (!activeTeam) return;
+  loadApprovals();
+  togglePop($("approval-pop"), $("btn-approvals"));
+}
+
+async function saveApprovals() {
+  if (!activeTeam) return;
+  const btn = $("apr-save");
+  btn.disabled = true;
+  $("apr-note").textContent = "Saving…";
+  try {
+    const agents = [...$("apr-list").querySelectorAll("input:checked")].map(i => i.value);
+    const res = await jpatch(`/api/teams/${activeTeam}/approvals`, { agents });
+    $("apr-note").textContent = res.agents.length
+      ? `Saved. ${res.agents.length} agent(s) need your OK.` : "Saved. No agent needs approval.";
+  } catch (e) {
+    $("apr-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function approvalCard(id) {
+  return [...document.querySelectorAll(".approval")].find(c => c.dataset.id === id);
+}
+
+function showApproval(ev) {
+  const id = ev.approval_id;
+  if (!id || approvalCard(id)) return;
+  const card = document.createElement("div");
+  card.className = "msg system";
+  const box = document.createElement("div");
+  box.className = "approval delivery";
+  box.dataset.id = id;
+  const head = document.createElement("div");
+  head.className = "deliv-head";
+  head.textContent = `${ev.agent} is waiting for your OK`;
+  const what = document.createElement("textarea");
+  what.rows = 4;
+  what.value = ev.text || "";
+  what.setAttribute("aria-label", "Instruction this agent will receive (editable)");
+  what.style.cssText = "width:100%;box-sizing:border-box";
+  const why = document.createElement("input");
+  why.type = "text";
+  why.placeholder = "Reason (shown to the supervisor if you reject)";
+  why.setAttribute("aria-label", "Reason");
+  why.style.cssText = "width:100%;box-sizing:border-box;margin:4px 0";
+  const msg = document.createElement("span");
+  msg.className = "label";
+  msg.setAttribute("role", "status");
+  const ok = document.createElement("button");
+  ok.type = "button"; ok.className = "row"; ok.textContent = "Approve";
+  const no = document.createElement("button");
+  no.type = "button"; no.className = "danger"; no.textContent = "Reject";
+  ok.onclick = () => decideApproval(id, true, what, why, msg, [ok, no]);
+  no.onclick = () => decideApproval(id, false, what, why, msg, [ok, no]);
+  box.append(head, what, why, ok, no, msg);
+  card.append(box);
+  $("chat").append(card);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+async function decideApproval(id, approve, what, why, msg, buttons) {
+  buttons.forEach(b => { b.disabled = true; });
+  msg.textContent = "Sending…";
+  try {
+    const res = await jpost(`/api/approvals/${id}/decide`, {
+      approve, note: why.value.trim(), instruction: what.value.trim()
+    });
+    msg.textContent = res.status === "approved" ? "Approved." : "Rejected.";
+    what.disabled = true;
+    why.disabled = true;
+  } catch (e) {
+    msg.textContent = e.message;
+    buttons.forEach(b => { b.disabled = false; });
+  }
+}
+
+function closeApproval(ev) {
+  const card = approvalCard(ev.approval_id);
+  if (!card) return;
+  card.querySelectorAll("button, textarea, input").forEach(el => { el.disabled = true; });
+  const status = card.querySelector("[role=status]");
+  if (status && !status.textContent) {
+    status.textContent = ev.status === "expired" ? "Expired — the agent was skipped." : (ev.text || "");
+  }
+}
