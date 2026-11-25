@@ -14,3 +14,12 @@ class AgentEditIn(BaseModel):
 
 class MemoryIn(BaseModel):
     content: str
+
+
+class WebhookMessageIn(BaseModel):
+    # Optional even here: the trigger endpoint accepts this body to let a
+    # caller override the message for one particular call, but a webhook
+    # ping with no body at all (many external systems send none) must
+    # still work -- it falls back to the team's saved webhook_message,
+    # and from there to the team's own goal.
+    message: Optional[str] = None

@@ -25,7 +25,12 @@ def list_teams(user: dict = Depends(current_user)) -> Dict[str, Any]:
 
 @router.get("/{team_id}")
 def team_detail(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
-    return team_or_404(team_id, user)
+    # A hash isn't reversible to the plaintext token, and only the team's
+    # own owner can reach this endpoint at all -- but it never needs to
+    # leave the server, so strip it rather than rely on that alone.
+    team = dict(team_or_404(team_id, user))
+    team.pop("webhook_token_hash", None)
+    return team
 
 
 @router.delete("/{team_id}")

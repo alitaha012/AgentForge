@@ -97,4 +97,90 @@ async function saveSchedule() {
   }
 }
 
+function fillWebhookStatus(info) {
+  const i = info || { enabled: false, configured: false, message: "" };
+  $("whk-status").textContent = i.enabled
+    ? "On — calls to its URL will run this team"
+    : (i.configured ? "Off (a URL exists but is disabled)" : "Off — no URL generated yet");
+  $("whk-message").value = i.message || "";
+  $("whk-reveal").hidden = true;
+  $("whk-note").textContent = "";
+}
+
+async function loadWebhookStatus() {
+  if (!activeTeam) { fillWebhookStatus(null); return; }
+  try {
+    fillWebhookStatus(await (await api(`/api/teams/${activeTeam}/webhook`)).json());
+  } catch {
+    fillWebhookStatus(null);
+  }
+}
+
+function openWebhookPop() {
+  if (!activeTeam) return;
+  loadWebhookStatus();
+  togglePop($("webhook-pop"), $("btn-webhook"));
+}
+
+async function rotateWebhook() {
+  if (!activeTeam) return;
+  const btn = $("whk-rotate");
+  btn.disabled = true;
+  $("whk-note").textContent = "Generating…";
+  try {
+    const res = await jpost(`/api/teams/${activeTeam}/webhook/rotate`, {});
+    const url = `${location.origin}/api/teams/${activeTeam}/webhook/trigger`;
+    $("whk-url").value = `curl -X POST "${url}" -H "Authorization: Bearer ${res.token}"`;
+    $("whk-reveal").hidden = false;
+    $("whk-status").textContent = "On — calls to its URL will run this team";
+    $("whk-note").textContent = "Copy this now — the token is shown only this once.";
+  } catch (e) {
+    $("whk-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function copyWebhookCommand() {
+  try {
+    await navigator.clipboard.writeText($("whk-url").value);
+    $("whk-note").textContent = "Copied.";
+  } catch {
+    $("whk-url").select();
+    $("whk-note").textContent = "Select-all and copy manually.";
+  }
+}
+
+async function saveWebhookMessage() {
+  if (!activeTeam) return;
+  const btn = $("whk-save-msg");
+  btn.disabled = true;
+  $("whk-note").textContent = "Saving…";
+  try {
+    await jpatch(`/api/teams/${activeTeam}/webhook`, { message: $("whk-message").value.trim() });
+    $("whk-note").textContent = "Saved.";
+  } catch (e) {
+    $("whk-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function disableWebhook() {
+  if (!activeTeam) return;
+  const btn = $("whk-disable");
+  btn.disabled = true;
+  $("whk-note").textContent = "Disabling…";
+  try {
+    await jpost(`/api/teams/${activeTeam}/webhook/disable`, {});
+    $("whk-status").textContent = "Off (a URL exists but is disabled)";
+    $("whk-reveal").hidden = true;
+    $("whk-note").textContent = "Disabled.";
+  } catch (e) {
+    $("whk-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 let armedTeam = null;

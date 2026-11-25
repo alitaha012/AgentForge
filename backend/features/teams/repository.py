@@ -89,3 +89,47 @@ def set_last_scheduled_run(tid: str, ts: float) -> None:
     with LOCK:
         DB.execute("UPDATE teams SET last_scheduled_run=? WHERE id=?", (ts, tid))
         DB.commit()
+
+
+# Webhook config lives in its own columns, never inside the versioned `spec`
+# JSON blob: the spec is what exportTeam() downloads wholesale and what a
+# rebuilt team overwrites, so a secret stored there would be handed out by
+# "Download spec" and silently reset by every team edit. Only the token's
+# hash is ever stored (see auth.service.token_hash -- the same HMAC used for
+# session tokens); the plaintext is shown to the owner once, at rotation
+# time, and never again.
+
+def set_webhook_token(tid: str, token_hash: str) -> None:
+    """Rotating replaces the stored hash and turns the webhook on. An old
+    token stops working the instant this runs -- there is no grace period."""
+    with LOCK:
+        DB.execute(
+            "UPDATE teams SET webhook_token_hash=?, webhook_enabled=1 WHERE id=?",
+            (token_hash, tid))
+        DB.commit()
+
+
+def set_webhook_enabled(tid: str, enabled: bool) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET webhook_enabled=? WHERE id=?",
+                   (1 if enabled else 0, tid))
+        DB.commit()
+
+
+def set_webhook_message(tid: str, message: str) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET webhook_message=? WHERE id=?",
+                   (message, tid))
+        DB.commit()
+
+
+def webhook_info(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The owner-facing status: whether it's on and what message it sends.
+    Deliberately never includes the hash -- callers that need to verify a
+    presented token read it straight off get_team() instead."""
+    team = get_team(tid, user_id)
+    if team is None:
+        return None
+    return {"enabled": bool(team.get("webhook_enabled")),
+            "configured": bool(team.get("webhook_token_hash")),
+            "message": team.get("webhook_message") or ""}

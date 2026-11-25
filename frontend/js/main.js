@@ -44,6 +44,12 @@ $("btn-export").onclick = exportTeam;
 $("btn-schedule").onclick = openSchedulePop;
 $("sched-save").onclick = saveSchedule;
 
+$("btn-webhook").onclick = openWebhookPop;
+$("whk-rotate").onclick = rotateWebhook;
+$("whk-copy").onclick = copyWebhookCommand;
+$("whk-save-msg").onclick = saveWebhookMessage;
+$("whk-disable").onclick = disableWebhook;
+
 $("btn-del-team").onclick = async () => {
   if (!activeTeam || runBusy) return;
   const b = $("btn-del-team");

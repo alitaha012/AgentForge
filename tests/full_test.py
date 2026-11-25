@@ -2688,16 +2688,25 @@ def test_scheduled_runs_api():
     check("it writes the schedule back onto the team's own spec",
           "spec.schedule = body" in rsrc)
 
-    # --- run_team_now(): reuses the manual-run pipeline, never lets one
-    # team's failure take the poll loop down, and always records the
-    # bookkeeping timestamp even on failure
-    rtsrc = inspect.getsource(sched.run_team_now)
+    # --- fire_team(): the shared engine behind both the scheduler and the
+    # webhook trigger -- reuses the manual-run pipeline, runs it in the
+    # background so a slow team can't block its caller, and never lets a
+    # bad spec or missing owner raise out
+    ftsrc = inspect.getsource(sched.fire_team)
     check("it drains service.stream_run's own response, not a bespoke path",
-          "service.stream_run(" in rtsrc)
-    check("a broken team can't crash the poll loop",
-          "except Exception" in rtsrc)
-    check("the fire timestamp is recorded even when the run blew up",
-          "finally" in rtsrc and "set_last_scheduled_run" in rtsrc)
+          "service.stream_run(" in ftsrc)
+    check("the actual run happens in a background thread, not inline",
+          "threading.Thread(target=_drive" in ftsrc)
+    check("a bad spec or missing owner can't raise out of fire_team",
+          "except Exception" in ftsrc)
+
+    # --- run_team_now(): fires through the shared helper and always
+    # records the bookkeeping timestamp right after kicking the run off
+    rtsrc = inspect.getsource(sched.run_team_now)
+    check("it fires through the shared helper",
+          "fire_team(row, message" in rtsrc)
+    check("it records the fire timestamp",
+          "set_last_scheduled_run" in rtsrc)
 
     # --- scheduler.start(): idempotent background thread
     check("start() is safe to call more than once",
@@ -2712,6 +2721,158 @@ def test_scheduled_runs_api():
     asrc = inspect.getsource(app_module)
     check("the app starts the scheduler on startup",
           "runs_scheduler.start()" in asrc)
+
+
+def test_webhook_api():
+    section("23f. Webhook trigger for event-driven runs")
+    import inspect
+    import time as _time
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.auth.service import token_hash
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams import webhook_router as whk_router
+    from backend.features.teams.schema import MainAgent, TeamSpec
+    from backend.features.runs import repository as runs_repo
+    from backend.security import ratelimit
+    import backend.app as app_module
+
+    # A self-contained TestClient against the in-process app -- this test
+    # creates its own owner account rather than reusing `ali`, because this
+    # function (like test_scheduled_runs_api() beside it) talks to the repo
+    # layer directly, which runs against AGENTFORGE_DB (this test process's
+    # own db), a different file than the one the separately-spawned uvicorn
+    # subprocess serves from. TestClient drives backend.app:app in-process,
+    # so it shares that same db -- real routing and auth, no cross-process
+    # mismatch.
+    client = TestClient(app_module.app)
+    owner_name = f"whk-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup",
+               json={"username": owner_name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(owner_name)["id"]
+
+    spec = TeamSpec(team_name="webhook test",
+                    main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
+    tid = teams_repo.save_team("whk-sess", spec.model_dump(by_alias=True),
+                               "local", "", uid)
+    bucket = f"webhook:{tid}"
+    ratelimit.clear(bucket)
+
+    def trigger(token):
+        headers = {"Authorization": f"Bearer {token}"} if token is not None else {}
+        r = client.post(f"/api/teams/{tid}/webhook/trigger", headers=headers)
+        return (r.json() if r.content else {}), r.status_code
+
+    # --- off by default, and the owner-facing status never carries the hash
+    out = client.get(f"/api/teams/{tid}/webhook")
+    check("webhook status reachable", out.status_code, 200, out.text)
+    body = out.json()
+    check("off by default", body.get("enabled"), False)
+    check("no URL configured yet either", body.get("configured"), False)
+    check("status never carries the hash", "webhook_token_hash" in body, False)
+
+    detail = client.get(f"/api/teams/{tid}")
+    check("team detail is reachable", detail.status_code, 200)
+    check("team detail never leaks the webhook hash either",
+          "webhook_token_hash" in detail.json(), False)
+
+    other = TestClient(app_module.app)
+    other.post("/api/auth/signup",
+              json={"username": f"whk-intruder-{_time.time_ns()}",
+                    "password": "another-strong-pw-1"})
+    check("a different user can't see this team's webhook status",
+          other.get(f"/api/teams/{tid}/webhook").status_code, 404)
+
+    # --- no token has ever been generated: every call is refused, same as a
+    # wrong one would be
+    res, code = trigger("whatever-x")
+    check("no token configured yet: trigger refused", code, 404)
+    ratelimit.clear(bucket)
+
+    # --- rotate: owner-only, hands back the plaintext exactly once
+    rot_r = client.post(f"/api/teams/{tid}/webhook/rotate")
+    check("rotate succeeds", rot_r.status_code, 200, rot_r.text)
+    rot = rot_r.json()
+    token = rot.get("token", "")
+    check("rotate hands back a usable-looking token", len(token) > 20, True)
+    check("rotate turns the webhook on", rot.get("enabled"), True)
+
+    out2 = client.get(f"/api/teams/{tid}/webhook").json()
+    check("status now shows enabled and configured",
+          (out2.get("enabled"), out2.get("configured")), (True, True))
+
+    stored = teams_repo.get_team(tid)
+    check("only the hash is stored, never the plaintext",
+          stored["webhook_token_hash"] != token, True)
+    check("the stored hash is auth.service.token_hash of the plaintext",
+          stored["webhook_token_hash"], token_hash(token))
+
+    # --- the correct token fires a real run through the shared fire_team()
+    # pipeline, and gets a run_id back immediately
+    res, code = trigger(token)
+    check("a correct, enabled token fires the team", code, 202, str(res))
+    run_id = res.get("run_id")
+    check("a run id comes back", bool(run_id), True)
+    run_row = runs_repo.get_run(run_id) if run_id else None
+    check("the fired run is recorded against this team",
+          bool(run_row) and run_row.get("team_id"), tid)
+
+    # --- wrong token: rejected with the same generic 404 as "no such team",
+    # and repeated failures get rate-limited exactly like login attempts
+    res, code = trigger("totally-wrong")
+    check("wrong token rejected", code, 404)
+    check("the rejection is generic, not revealing which part was wrong",
+          res.get("detail"), "No such webhook.")
+
+    for _ in range(8):
+        trigger("still-wrong")
+    res, code = trigger(token)
+    check("after repeated bad attempts, even the right token is locked out",
+          code, 429, str(res))
+    ratelimit.clear(bucket)
+
+    # --- the owner can set a saved message; it rides in its own column,
+    # never inside the versioned spec export
+    msg_r = client.patch(f"/api/teams/{tid}/webhook", json={"message": "ping from ops"})
+    check("owner can set the webhook message", msg_r.status_code, 200, msg_r.text)
+    check("message is saved back",
+          teams_repo.get_team(tid)["webhook_message"], "ping from ops")
+    spec_dump = json.dumps(teams_repo.get_team(tid)["spec"])
+    check("webhook config lives in its own columns, never inside the spec",
+          not any(k in spec_dump for k in
+                 ("webhook_enabled", "webhook_token_hash", "webhook_message")),
+          True, spec_dump)
+
+    # --- disable: the token stays stored (not silently regenerated), but
+    # the trigger stops accepting it
+    dis = client.post(f"/api/teams/{tid}/webhook/disable").json()
+    check("owner can disable the webhook", dis.get("enabled"), False)
+    res, code = trigger(token)
+    check("a disabled webhook refuses even the correct token", code, 404)
+    out3 = client.get(f"/api/teams/{tid}/webhook").json()
+    check("status reflects disabled-but-configured",
+          (out3.get("enabled"), out3.get("configured")), (False, True))
+    ratelimit.clear(bucket)
+
+    # --- rotating invalidates whatever token existed before -- no overlap
+    rot2 = client.post(f"/api/teams/{tid}/webhook/rotate").json()
+    token2 = rot2.get("token", "")
+    check("rotate issues a different token", token2 != token, True)
+    res, code = trigger(token)
+    check("the old token no longer works after rotation", code, 404)
+    ratelimit.clear(bucket)
+    res, code = trigger(token2)
+    check("the new token works", code, 202, str(res))
+    ratelimit.clear(bucket)
+
+    # --- router source: the trigger endpoint really has no current_user
+    # dependency (a leftover Depends would silently require a session,
+    # breaking every external caller), and compares tokens in constant time
+    trsrc = inspect.getsource(whk_router.trigger_webhook)
+    check("the trigger endpoint takes no current_user dependency",
+          "Depends(current_user)" not in trsrc, True, trsrc)
+    check("it compares the presented token in constant time",
+          "hmac.compare_digest" in trsrc)
 
 
 def test_interview_progress():
@@ -3979,6 +4140,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_usage_tracking_api()
     test_notes_scoping_api()
     test_scheduled_runs_api()
+    test_webhook_api()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

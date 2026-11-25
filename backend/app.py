@@ -15,6 +15,7 @@ from .features.runs.router import router as runs_router
 from .features.system.router import router as system_router
 from .features.teams.agents_router import router as agents_router
 from .features.teams.router import router as teams_router
+from .features.teams.webhook_router import router as webhook_router
 from .features.voice.router import router as voice_router
 from .features.workspace.router import router as workspace_router
 from .security import headers
@@ -60,8 +61,8 @@ def create_app() -> FastAPI:
 
 
     for r in (auth_router, system_router, admin_router, interview_router,
-              teams_router, agents_router, runs_router, workspace_router,
-              voice_router):
+              teams_router, agents_router, webhook_router, runs_router,
+              workspace_router, voice_router):
         app.include_router(r)
 
     if FRONTEND_DIR.is_dir():
