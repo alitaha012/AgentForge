@@ -120,6 +120,12 @@ with the Chat | Trace switch; composer docks above the bar; no horizontal scroll
 - **Chip** (starter prompts, filters): `--r-md` (text may wrap to two lines), 1px `--rule-strong`, `--t-sm`, min 36px (44px on phone); hover fills `--accent-soft`.
 - **Message**: team = serif `--t-md` on no background, with a small agent figure; user = `--sunk` bubble, sans `--t-sm`.
 - **Agent node** (crew strip): figure + name on a `--surface` card `--r-md`; states: idle (no ring), active/working (ember ring + slow pulse), done (moss dot), failed (fault dot). Connecting line from supervisor draws in `--rule-strong`; animates a travelling dot when a delegation happens.
+- **Team map** (inspector, List | Map switch): the team as a graph. Cards use the agent-node look plus
+  role, model chip (`--mono`), tool count and the agent's last words (`--serif`, one line); the
+  department is a 3px left border in the agent-figure hue family. Arrows are `--rule-strong`; an arrow
+  into a working agent turns ember and flows, into a finished one `--running`, into a failed one
+  `--fault` dashed. A delegation sends one ember dot along its arrow (700ms, `--ease-out`). A tree is drawn
+  when it fits the pane, otherwise an indented list; Expand opens it over the page.
 - **Trace event**: left 2px rule coloured by kind, kind in `--t-xs` `--muted`, text `--t-sm`.
 - **KPI card**: `--surface`, `--r-md`, `--shadow-1`; label `--t-xs`, number `--t-2xl`, delta/hint `--t-xs`.
 - **Table**: 48px rows, hairline separators, row hover `--accent-soft`, status as pill.

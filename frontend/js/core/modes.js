@@ -19,6 +19,7 @@ function setMode(m) {
   $("tfilter").hidden = m !== "run";
   if (m === "admin") { loadAdmin(); return; }
   $("left-title").textContent = m === "build" ? "Describe the work" : "Talk to your team";
+  if (typeof syncMapView === "function") syncMapView();
   $("right-title").textContent = m === "build" ? "The team" : "Live trace";
   $("input").placeholder = m === "build"
     ? "Describe the work in your own words" : "Give your team something to do";

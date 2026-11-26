@@ -178,7 +178,12 @@
   <section id="right-pane">
     <div class="shead" id="right-head">
       <span id="right-title">The team</span>
-      <span class="tag" id="right-tag" style="margin-left:auto"></span>
+      <div class="seg" id="viewseg" role="tablist" aria-label="How to show the team">
+        <button type="button" id="view-list" role="tab" class="on" aria-selected="true">List</button>
+        <button type="button" id="view-map" role="tab" aria-selected="false">Map</button>
+      </div>
+      <button type="button" class="ghost" id="map-full" hidden aria-pressed="false">Expand</button>
+      <span class="tag" id="right-tag"></span>
     </div>
     <div class="crew" id="crew"><div class="crew-empty">No agents yet.</div></div>
     <div class="vgrip" id="crew-grip" role="separator" tabindex="0"
@@ -194,6 +199,7 @@
       <button class="primary" id="btn-create" disabled>Create team</button>
     </div>
     <div class="vgrip" id="files-grip" role="separator" tabindex="0"
+    <div class="scroll teammap" id="teammap" hidden aria-label="Team map"></div>
          aria-orientation="horizontal" style="display:none"
          aria-label="Resize the workspace — drag, or use the arrow keys"
          title="Drag to resize · double-click to reset"></div>
@@ -530,6 +536,7 @@
 <script src="/static/js/features/dashboard.js"></script>
 <script src="/static/js/core/modes.js"></script>
 <script src="/static/js/features/drawer.js"></script>
+<script src="/static/js/features/teammap.js"></script>
 <script src="/static/js/main.js"></script>
 <script src="/static/js/features/studio.js"></script>
 </body>

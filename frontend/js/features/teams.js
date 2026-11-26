@@ -1,6 +1,7 @@
 function renderCrew(spec, activeName) {
   if (!spec) {
     $("crew").innerHTML = `<div class="crew-empty">No agents yet.</div>`;
+    if (typeof renderMap === "function") renderMap(null);
     return;
   }
   const sup = { name: spec.main_agent.name, role: spec.main_agent.goal, manages: [] };
@@ -17,6 +18,7 @@ function renderCrew(spec, activeName) {
     tops.map(mark).join("") +
     (rest.length ? `<span class="conn"></span>` + rest.map(mark).join("") : "");
   wireCrew();
+  if (typeof renderMap === "function") renderMap(spec);
 }
 
 async function loadRunCrew() {

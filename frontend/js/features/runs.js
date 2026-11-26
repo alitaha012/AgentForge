@@ -61,6 +61,7 @@ async function streamRun(url, body) {
   document.querySelectorAll(".fig-wrap").forEach(el =>
     el.classList.remove("done", "failed", "active"));
   paintCrew();
+  if (typeof mapReset === "function") mapReset();
   clearInterval(runTimer);
   runTimer = setInterval(tickRunStat, 1000);
   renderTrace();
@@ -193,6 +194,7 @@ function showProduced(names) {
 function addEvent(ev) {
   if (["run_started", "run_finished", "approval_waiting"].includes(ev.kind)) return;
   runEvents.push(ev);
+  if (typeof mapEvent === "function") mapEvent(ev);
   tickRunStat();
   if (picked && ev.agent !== picked && ev.to !== picked) return;
   $("right").insertAdjacentHTML("beforeend", evHtml(ev));

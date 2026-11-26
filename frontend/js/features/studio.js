@@ -204,6 +204,7 @@
   // the old "tap the header to collapse" rule would hide the trace on phones
   const rh = $id("right-head");
   if (rh) rh.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest("#viewseg, #map-full")) return;
     if (matchMedia("(max-width: 1023px)").matches) e.stopImmediatePropagation();
   }, true);
   window.addEventListener("resize", moveIndicator);
