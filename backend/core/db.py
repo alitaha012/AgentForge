@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS model_catalogue (
   price_in REAL, price_out REAL, quality INTEGER, enabled INTEGER,
   PRIMARY KEY (provider, model)
 );
+-- One Telegram bot per team: token, paired chats, polling position.
+CREATE TABLE IF NOT EXISTS telegram_link (
+  team_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,
+  chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
+  last_error TEXT DEFAULT '', updated REAL
+);
 CREATE TABLE IF NOT EXISTS run_feedback (
   run_id TEXT PRIMARY KEY, team_id TEXT, user_id TEXT,
   rating INTEGER, comment TEXT, created REAL

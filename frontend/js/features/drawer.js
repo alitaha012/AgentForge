@@ -23,6 +23,8 @@ const DRAWER_PANES = [
     sub: "Stop runs that take too long or cost too much" },
   { pop: "memory-pop",     tab: "btn-memory",     label: "Memory",
     sub: "What this team keeps between runs" },
+  { pop: "telegram-pane",  tab: "tab-telegram",   label: "Telegram",
+    sub: "Give tasks to this team from a Telegram chat" },
   { pop: "models-pane",    tab: "tab-models",     label: "Models",
     sub: "Which model each agent runs on, and what it costs" },
   { pop: "org-pane",       tab: "tab-org",        label: "Org chart",
@@ -261,6 +263,91 @@ async function syncModels() {
   catch (e) { const n = document.getElementById("model-note"); if (n) n.textContent = e.message; }
 }
 
+function buildTelegramPane() {
+  const pane = document.createElement("div");
+  pane.id = "telegram-pane";
+  pane.className = "pane telegram-pane";
+  pane.hidden = true;
+  pane.innerHTML = `
+    <div id="tg-connect">
+      <p class="hint">Create a bot by messaging @BotFather in Telegram, then paste its token here.</p>
+      <div class="row">
+        <input type="password" id="tg-token" placeholder="Bot token" autocomplete="off" />
+        <button type="button" class="ghost" id="tg-save">Connect</button>
+      </div>
+    </div>
+    <div id="tg-linked" hidden>
+      <p id="tg-state"></p>
+      <ul class="share-list" id="tg-chats"></ul>
+      <p class="hint" id="tg-code" role="status"></p>
+      <div class="row">
+        <button type="button" class="ghost" id="tg-pair">Link a chat</button>
+        <button type="button" class="ghost" id="tg-toggle"></button>
+        <button type="button" class="ghost" id="tg-drop">Disconnect</button>
+      </div>
+    </div>
+    <p class="hint" id="tg-note" role="status"></p>`;
+  const note = pane.querySelector("#tg-note");
+  const go = async (path, opt = {}) => {
+    if (!activeTeam) return null;
+    note.textContent = "";
+    try {
+      const r = await api(`/api/teams/${activeTeam}/telegram${path}`, opt);
+      return await r.json();
+    } catch (e) { note.textContent = e.message || "That did not work."; return null; }
+  };
+  const json = body => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  pane.querySelector("#tg-save").onclick = async () => {
+    const token = pane.querySelector("#tg-token").value.trim();
+    if (!token) { note.textContent = "Paste the bot token first."; return; }
+    const d = await go("", { method: "PUT", ...json({ token }) });
+    if (d) { pane.querySelector("#tg-token").value = ""; renderTelegram(d); }
+  };
+  pane.querySelector("#tg-pair").onclick = async () => {
+    const d = await go("/pair", { method: "POST" });
+    if (d) pane.querySelector("#tg-code").textContent =
+      `Open @${d.bot} in Telegram and send: /start ${d.code}  (works once, for ${Math.round(d.expires_in / 60)} minutes)`;
+  };
+  pane.querySelector("#tg-toggle").onclick = async e => {
+    const d = await go(e.target.dataset.on === "1" ? "/disable" : "/enable", { method: "POST" });
+    if (d) renderTelegram(d);
+  };
+  pane.querySelector("#tg-drop").onclick = async () => {
+    const d = await go("", { method: "DELETE" });
+    if (d) { pane.querySelector("#tg-code").textContent = ""; renderTelegram(d); }
+  };
+  pane.querySelector("#tg-chats").onclick = async e => {
+    const id = e.target.dataset && e.target.dataset.chat;
+    if (!id) return;
+    const d = await go(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (d) renderTelegram(d);
+  };
+  return pane;
+}
+
+function renderTelegram(d) {
+  const $ = id => document.getElementById(id);
+  if (!$("tg-connect")) return;
+  $("tg-connect").hidden = !!d.configured;
+  $("tg-linked").hidden = !d.configured;
+  if (!d.configured) return;
+  $("tg-state").textContent = `Bot @${d.bot} is ${d.enabled ? "listening" : "off"}.`
+    + (d.error ? ` Last problem: ${d.error}` : "");
+  $("tg-chats").innerHTML = d.chats.length
+    ? d.chats.map(c => `<li>${esc(c.name)}
+        <button type="button" class="ghost" data-chat="${esc(String(c.id))}">Unlink</button></li>`).join("")
+    : `<li class="hint">No chat is linked yet.</li>`;
+  const t = $("tg-toggle");
+  t.textContent = d.enabled ? "Turn off" : "Turn on";
+  t.dataset.on = d.enabled ? "1" : "0";
+}
+
+async function syncTelegram() {
+  if (!activeTeam || !document.getElementById("tg-connect")) return;
+  try { renderTelegram(await (await api(`/api/teams/${activeTeam}/telegram`)).json()); }
+  catch (e) { const n = document.getElementById("tg-note"); if (n) n.textContent = e.message; }
+}
+
 function buildGeneralPane() {
   const pane = document.createElement("div");
   pane.id = "general-pane";
@@ -293,7 +380,12 @@ function initDrawer() {
   const modelsTab = document.createElement("button");
   modelsTab.id = "tab-models";
   modelsTab.type = "button";
-  const extra = { "org-pane": [orgTab, org], "models-pane": [modelsTab, models] };
+  const telegram = buildTelegramPane();
+  const telegramTab = document.createElement("button");
+  telegramTab.id = "tab-telegram";
+  telegramTab.type = "button";
+  const extra = { "org-pane": [orgTab, org], "models-pane": [modelsTab, models],
+                  "telegram-pane": [telegramTab, telegram] };
   const generalTab = document.createElement("button");
   generalTab.id = "tab-general";
   generalTab.type = "button";
@@ -318,6 +410,7 @@ function initDrawer() {
   generalTab.onclick = () => { showPanel(general); syncTeamLife(); };
   orgTab.onclick = () => { showPanel(org); syncOrg(); };
   modelsTab.onclick = () => { showPanel(models); syncModels(); };
+  telegramTab.onclick = () => { showPanel(telegram); syncTelegram(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");
   if (gear) gear.onclick = toggleDrawer;

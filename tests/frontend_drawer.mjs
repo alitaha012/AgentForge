@@ -44,12 +44,12 @@ document.getElementById("btn-export").onclick = () => { loads.push("export"); };
 console.log("\n=== setup ===");
 const tabs = [...window.document.querySelectorAll(".drawer-tabs button")];
 check("every setting became a tab, in order", tabs.map(t => t.textContent),
-  ["Schedule", "Triggers", "Approvals", "Tests", "Connectors", "Models", "Org chart", "Team"]);
+  ["Schedule", "Triggers", "Approvals", "Tests", "Connectors", "Telegram", "Models", "Org chart", "Team"]);
 check("the old buttons are the tabs", tabs.slice(0, 5).map(t => t.id),
   ["btn-schedule", "btn-webhook", "btn-approvals", "btn-tests", "btn-connectors"]);
 check("popovers became panes inside the drawer",
   [...window.document.querySelectorAll(".drawer-body > *")].map(p => p.id),
-  ["schedule-pop", "webhook-pop", "approval-pop", "tests-pop", "connectors-pop", "models-pane", "org-pane", "general-pane"]);
+  ["schedule-pop", "webhook-pop", "approval-pop", "tests-pop", "connectors-pop", "telegram-pane", "models-pane", "org-pane", "general-pane"]);
 check("download and delete moved into the Team pane",
   [...$("general-pane").querySelectorAll("button")].map(b => b.id), ["btn-clone-team", "btn-share", "btn-export", "btn-del-team"]);
 check("the drawer starts closed", $("drawer").classList.contains("open"), false);
@@ -64,8 +64,8 @@ check("a pane does not float", ev("floated"), []);
 $("btn-tests").click();
 check("another tab switches the pane", [$("drawer-title").textContent, $("tests-pop").hidden, $("schedule-pop").hidden], ["Tests", false, true]);
 check("only one pane shows at a time", [...window.document.querySelectorAll(".drawer-body > *")].filter(p => !p.hidden).map(p => p.id), ["tests-pop"]);
-check("the selected tab is marked", tabs.map(t => t.getAttribute("aria-selected")), ["false", "false", "false", "true", "false", "false", "false", "false"]);
-tabs[7].click();
+check("the selected tab is marked", tabs.map(t => t.getAttribute("aria-selected")), ["false", "false", "false", "true", "false", "false", "false", "false", "false"]);
+tabs[8].click();
 check("the Team tab shows its pane", [$("drawer-title").textContent, $("general-pane").hidden], ["Team", false]);
 $("btn-schedule").click();
 $("btn-settings").click();

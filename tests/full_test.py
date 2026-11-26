@@ -2391,6 +2391,123 @@ def test_memory_scopes():
     check("nothing to extract is fine", scopes.extract("just an answer"), ("just an answer", []))
 
 
+def test_telegram():
+    section("23f. Telegram channel")
+    import sqlite3
+    from backend.features.channels import telegram as tg
+    from backend.features.runs import repository as runs_repo, scheduler
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.executescript("""CREATE TABLE telegram_link (
+      team_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,
+      chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
+      last_error TEXT DEFAULT '', updated REAL);""")
+    TOKEN = "1234567890:" + "A" * 35
+    sent, fired, queue = [], [], []
+    runs = {"r1": {"finished": 1, "status": "done", "answer": "All done."}}
+
+    def fake(token, method, params=None, timeout=30):
+        if method == "getMe":
+            return {"username": "forge_bot"}
+        if method == "sendMessage":
+            sent.append((params["chat_id"], params["text"]))
+            return {}
+        if method == "getUpdates":
+            if queue and queue[0] == "boom":
+                raise tg.TelegramError("Telegram is down")
+            out = [u for u in queue if u["update_id"] >= params["offset"]]
+            return out
+        return {}
+
+    def fire(team, message, note, source="auto", **kw):
+        fired.append((message, source, note))
+        return "r1"
+
+    def upd(i, chat, text, kind="private"):
+        return {"update_id": i, "message": {"chat": {"id": chat, "type": kind, "first_name": "Sam"},
+                                            "from": {"first_name": "Sam"}, "text": text}}
+
+    team = {"id": "t1", "user_id": "u1", "name": "Acme", "active": 1}
+    real = (tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs)
+    tg.DB, tg.transport, scheduler.fire_team = mem, fake, fire
+    runs_repo.get_run = lambda rid, user_id=None: runs.get(rid)
+    runs_repo.list_runs = lambda uid, limit=50: [{"status": "done"}]
+    try:
+        check("a junk token is not a token", _raises(lambda: tg.verify_token("junk")), True)
+        check("a real-looking token asks Telegram who the bot is", tg.verify_token(TOKEN), "forge_bot")
+        check("nothing is stored before connecting", tg.info("t1")["configured"], False)
+        tg.save_token("t1", TOKEN, "forge_bot")
+        i = tg.info("t1")
+        check("a connected bot is listed", (i["configured"], i["enabled"], i["bot"]), (True, True, "forge_bot"))
+        check("the token is never shown", TOKEN in str(i), False)
+        check("one bot cannot serve two teams", (tg.token_in_use(TOKEN, "t2"), tg.token_in_use(TOKEN, "t1")), (True, False))
+
+        link = lambda: tg.get("t1")
+        check("a stranger is turned away", tg.handle_update(team, link(), upd(1, 77, "do things")), "private")
+        check("and told the bot is private", "private" in sent[-1][1], True)
+        check("nothing was run for a stranger", fired, [])
+        check("a guessed code does not work", tg.handle_update(team, link(), upd(2, 77, "/start 00000000")), "bad-code")
+        code = tg.new_pair_code("t1")
+        check("a pairing code is pending", tg.info("t1")["pairing"], True)
+        check("the code is stored hashed", code in str(dict(mem.execute("SELECT * FROM telegram_link").fetchone())), False)
+        check("the right code pairs the chat", tg.handle_update(team, link(), upd(3, 77, "/start " + code.lower())), "paired")
+        check("the chat is listed", tg.info("t1")["chats"], [{"id": 77, "name": "Sam"}])
+        check("a code works only once", tg.handle_update(team, link(), upd(4, 88, "/start " + code)), "bad-code")
+        code2 = tg.new_pair_code("t1")
+        mem.execute("UPDATE telegram_link SET pair_expires=?", (1.0,)); mem.commit()
+        check("an old code does not work", tg.handle_update(team, link(), upd(5, 88, "/start " + code2)), "bad-code")
+        check("a group chat is ignored", tg.handle_update(team, link(), upd(6, 99, "hi", kind="group")), "ignored")
+
+        n = len(sent)
+        check("a paired chat's message runs the team", tg.handle_update(team, link(), upd(7, 77, "Summarise today"), wait=True), "started")
+        check("the run got the text, as a normal turn", fired, [("Summarise today", "manual", "started from Telegram")])
+        check("the chat is told it started, then gets the answer", [t for _, t in sent[n:]][-1], "All done.")
+        runs["r1"] = {"finished": 1, "status": "done", "answer": "x" * 9000}
+        n = len(sent)
+        tg.handle_update(team, link(), upd(8, 77, "long one"), wait=True)
+        check("a long answer is split", [len(t) for _, t in sent[n + 1:]], [4000, 4000, 1000])
+        runs["r1"] = {"finished": 1, "status": "failed", "answer": ""}
+        tg.handle_update(team, link(), upd(9, 77, "will fail"), wait=True)
+        check("a failed run says so", "failed" in sent[-1][1], True)
+        check("a sticker gets a plain reply", tg.handle_update(team, link(), {"update_id": 10, "message": {"chat": {"id": 77, "type": "private"}}}), "unsupported")
+        check("status answers without running", tg.handle_update(team, link(), upd(11, 77, "/status")), "status")
+        check("a switched-off team says so", tg.handle_update({**team, "active": 0}, link(), upd(12, 77, "hello")), "off")
+
+        queue[:] = [upd(20, 77, "/status"), upd(21, 77, "/status")]
+        before = len(fired)
+        check("polling handles each new message", tg.poll_once("t1"), 2)
+        check("and remembers where it got to", link()["offset"], 22)
+        check("nothing is handled twice", tg.poll_once("t1"), 0)
+        queue[:] = ["boom"]
+        check("a Telegram outage is reported", _raises(lambda: tg.poll_once("t1"), tg.TelegramError), True)
+        check("and kept for the owner to see", "down" in tg.info("t1")["error"], True)
+        queue[:] = []
+        tg.poll_once("t1")
+        check("the problem clears once it works again", tg.info("t1")["error"], "")
+        tg.set_enabled("t1", False)
+        queue[:] = [upd(30, 77, "hello")]
+        check("a switched-off bot is not polled", tg.poll_once("t1"), 0)
+        tg.set_enabled("t1", True)
+
+        check("/stop unlinks the chat", tg.handle_update(team, link(), upd(40, 77, "/stop")), "unlinked")
+        check("and the chat is turned away afterwards", tg.handle_update(team, link(), upd(41, 77, "hi")), "private")
+        check("the owner can unlink a chat too", (tg.unlink_chat("t1", 12345), tg.unlink_chat("t1", 77)), (False, False))
+        tg.save_token("t1", TOKEN, "forge_bot")
+        check("a new token starts clean", (tg.info("t1")["chats"], tg.get("t1")["offset"]), ([], 0))
+        tg.remove("t1")
+        check("disconnecting forgets everything", tg.get("t1"), None)
+    finally:
+        tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs = real
+
+
+def _raises(fn, exc=Exception):
+    try:
+        fn()
+    except exc:
+        return True
+    return False
+
+
 def test_model_selection():
     section("23e. Choosing models by cost and quality")
     import sqlite3
@@ -6173,6 +6290,17 @@ def run_all(base: str, tmp: Path, args) -> None:
     res = af("memory", "remove", nid_, "--scope", "user")
     check("the CLI removes a note by id prefix", res.exit_code == 0, True, res.output)
     af("teams", "project", tname)
+    check("the CLI lists the catalogue", "claude-haiku-4-5" in af("models", "list").output, True)
+    res = af("models", "plan", tname)
+    check("the CLI shows a plan", res.exit_code == 0 and "agent" in res.output, True, res.output)
+    check("the CLI sets a policy", af("models", "policy", tname, "balanced").exit_code == 0, True)
+    check("the CLI refuses a made-up policy", af("models", "policy", tname, "free").exit_code != 0, True)
+    check("a non-admin cannot change models from the CLI",
+          af("models", "set", "claude-haiku-4-5", "--provider", "anthropic", "--quality", "4").exit_code != 0, True)
+    af("models", "policy", tname, "manual")
+    check("the CLI shows no Telegram bot yet", "No bot connected" in af("telegram", "status", tname).output, True)
+    check("the CLI refuses a junk Telegram token", af("telegram", "connect", tname, "--token", "junk").exit_code != 0, True)
+    check("the CLI cannot pair without a bot", af("telegram", "pair", tname).exit_code != 0, True)
     res = af("logout")
     check("logout forgets the session",
           not (Path(_env["AGENTFORGE_HOME"]) / "session.json").exists(), True)
@@ -6298,6 +6426,17 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("on manual nothing is announced", any(e.get("kind") == "model_chosen" for e in evs), False)
     check("an admin can undo a change",
           boss.call("/api/models?provider=ollama&model=qwen2.5%3A14b", method="DELETE")[1], 200)
+
+
+    section("5c6. Telegram")
+    tg0, code = ali.call(f"/api/teams/{team_id}/telegram")
+    check("a team starts with no bot", (code, tg0["configured"], tg0["chats"]), (200, False, []))
+    check("a junk token is refused", ali.call(f"/api/teams/{team_id}/telegram", method="PUT", body={"token": "junk"})[1], 400)
+    check("pairing needs a bot first", ali.call(f"/api/teams/{team_id}/telegram/pair", method="POST")[1], 400)
+    check("a stranger cannot read it", stranger.call(f"/api/teams/{team_id}/telegram")[1], 404)
+    check("a stranger cannot connect a bot",
+          stranger.call(f"/api/teams/{team_id}/telegram", method="PUT", body={"token": "1234567:" + "a" * 35})[1], 404)
+    check("turning on a bot that is not there is refused", ali.call(f"/api/teams/{team_id}/telegram/enable", method="POST")[1], 400)
 
 
     section("5c2. Audit log and company roles")
@@ -6494,6 +6633,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_retry_and_fallback()
     test_memory_scopes()
     test_model_selection()
+    test_telegram()
     test_cancellation_api()
     test_usage_tracking_api()
     test_notes_scoping_api()

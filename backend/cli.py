@@ -835,6 +835,87 @@ def models_reset(ctx, model, provider):
     click.echo("Back to the built-in entry." )
 
 
+# -- telegram ---
+
+@cli.group()
+def telegram() -> None:
+    """Talk to a team from Telegram."""
+
+
+@telegram.command("status")
+@click.argument("team")
+@click.pass_context
+def telegram_status(ctx: click.Context, team: str) -> None:
+    """Whether a bot is connected, and which chats are paired."""
+    api = _api(ctx)
+    data = api.call("GET", f"/api/teams/{_team_id(api, team)}/telegram")
+
+    def human(d):
+        if not d["configured"]:
+            click.echo("No bot connected. Use: telegram connect TEAM --token ...")
+            return
+        click.echo(f"Bot @{d['bot']} - {'on' if d['enabled'] else 'off'}"
+                   + (f" - last error: {d['error']}" if d["error"] else ""))
+        _table([[c["id"], c["name"]] for c in d["chats"]], ["chat", "name"])
+        if d["pairing"]:
+            click.echo("A pairing code is waiting to be used.")
+    _show(ctx, data, human)
+
+
+@telegram.command("connect")
+@click.argument("team")
+@click.option("--token", required=True, help="Bot token from @BotFather.")
+@click.pass_context
+def telegram_connect(ctx: click.Context, team: str, token: str) -> None:
+    """Connect a bot to a team (replaces any bot already connected)."""
+    api = _api(ctx)
+    d = api.call("PUT", f"/api/teams/{_team_id(api, team)}/telegram", {"token": token})
+    click.echo(f"Connected @{d['bot']}. Next: telegram pair {team}")
+
+
+@telegram.command("pair")
+@click.argument("team")
+@click.pass_context
+def telegram_pair(ctx: click.Context, team: str) -> None:
+    """Make a one-time code; send '/start CODE' to the bot to link a chat."""
+    api = _api(ctx)
+    d = api.call("POST", f"/api/teams/{_team_id(api, team)}/telegram/pair")
+    click.echo(f"Open @{d['bot']} in Telegram and send:  /start {d['code']}")
+    click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
+
+
+@telegram.command("unlink")
+@click.argument("team")
+@click.argument("chat", type=int)
+@click.pass_context
+def telegram_unlink(ctx: click.Context, team: str, chat: int) -> None:
+    """Remove one paired chat."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/telegram/chats/{chat}")
+    click.echo("Unlinked.")
+
+
+@telegram.command("off")
+@click.argument("team")
+@click.pass_context
+def telegram_off(ctx: click.Context, team: str) -> None:
+    """Stop listening, keeping the bot and its paired chats."""
+    api = _api(ctx)
+    api.call("POST", f"/api/teams/{_team_id(api, team)}/telegram/disable")
+    click.echo("Telegram is off for this team.")
+
+
+@telegram.command("disconnect")
+@click.argument("team")
+@click.pass_context
+def telegram_disconnect(ctx: click.Context, team: str) -> None:
+    """Forget the bot token and every paired chat."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/telegram")
+    click.echo("Disconnected.")
+
+
+
 # -- audit ---
 
 @cli.command()
