@@ -915,6 +915,93 @@ def telegram_disconnect(ctx: click.Context, team: str) -> None:
     click.echo("Disconnected.")
 
 
+# -- whatsapp ---
+
+@cli.group()
+def whatsapp() -> None:
+    """Talk to a team from WhatsApp (Meta Cloud API)."""
+
+
+@whatsapp.command("status")
+@click.argument("team")
+@click.pass_context
+def whatsapp_status(ctx: click.Context, team: str) -> None:
+    """Whether a number is connected, which numbers are linked, and the webhook address."""
+    api = _api(ctx)
+    data = api.call("GET", f"/api/teams/{_team_id(api, team)}/whatsapp")
+
+    def human(d):
+        if not d["configured"]:
+            click.echo("No number connected. Use: whatsapp connect TEAM --phone-id ... --token ... --app-secret ...")
+            return
+        click.echo(f"Number {d['number']} - {'on' if d['enabled'] else 'off'}"
+                   + (f" - last error: {d['error']}" if d["error"] else ""))
+        click.echo(f"Webhook URL:  {d['webhook_url']}")
+        click.echo(f"Verify token: {d['verify_token']}")
+        _table([[n["id"], n["name"]] for n in d["numbers"]], ["number", "name"])
+        if d["pairing"]:
+            click.echo("A pairing code is waiting to be used.")
+    _show(ctx, data, human)
+
+
+@whatsapp.command("connect")
+@click.argument("team")
+@click.option("--phone-id", required=True, help="Phone number id from the Meta developer console.")
+@click.option("--token", required=True, help="Permanent access token.")
+@click.option("--app-secret", required=True, help="App secret (signs every delivery).")
+@click.pass_context
+def whatsapp_connect(ctx: click.Context, team: str, phone_id: str, token: str, app_secret: str) -> None:
+    """Connect a WhatsApp number to a team (replaces any number already connected)."""
+    api = _api(ctx)
+    d = api.call("PUT", f"/api/teams/{_team_id(api, team)}/whatsapp",
+                 {"phone_id": phone_id, "token": token, "app_secret": app_secret})
+    click.echo(f"Connected {d['number']}.")
+    click.echo(f"In the Meta console set the webhook to  {d['webhook_url']}")
+    click.echo(f"with verify token  {d['verify_token']}  and subscribe to 'messages'. Then: whatsapp pair {team}")
+
+
+@whatsapp.command("pair")
+@click.argument("team")
+@click.pass_context
+def whatsapp_pair(ctx: click.Context, team: str) -> None:
+    """Make a one-time code; message 'link CODE' to the number to link a phone."""
+    api = _api(ctx)
+    d = api.call("POST", f"/api/teams/{_team_id(api, team)}/whatsapp/pair")
+    click.echo(f"From the phone to link, message {d['number']}:  link {d['code']}")
+    click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
+
+
+@whatsapp.command("unlink")
+@click.argument("team")
+@click.argument("number")
+@click.pass_context
+def whatsapp_unlink(ctx: click.Context, team: str, number: str) -> None:
+    """Remove one linked number."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/whatsapp/numbers/{number}")
+    click.echo("Unlinked.")
+
+
+@whatsapp.command("off")
+@click.argument("team")
+@click.pass_context
+def whatsapp_off(ctx: click.Context, team: str) -> None:
+    """Stop answering, keeping the connection and its linked numbers."""
+    api = _api(ctx)
+    api.call("POST", f"/api/teams/{_team_id(api, team)}/whatsapp/disable")
+    click.echo("WhatsApp is off for this team.")
+
+
+@whatsapp.command("disconnect")
+@click.argument("team")
+@click.pass_context
+def whatsapp_disconnect(ctx: click.Context, team: str) -> None:
+    """Forget the credentials and every linked number."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/whatsapp")
+    click.echo("Disconnected.")
+
+
 
 # -- dify ---
 

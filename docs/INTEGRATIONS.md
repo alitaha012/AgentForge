@@ -55,3 +55,30 @@ LiveKit server  <-->  browser / playground (you)
 6. Speak. The worker says it is working, asks the team, and reads back a short version of the answer. Long answers are cut at a sentence and point to the dashboard.
 
 One worker serves one team. Rooms for other teams, and rooms not made by AgentForge, are ignored.
+
+## Talk to a team from WhatsApp
+
+Uses Meta's WhatsApp Cloud API. Unlike Telegram, WhatsApp pushes messages to
+you, so AgentForge must be reachable from the internet over HTTPS.
+
+1. In the Meta developer console, add the WhatsApp product to an app and note
+   the **phone number id**, a **permanent access token** and the **app secret**.
+2. In AgentForge: Settings > WhatsApp, or
+   `agentforge whatsapp connect TEAM --phone-id ... --token ... --app-secret ...`.
+   AgentForge checks them with Meta and shows a **webhook URL** and a **verify token**.
+3. In the console, set the webhook to that URL with that verify token, and
+   subscribe to `messages`.
+4. Link a phone: `agentforge whatsapp pair TEAM` (or "Link a phone"), then send
+   `link CODE` to the number from that phone. The code works once, for 15 minutes.
+5. Any text from a linked phone runs the team; the answer is sent back when the
+   run ends. `status` shows the last run, `STOP` unlinks the phone.
+
+Safety: every delivery must carry a valid `X-Hub-Signature-256` made with the
+app secret, or it is refused (repeated failures are rate-limited). Numbers that
+have not linked are told the number is private and nothing runs. Credentials
+are never shown again after saving.
+
+Limits: text only (voice notes and images get a plain reply). WhatsApp only
+allows free-form replies within 24 hours of the person's last message, which a
+normal run stays well inside. The automated tests use a fake Meta, so try it with your own number
+before relying on it.

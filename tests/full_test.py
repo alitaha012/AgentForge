@@ -2500,6 +2500,146 @@ def test_telegram():
         tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs = real
 
 
+def test_whatsapp():
+    section("23g. WhatsApp channel")
+    import hashlib, hmac, json as _json, sqlite3
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.features.channels import whatsapp as wa
+    from backend.features.channels.router_whatsapp import router as hook
+    from backend.features.runs import repository as runs_repo, scheduler
+    from backend.features.teams import repository as teams_repo
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.executescript("""CREATE TABLE whatsapp_link (
+      team_id TEXT PRIMARY KEY, phone_id TEXT NOT NULL, token TEXT NOT NULL, app_secret TEXT NOT NULL,
+      verify_token TEXT NOT NULL, display TEXT, enabled INTEGER DEFAULT 1, numbers TEXT DEFAULT '[]',
+      seen TEXT DEFAULT '[]', pair_hash TEXT, pair_expires REAL, last_error TEXT DEFAULT '', updated REAL);""")
+    PID, TOKEN, SECRET = "1055550001234", "EAAB" + "x" * 40, "s" * 32
+    sent, fired = [], []
+    runs = {"r1": {"finished": 1, "status": "done", "answer": "All done."}}
+
+    def fake(token, method, path, body=None, timeout=20):
+        if method == "GET":
+            if token != TOKEN:
+                raise wa.WhatsAppError("Invalid OAuth access token.")
+            return {"display_phone_number": "+1 555 000 1234"}
+        if body == "boom":
+            raise wa.WhatsAppError("down")
+        sent.append((body["to"], body["text"]["body"], path))
+        return {}
+
+    def fire(team, message, note, source="auto", **kw):
+        fired.append((message, source, note))
+        return "r1"
+
+    def msg(i, who, text, kind="text"):
+        m = {"from": who, "id": "wamid." + str(i), "type": kind}
+        if kind == "text":
+            m["text"] = {"body": text}
+        return m
+
+    team = {"id": "wt1", "user_id": "u1", "name": "Acme", "active": 1}
+    real = (wa.DB, wa.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs, teams_repo.get_team)
+    wa.DB, wa.transport, scheduler.fire_team = mem, fake, fire
+    runs_repo.get_run = lambda rid, user_id=None: runs.get(rid)
+    runs_repo.list_runs = lambda uid, limit=50: [{"status": "done"}]
+    teams_repo.get_team = lambda tid: team if tid == "wt1" else None
+    try:
+        check("a junk phone id is refused", _raises(lambda: wa.verify_credentials("abc", TOKEN, SECRET), wa.WhatsAppError), True)
+        check("a short token is refused", _raises(lambda: wa.verify_credentials(PID, "x", SECRET), wa.WhatsAppError), True)
+        check("a short secret is refused", _raises(lambda: wa.verify_credentials(PID, TOKEN, "x"), wa.WhatsAppError), True)
+        check("a token Meta rejects is refused", _raises(lambda: wa.verify_credentials(PID, "EAAB" + "y" * 40, SECRET), wa.WhatsAppError), True)
+        check("good credentials give the number", wa.verify_credentials(PID, TOKEN, SECRET), "+1 555 000 1234")
+        check("nothing is stored before connecting", wa.info("wt1")["configured"], False)
+        wa.save("wt1", PID, TOKEN, SECRET, "+1 555 000 1234")
+        i = wa.info("wt1", "https://x.example/")
+        check("a connected number is listed", (i["configured"], i["enabled"], i["number"]), (True, True, "+1 555 000 1234"))
+        check("the webhook address is built", i["webhook_url"], "https://x.example/api/whatsapp/wt1/webhook")
+        check("the token and secret are never shown", (TOKEN in str(i), SECRET in str(i)), (False, False))
+        check("one number cannot serve two teams", (wa.phone_in_use(PID, "wt2"), wa.phone_in_use(PID, "wt1")), (True, False))
+
+        link = lambda: wa.get("wt1")
+        H = lambda i, who, text, **kw: wa.handle_message(team, link(), msg(i, who, text), **kw)
+        check("a stranger is turned away", H(1, "96170000001", "do things"), "private")
+        check("and told the number is private", "private" in sent[-1][1], True)
+        check("nothing was run for a stranger", fired, [])
+        check("a guessed code does not work", H(2, "96170000001", "link 00000000"), "bad-code")
+        code = wa.new_pair_code("wt1")
+        check("a pairing code is pending", wa.info("wt1")["pairing"], True)
+        check("the code is stored hashed", code in str(dict(mem.execute("SELECT * FROM whatsapp_link").fetchone())), False)
+        check("the right code links the number", H(3, "96170000001", "Link " + code.lower()), "paired")
+        check("the number is listed", wa.info("wt1")["numbers"], [{"id": "96170000001", "name": "96170000001"}])
+        check("a code works only once", H(4, "96170000002", "link " + code), "bad-code")
+        code2 = wa.new_pair_code("wt1")
+        mem.execute("UPDATE whatsapp_link SET pair_expires=?", (1.0,)); mem.commit()
+        check("an old code does not work", H(5, "96170000002", "link " + code2), "bad-code")
+        check("a message with no sender is ignored", wa.handle_message(team, link(), {"id": "z", "type": "text"}), "ignored")
+
+        n = len(sent)
+        check("a linked number's message runs the team", H(7, "96170000001", "Summarise today", wait=True), "started")
+        check("the run got the text, as a normal turn", fired, [("Summarise today", "manual", "started from WhatsApp")])
+        check("the number is told it started, then gets the answer", [t for _, t, _ in sent[n:]][-1], "All done.")
+        check("replies go out through the phone number", sent[-1][2], f"/{PID}/messages")
+        check("a repeat delivery does nothing", wa.handle_message(team, link(), msg(7, "96170000001", "Summarise today")), "duplicate")
+        check("and the team ran once", len(fired), 1)
+        runs["r1"] = {"finished": 1, "status": "done", "answer": "x" * 9000}
+        n = len(sent)
+        H(8, "96170000001", "long one", wait=True)
+        check("a long answer is split", [len(t) for _, t, _ in sent[n + 1:]], [3800, 3800, 1400])
+        runs["r1"] = {"finished": 1, "status": "failed", "answer": ""}
+        H(9, "96170000001", "will fail", wait=True)
+        check("a failed run says so", "failed" in sent[-1][1], True)
+        check("a voice note gets a plain reply", wa.handle_message(team, link(), msg(10, "96170000001", "", kind="audio")), "unsupported")
+        check("status answers without running", H(11, "96170000001", "Status"), "status")
+        check("a switched-off team says so", wa.handle_message({**team, "active": 0}, link(), msg(12, "96170000001", "hello")), "off")
+
+        body = {"entry": [{"changes": [{"value": {
+            "metadata": {"phone_number_id": PID},
+            "contacts": [{"wa_id": "96170000001", "profile": {"name": "Sam"}}],
+            "messages": [msg(20, "96170000001", "status"), msg(21, "96170000001", "status")]}}]}]}
+        check("a delivery's messages are each handled", wa.process("wt1", body, wait=True), 2)
+        other = {"entry": [{"changes": [{"value": {"metadata": {"phone_number_id": "999"},
+                 "messages": [msg(22, "96170000001", "status")]}}]}]}
+        check("a delivery for another number is ignored", wa.process("wt1", other), 0)
+        check("an unknown team handles nothing", wa.process("nope", body), 0)
+        wa.set_enabled("wt1", False)
+        check("a switched-off team handles nothing", wa.process("wt1", {**body}), 0)
+        wa.set_enabled("wt1", True)
+
+        # the HTTP side
+        app = FastAPI(); app.include_router(hook); c = TestClient(app)
+        raw = _json.dumps(body).encode()
+        sig = "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        vt = wa.get("wt1")["verify_token"]
+        url = "/api/whatsapp/wt1/webhook"
+        r = c.get(url, params={"hub.mode": "subscribe", "hub.verify_token": vt, "hub.challenge": "12345"})
+        check("Meta's handshake is answered", (r.status_code, r.text), (200, "12345"))
+        check("a wrong verify token is refused", c.get(url, params={"hub.mode": "subscribe", "hub.verify_token": "no", "hub.challenge": "1"}).status_code, 403)
+        check("an unknown team's handshake is refused", c.get("/api/whatsapp/nope/webhook", params={"hub.mode": "subscribe", "hub.verify_token": vt, "hub.challenge": "1"}).status_code, 403)
+        check("an unsigned delivery is refused", c.post(url, content=raw).status_code, 403)
+        check("a wrongly signed delivery is refused", c.post(url, content=raw, headers={"x-hub-signature-256": "sha256=" + "0" * 64}).status_code, 403)
+        fired.clear()
+        check("a signed delivery is accepted", c.post(url, content=raw, headers={"x-hub-signature-256": sig}).status_code, 200)
+        check("an unknown team's delivery is not found", c.post("/api/whatsapp/nope/webhook", content=raw, headers={"x-hub-signature-256": sig}).status_code, 404)
+        bad = b"not json"
+        sig2 = "sha256=" + hmac.new(SECRET.encode(), bad, hashlib.sha256).hexdigest()
+        check("a signed non-JSON body is refused", c.post(url, content=bad, headers={"x-hub-signature-256": sig2}).status_code, 400)
+
+        check("STOP unlinks the number", H(40, "96170000001", "STOP"), "unlinked")
+        check("and the number is turned away afterwards", H(41, "96170000001", "hi"), "private")
+        check("the owner can unlink a number too", (wa.unlink_number("wt1", "123"), wa.unlink_number("wt1", "96170000001")), (False, False))
+        wa.save("wt1", PID, TOKEN, SECRET, "x")
+        check("new credentials start clean", wa.info("wt1")["numbers"], [])
+        wa.remove("wt1")
+        check("disconnecting forgets everything", wa.get("wt1"), None)
+    finally:
+        from backend.security import ratelimit
+        ratelimit.clear("whatsapp:wt1", "whatsapp-sig:wt1")
+        wa.DB, wa.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs, teams_repo.get_team = real
+
+
+
 def _raises(fn, exc=Exception):
     try:
         fn()
@@ -6749,6 +6889,15 @@ def run_all(base: str, tmp: Path, args) -> None:
 
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
+    section("5c7. WhatsApp")
+    w0, code = ali.call(f"/api/teams/{team_id}/whatsapp")
+    check("a team starts with no number", (code, w0["configured"], w0["numbers"]), (200, False, []))
+    check("junk credentials are refused", ali.call(f"/api/teams/{team_id}/whatsapp", method="PUT", body={"phone_id": "x", "token": "y", "app_secret": "z"})[1], 400)
+    check("pairing needs a number first", ali.call(f"/api/teams/{team_id}/whatsapp/pair", method="POST")[1], 400)
+    check("a stranger cannot read it", stranger.call(f"/api/teams/{team_id}/whatsapp")[1], 404)
+    check("the webhook is not open to a guess", Client(base).call(f"/api/whatsapp/{team_id}/webhook", method="POST", body={})[1], 404)
+
+
     acts = {e["action"] for e in ev}
     check("changes are recorded", len(ev) > 0, True)
     check("a run start is recorded", "run.start" in acts, True, str(sorted(acts)))
@@ -6944,6 +7093,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_telegram()
     test_cancellation_api()
     test_usage_tracking_api()
+    test_whatsapp()
     test_notes_scoping_api()
     test_scheduled_runs_api()
     test_webhook_api()
