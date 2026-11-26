@@ -87,8 +87,16 @@ class MainAgent(BaseModel):
     max_run_cost_usd: float = Field(default=0.0, ge=0, le=10_000)
     # When a model call fails: how many times to retry the same model (0 =
     # server default), then which models to try instead, as "provider/model".
+    # How models are chosen: manual (as given), cheapest, balanced or best.
+    model_policy: str = "manual"
     max_retries: int = Field(default=0, ge=0, le=5)
     fallback_models: List[str] = Field(default_factory=list)
+
+    @field_validator("model_policy")
+    @classmethod
+    def policy(cls, v: str) -> str:
+        v = (v or "manual").strip().lower()
+        return v if v in ("manual", "cheapest", "balanced", "best") else "manual"
 
     @field_validator("fallback_models")
     @classmethod

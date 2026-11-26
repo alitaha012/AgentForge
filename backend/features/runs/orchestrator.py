@@ -11,6 +11,7 @@ from ...runtimes import profiles
 from ...runtimes.hermes import RunCancelled
 from ...security import trust
 from . import feedback, resilience, verify
+from ..models import routing as model_routing
 from ..teams import builder
 from ..workspace import jail as workspace
 from ..workspace import provenance
@@ -230,6 +231,28 @@ class LocalOrchestrator:
         managed = {n for a in by_name.values() for n in a.manages}
         return [a for a in by_name.values() if a.name not in managed]
 
+    def _route(self, agent, supervisor: bool = False) -> Dict[str, str]:
+        return model_routing.for_agent(getattr(self, "_policy", "manual"),
+                                       agent, supervisor)
+
+    def _route_event(self, agent, supervisor: bool = False):
+        """One trace line per agent per run saying which model the policy
+        gave it. Nothing when the team picks models by hand."""
+        policy = getattr(self, "_policy", "manual")
+        if policy == "manual" or agent.name in getattr(self, "_routed", set()):
+            return None
+        self._routed.add(agent.name)
+        pick = self._route(agent, supervisor)
+        if not pick:
+            return None
+        ent = model_routing.catalogue.find(pick["model"], pick.get("provider", ""))
+        price = ""
+        if ent and ent.get("price_in") is not None:
+            price = (f" (${ent['price_in']:g} in / ${ent['price_out']:g} out "
+                     f"per million tokens)")
+        return _event("model_chosen", agent.name,
+                      f"{pick.get('provider', '')}/{pick['model']}{price} · {policy}")
+
     def _resilience_events(self, agent: str):
         for n in resilience.drain(getattr(self, "run_id", "")):
             yield _event(n["kind"], agent, n["text"])
@@ -411,7 +434,11 @@ class LocalOrchestrator:
         told = feedback.prompt(team_id)
         if told:
             here += "\n\n" + told
-        resilience.set_policy(run_id, sup.max_retries, sup.fallback_models)
+        self._policy = getattr(sup, "model_policy", "manual")
+        self._routed: Set[str] = set()
+        resilience.set_policy(
+            run_id, sup.max_retries,
+            sup.fallback_models or model_routing.default_fallbacks(self._policy, spec))
         kb_line = knowledge.prompt_line(team_id)
         if kb_line:
             here += "\n\n" + kb_line
@@ -428,6 +455,9 @@ class LocalOrchestrator:
             convo.append({"role": "assistant", "content": f"FINAL: {past_a}"})
         convo.append({"role": "user", "content": message})
         by_name = {a.name: a for a in self._direct_reports(spec)}
+        picked = self._route_event(sup, True)
+        if picked:
+            yield picked
 
         for turn in range(sup.max_turns_per_run):
             if self.deadline.expired():
@@ -445,6 +475,7 @@ class LocalOrchestrator:
                                           reasoning=sup.reasoning,
                                           workdir=sup_dir,
                                           role="worker", stage="supervisor",
+                                          **self._route(sup, True),
                                           profile=profiles.for_role(owner, "supervisor") or "",
                                           timeout_s=sup.timeout_s, cwd=ws,
                                           run_id=run_id)
@@ -705,6 +736,9 @@ class LocalOrchestrator:
                 out = Failed(f"[{manager.name} stopped: the run was cancelled]")
                 yield _event("cancelled", manager.name, out)
                 return out
+            picked = self._route_event(manager)
+            if picked:
+                yield picked
             yield _event("thinking", manager.name,
                          f"turn {turn + 1} of {spec.main_agent.max_turns_per_run}"
                          + (f" · {dl.spent:.0f}s elapsed" if dl else ""))
@@ -714,8 +748,8 @@ class LocalOrchestrator:
                     workdir=ws_dir,
                     role="worker", stage="supervisor",
                     profile=profiles.for_role(owner, "supervisor") or "",
-                    timeout_s=manager.timeout_s, model=manager.model,
-                    provider=manager.provider, cwd=ws_dir,
+                    timeout_s=manager.timeout_s, **self._route(manager),
+                    cwd=ws_dir,
                     run_id=getattr(self, "run_id", ""))
             except RunCancelled:
                 out = Failed(f"[{manager.name} stopped: the run was cancelled]")
@@ -790,6 +824,9 @@ class LocalOrchestrator:
         sys_text = self._worker_system_native(spec, agent, owner)
         if identity:
             sys_text += "\n\n" + identity
+        picked = self._route_event(agent)
+        if picked:
+            yield picked
         try:
             out = self.runtime.chat(
                 [{"role": "system", "content": sys_text},
@@ -801,7 +838,7 @@ class LocalOrchestrator:
                 role="worker",
                 profile=profiles.for_role(owner, "worker", agent.model_tier) or "",
                 timeout_s=agent.timeout_s,
-                model=agent.model, provider=agent.provider,
+                **self._route(agent),
                 cwd=ws_dir,
                 run_id=getattr(self, "run_id", ""),
             ).strip()
@@ -848,9 +885,13 @@ class LocalOrchestrator:
             {"role": "user", "content": instruction},
         ]
         last = ""
+        picked = self._route_event(agent)
+        if picked:
+            yield picked
         for _ in range(4):
             reply = self.runtime.chat(convo, temperature=0.3,
-                                      run_id=getattr(self, "run_id", ""))
+                                      run_id=getattr(self, "run_id", ""),
+                                      **self._route(agent))
             yield from self._resilience_events(agent.name)
             call = _CONNECTOR_CALL.search(reply) or _TOOL_CALL.search(reply)
             if not call:

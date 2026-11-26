@@ -39,7 +39,7 @@ const KIND_WORD = {
   tool_result: "tool answered", agent_result: "answered", final: "final answer",
   error: "failed", blocked: "blocked", reused: "reused", parallel: "in parallel",
   resumed: "resumed", run_started: "started",
-  retry: "retrying", fallback: "switched model",
+  retry: "retrying", fallback: "switched model", model_chosen: "model",
   produced: "delivered", unverified: "unverified", renamed: "renamed",
   ungrounded: "not from the data", stale_files: "left over",
   plan: "plan", parallel: "in parallel",

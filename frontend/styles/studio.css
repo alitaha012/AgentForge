@@ -414,3 +414,10 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .mem-note .mem-text { flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; }
 .drawer .mem-note button { min-height: 32px; padding: 0 var(--s3); flex: none; }
 .drawer #memory-pop { min-width: 0 !important; }
+
+/* Models tab */
+.model-table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.model-table th { text-align: left; color: var(--muted); font-weight: 600; padding: var(--s1) var(--s2); }
+.model-table td { padding: var(--s2); border-top: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }
+.model-table td:last-child, .model-table th:last-child { text-align: right; white-space: nowrap; }
+.model-table td:first-child { overflow-wrap: normal; word-break: normal; font-weight: 600; }

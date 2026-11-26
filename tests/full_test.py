@@ -2391,6 +2391,107 @@ def test_memory_scopes():
     check("nothing to extract is fine", scopes.extract("just an answer"), ("just an answer", []))
 
 
+def test_model_selection():
+    section("23e. Choosing models by cost and quality")
+    import sqlite3
+    from types import SimpleNamespace as NS
+    from backend.features.models import catalogue, routing
+
+    local = dict(provider="ollama", model="loc", price_in=0.0, price_out=0.0, quality=2, estimated=False)
+    haiku = dict(provider="anthropic", model="hai", price_in=1.0, price_out=5.0, quality=3, estimated=False)
+    sonnet = dict(provider="anthropic", model="son", price_in=3.0, price_out=15.0, quality=4, estimated=False)
+    opus = dict(provider="anthropic", model="opu", price_in=15.0, price_out=75.0, quality=5, estimated=False)
+    allm = [opus, sonnet, local, haiku]
+    pick = lambda pol, n, ms=allm: (routing.choose(pol, n, ms)[0] or {}).get("model")  # noqa: E731
+
+    A = lambda **kw: NS(**{"model_tier": "capable", "reasoning": "medium", "toolsets": [], "model": "", "provider": "", "name": "a", **kw})  # noqa: E731
+    check("a cheap-tier agent needs 2", routing.need(A(model_tier="cheap")), 2)
+    check("an ordinary agent needs 3", routing.need(A()), 3)
+    check("hard reasoning adds one", routing.need(A(reasoning="high")), 4)
+    check("a browser adds one", routing.need(A(toolsets=["browser"])), 4)
+    check("a supervisor needs at least 4", routing.need(A(), supervisor=True), 4)
+    check("the need is capped at 5", routing.need(A(reasoning="max", toolsets=["browser"]), supervisor=True), 5)
+
+    check("cheapest: mechanical work goes to the free model", pick("cheapest", 2), "loc")
+    check("cheapest: ordinary work to the cheapest good enough", pick("cheapest", 3), "hai")
+    check("cheapest: hard work to the cheapest that can", pick("cheapest", 4), "son")
+    check("cheapest: the hardest to the best", pick("cheapest", 5), "opu")
+    check("balanced keeps a step of headroom", pick("balanced", 2), "hai")
+    check("balanced at the top still works", pick("balanced", 5), "opu")
+    check("best takes the best", pick("best", 1), "opu")
+    check("nothing switched on is said plainly", routing.choose("cheapest", 3, [])[0], None)
+    m, why = routing.choose("cheapest", 4, [local])
+    check("when nothing is good enough the best there is is used", (m["model"], "nothing available reaches" in why), ("loc", True))
+    unpriced = dict(provider="x", model="unk", price_in=None, price_out=None, quality=3, estimated=True)
+    check("an unpriced model is costed at the middle, so a cheaper known one wins",
+          pick("cheapest", 3, [unpriced, haiku, opus]), "hai")
+    check("an unpriced model is never assumed to be free", pick("cheapest", 3, [unpriced, opus]) == "unk", False)
+
+    real_enabled, real_find = catalogue.enabled, catalogue.find
+    catalogue.enabled = lambda: allm
+    catalogue.find = lambda mdl, prov="": next((e for e in allm if e["model"] == mdl), None)
+    try:
+        check("manual leaves the choice to the server", routing.for_agent("manual", A()), {})
+        check("a model set on the agent always wins", routing.for_agent("cheapest", A(model="mine", provider="p")), {"model": "mine", "provider": "p"})
+        check("a policy picks for an agent without one",
+              routing.for_agent("cheapest", A(model_tier="cheap")), {"model": "loc", "provider": "ollama"})
+        from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec
+        spec = TeamSpec(team_name="t", main_agent=MainAgent(goal="g", system_prompt="p" * 40, model_policy="cheapest"),
+                        sub_agents=[SubAgent(name="r", role="r", system_prompt="p" * 40, model_tier="cheap"),
+                                    SubAgent(name="w", role="r", system_prompt="p" * 40, reasoning="high", model="mine"),
+                                    SubAgent(name="off", role="r", system_prompt="p" * 40, active=False)])
+        pl = routing.plan(spec)
+        by = {r["agent"]: r for r in pl["agents"]}
+        check("the plan covers the supervisor and active agents only", sorted(by), ["r", "supervisor", "w"])
+        check("the supervisor gets a capable model", by["supervisor"]["model"], "son")
+        check("a cheap agent gets the free one", (by["r"]["model"], by["r"]["est_run_cost"]), ("loc", 0.0))
+        check("an agent with its own model keeps it", (by["w"]["model"], by["w"]["why"]), ("mine", "set on the agent"))
+        check("the plan adds up a rough run cost", pl["est_run_cost"] > 0, True)
+        check("the policy is reported", pl["policy"], "cheapest")
+        check("fallbacks are the best available first", routing.default_fallbacks("cheapest", spec)[0], "anthropic/opu")
+        check("none when models are chosen by hand", routing.default_fallbacks("manual", spec), [])
+    finally:
+        catalogue.enabled, catalogue.find = real_enabled, real_find
+    check("an invalid policy falls back to manual", MainAgent(goal="g", system_prompt="p" * 40, model_policy="nonsense").model_policy, "manual")
+
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.execute("CREATE TABLE model_catalogue (provider TEXT NOT NULL, model TEXT NOT NULL, label TEXT,"
+                " price_in REAL, price_out REAL, quality INTEGER, enabled INTEGER, PRIMARY KEY (provider, model))")
+    real_db, catalogue.DB = catalogue.DB, mem
+    saved = {k: os.environ.get(k) for k in ("HERMES_WORKER_MODEL", "HERMES_WORKER_PROVIDER", "HERMES_CHEAP_MODEL", "HERMES_MODEL", "HERMES_INTERVIEW_MODEL", "HERMES_SUPERVISOR_MODEL")}
+    for k in saved:
+        os.environ.pop(k, None)
+    os.environ["HERMES_WORKER_MODEL"] = "claude-sonnet-4-6"
+    os.environ["HERMES_WORKER_PROVIDER"] = "anthropic"
+    try:
+        es = {e["model"]: e for e in catalogue.entries()}
+        check("a model the server is configured for is on", es["claude-sonnet-4-6"]["enabled"], True)
+        check("another built-in is off until switched on", es["claude-haiku-4-5"]["enabled"], False)
+        check("the list always includes the built-ins", "qwen2.5:14b" in es, True)
+        catalogue.save("anthropic", "claude-haiku-4-5", enabled=1)
+        check("an admin can switch one on", catalogue.find("claude-haiku-4-5")["enabled"], True)
+        catalogue.save("anthropic", "claude-sonnet-4-6", price_in=2.5, price_out=12.0)
+        e = catalogue.find("claude-sonnet-4-6")
+        check("a price can be corrected and is then no longer a guess", (e["price_in"], e["estimated"]), (2.5, False))
+        catalogue.save("acme", "house-model", label="House", price_in=0.5, price_out=1.0, quality=3, enabled=1)
+        check("a new model can be added", catalogue.find("house-model")["label"], "House")
+        check("enabled lists what the router may pick", {x["model"] for x in catalogue.enabled()} >= {"claude-sonnet-4-6", "claude-haiku-4-5", "house-model"}, True)
+        check("reset undoes the changes", catalogue.reset("anthropic", "claude-haiku-4-5"), True)
+        check("and the model is off again", catalogue.find("claude-haiku-4-5")["enabled"], False)
+        check("reset of nothing says so", catalogue.reset("anthropic", "claude-haiku-4-5"), False)
+        os.environ["HERMES_CHEAP_MODEL"] = "tiny"
+        check("an unknown configured model still appears, unpriced",
+              (catalogue.find("tiny")["price_in"], catalogue.find("tiny")["enabled"]), (None, True))
+    finally:
+        catalogue.DB = real_db
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def test_retry_and_fallback():
     section("23c. Retry, then fall back to another model")
     from backend.features.runs import resilience
@@ -6166,6 +6267,39 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("a team leaves its project", ali.call(f"/api/teams/{team_id}/project", method="PUT", body={"project": ""})[0]["project"], "")
     check("the project disappears from the list", ali.call("/api/projects")[0]["projects"], [])
 
+    section("5c5. Model choice")
+    ms = ali.call("/api/models")[0]
+    check("anyone signed in can see the catalogue", len(ms["models"]) >= 3, True)
+    check("the policies are listed", ms["policies"], ["manual", "cheapest", "balanced", "best"])
+    check("only an admin can change the catalogue",
+          ali.call("/api/models", method="PUT", body={"provider": "anthropic", "model": "claude-haiku-4-5", "enabled": True})[1], 404)
+    out, code = boss.call("/api/models", method="PUT", body={"provider": "anthropic", "model": "claude-haiku-4-5", "enabled": True, "price_in": 1.0, "price_out": 5.0})
+    check("an admin switches a model on", (code, out["model"]["enabled"]), (200, True))
+    boss.call("/api/models", method="PUT", body={"provider": "ollama", "model": "qwen2.5:14b", "enabled": True})
+    check("a bad quality is refused", boss.call("/api/models", method="PUT", body={"provider": "x", "model": "y", "quality": 9})[1], 422)
+    plan0, code = ali.call(f"/api/teams/{team_id}/models")
+    check("a team starts on manual", (code, plan0["policy"]), (200, "manual"))
+    check("a manual plan leaves the models to the server", all(a["model"] == "" for a in plan0["agents"]), True)
+    check("a stranger cannot read the plan", stranger.call(f"/api/teams/{team_id}/models")[1], 404)
+    check("a bad policy is refused", ali.call(f"/api/teams/{team_id}/models", method="PUT", body={"policy": "free"})[1], 422)
+    check("a stranger cannot set the policy", stranger.call(f"/api/teams/{team_id}/models", method="PUT", body={"policy": "best"})[1], 404)
+    plan1, code = ali.call(f"/api/teams/{team_id}/models", method="PUT", body={"policy": "cheapest"})
+    check("the policy is saved", (code, plan1["policy"]), (200, "cheapest"))
+    picked = {a["agent"]: a["model"] for a in plan1["agents"]}
+    check("every agent got an available model", all(m in ("claude-haiku-4-5", "qwen2.5:14b") for m in picked.values()), True, str(picked))
+    check("the team reports the policy", ali.call(f"/api/teams/{team_id}")[0]["spec"]["main_agent"]["model_policy"], "cheapest")
+    evs, code = ali.events(f"/api/teams/{team_id}/run", {"message": "pick models please"})
+    chosen = [e for e in evs if e.get("kind") == "model_chosen"]
+    check("a run says which model each agent was given", len(chosen) >= 2, True, str([e.get("kind") for e in evs]))
+    check("and what it costs when it is known", any("per million tokens" in e["text"] for e in chosen), True)
+    check("the run still finishes", any(e.get("kind") == "final" for e in evs), True)
+    ali.call(f"/api/teams/{team_id}/models", method="PUT", body={"policy": "manual"})
+    evs, _ = ali.events(f"/api/teams/{team_id}/run", {"message": "hand-picked now"})
+    check("on manual nothing is announced", any(e.get("kind") == "model_chosen" for e in evs), False)
+    check("an admin can undo a change",
+          boss.call("/api/models?provider=ollama&model=qwen2.5%3A14b", method="DELETE")[1], 200)
+
+
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
     acts = {e["action"] for e in ev}
@@ -6359,6 +6493,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_model_routing()
     test_retry_and_fallback()
     test_memory_scopes()
+    test_model_selection()
     test_cancellation_api()
     test_usage_tracking_api()
     test_notes_scoping_api()

@@ -23,6 +23,8 @@ const DRAWER_PANES = [
     sub: "Stop runs that take too long or cost too much" },
   { pop: "memory-pop",     tab: "btn-memory",     label: "Memory",
     sub: "What this team keeps between runs" },
+  { pop: "models-pane",    tab: "tab-models",     label: "Models",
+    sub: "Which model each agent runs on, and what it costs" },
   { pop: "org-pane",       tab: "tab-org",        label: "Org chart",
     sub: "Who leads whom, and which department each agent is in" },
   { pop: "general-pane",   tab: "tab-general",    label: "Team",
@@ -203,6 +205,62 @@ async function syncOrg() {
   } catch (e) { tree.textContent = "Could not load the org chart."; }
 }
 
+// Choose how this team's models are picked and see the result per agent.
+function buildModelsPane() {
+  const pane = document.createElement("div");
+  pane.id = "models-pane";
+  pane.className = "pane models-pane";
+  pane.hidden = true;
+  pane.innerHTML = `
+    <label>How should models be chosen?
+      <select id="model-policy">
+        <option value="manual">By hand: each agent uses the model it was given</option>
+        <option value="cheapest">Cheapest that is good enough</option>
+        <option value="balanced">Balanced: a little more than enough</option>
+        <option value="best">Best available</option>
+      </select>
+    </label>
+    <p class="hint" id="model-note"></p>
+    <table class="model-table" id="model-plan"></table>
+    <p class="hint" id="model-total"></p>`;
+  pane.querySelector("#model-policy").onchange = async e => {
+    if (!activeTeam) return;
+    const note = pane.querySelector("#model-note");
+    try {
+      const r = await api(`/api/teams/${activeTeam}/models`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ policy: e.target.value }),
+      });
+      renderModels(await r.json());
+      note.textContent = "Saved. It applies from the next run.";
+    } catch (err) { note.textContent = err.message || "Could not save that."; syncModels(); }
+  };
+  return pane;
+}
+
+function renderModels(d) {
+  const sel = document.getElementById("model-policy");
+  if (sel) sel.value = d.policy;
+  const t = document.getElementById("model-plan");
+  if (!t) return;
+  t.innerHTML = `<thead><tr><th>Agent</th><th>Model</th><th>About per run</th></tr></thead><tbody>`
+    + (d.agents || []).map(a => `<tr>
+        <td>${esc(a.agent)}</td>
+        <td>${esc(((a.provider ? a.provider + "/" : "") + a.model) || "server default")}
+          <div class="hint">${esc(a.why)}</div></td>
+        <td>${a.est_run_cost == null ? "–" : "$" + a.est_run_cost.toFixed(4)}${a.estimated_price ? " ~" : ""}</td>
+      </tr>`).join("") + "</tbody>";
+  const total = document.getElementById("model-total");
+  if (total) total.textContent = `About $${(d.est_run_cost || 0).toFixed(4)} per run. ${d.note || ""}`
+    + (d.agents.some(a => a.estimated_price) ? " A ~ marks a price nobody has confirmed." : "");
+}
+
+async function syncModels() {
+  if (!activeTeam || !document.getElementById("model-plan")) return;
+  try { renderModels(await (await api(`/api/teams/${activeTeam}/models`)).json()); }
+  catch (e) { const n = document.getElementById("model-note"); if (n) n.textContent = e.message; }
+}
+
 function buildGeneralPane() {
   const pane = document.createElement("div");
   pane.id = "general-pane";
@@ -231,15 +289,20 @@ function initDrawer() {
   const orgTab = document.createElement("button");
   orgTab.id = "tab-org";
   orgTab.type = "button";
+  const models = buildModelsPane();
+  const modelsTab = document.createElement("button");
+  modelsTab.id = "tab-models";
+  modelsTab.type = "button";
+  const extra = { "org-pane": [orgTab, org], "models-pane": [modelsTab, models] };
   const generalTab = document.createElement("button");
   generalTab.id = "tab-general";
   generalTab.type = "button";
   generalTab.textContent = "Team";
   DRAWER_PANES.forEach(p => {
     const tab = document.getElementById(p.tab)
-      || (p.pop === "org-pane" ? orgTab : generalTab);
+      || (extra[p.pop] ? extra[p.pop][0] : generalTab);
     const pane = document.getElementById(p.pop)
-      || (p.pop === "org-pane" ? org : general);
+      || (extra[p.pop] ? extra[p.pop][1] : general);
     tab.classList.remove("ghost", "danger");
     tab.removeAttribute("style");
     tab.textContent = p.label;
@@ -254,6 +317,7 @@ function initDrawer() {
   });
   generalTab.onclick = () => { showPanel(general); syncTeamLife(); };
   orgTab.onclick = () => { showPanel(org); syncOrg(); };
+  modelsTab.onclick = () => { showPanel(models); syncModels(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");
   if (gear) gear.onclick = toggleDrawer;

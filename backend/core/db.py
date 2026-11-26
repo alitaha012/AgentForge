@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS scoped_memory (
 );
 CREATE INDEX IF NOT EXISTS ix_scoped_memory ON scoped_memory(scope, owner_id, key, created);
 CREATE TABLE IF NOT EXISTS memory_prefs (user_id TEXT PRIMARY KEY, user_enabled INTEGER DEFAULT 1);
+-- Admin changes and additions over the built-in model list.
+CREATE TABLE IF NOT EXISTS model_catalogue (
+  provider TEXT NOT NULL, model TEXT NOT NULL, label TEXT,
+  price_in REAL, price_out REAL, quality INTEGER, enabled INTEGER,
+  PRIMARY KEY (provider, model)
+);
 CREATE TABLE IF NOT EXISTS run_feedback (
   run_id TEXT PRIMARY KEY, team_id TEXT, user_id TEXT,
   rating INTEGER, comment TEXT, created REAL
