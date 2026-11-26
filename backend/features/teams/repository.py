@@ -152,6 +152,12 @@ def set_active(tid: str, active: bool) -> None:
         DB.commit()
 
 
+def set_project(tid: str, project: str) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET project=? WHERE id=?", (project, tid))
+        DB.commit()
+
+
 def name_taken(user_id: str, name: str) -> bool:
     row = DB.execute(
         "SELECT 1 FROM teams WHERE user_id=? AND lower(name)=lower(?)",

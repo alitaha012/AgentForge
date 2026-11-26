@@ -409,3 +409,8 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .rate-form { display: inline-flex; gap: var(--s2); }
 .rate-form input { min-width: 220px; }
 .rating[hidden], .rate-form[hidden] { display: none; }
+.drawer label.ptt[hidden], .ptt[hidden] { display: none; }
+.mem-note { flex-wrap: wrap; }
+.mem-note .mem-text { flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; }
+.drawer .mem-note button { min-height: 32px; padding: 0 var(--s3); flex: none; }
+.drawer #memory-pop { min-width: 0 !important; }

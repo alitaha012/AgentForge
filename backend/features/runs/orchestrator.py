@@ -20,6 +20,8 @@ from ...config import int_env
 from ..tools.registry import REGISTRY
 from ..mcp import service as connectors
 from ..memory import repository as memory
+from ..memory import scopes as memory_scopes
+from ..teams import repository as teams_repo
 from ..knowledge import service as knowledge
 from . import limits
 from ..teams.schema import TeamSpec
@@ -398,6 +400,14 @@ class LocalOrchestrator:
         mem = memory.prompt(team_id)
         if mem:
             here += "\n\n" + mem
+        actor_id = (run_row or {}).get("user_id") or "" if run_id else ""
+        team_row = teams_repo.get_team(team_id) if team_id else None
+        self._project = (team_row or {}).get("project") or ""
+        self._project_owner = (team_row or {}).get("user_id") or ""
+        wider = memory_scopes.prompt(actor_id, self._project_owner, self._project)
+        if wider:
+            here += "\n\n" + wider
+        self._actor_id = actor_id
         told = feedback.prompt(team_id)
         if told:
             here += "\n\n" + told
@@ -486,11 +496,22 @@ class LocalOrchestrator:
                 continue
 
             answer = final.group(1).strip() if final else reply.strip()
-            if mem:
-                answer, wanted = memory.extract(answer)
-                for text in wanted:
-                    if memory.add(team_id, text, source="agent", run_id=run_id):
-                        yield _event("memory_saved", sup.name, text)
+            if mem or wider:
+                answer, wanted = memory_scopes.extract(answer)
+                for scope, text in wanted:
+                    if scope == "team":
+                        kept = bool(mem) and memory.add(
+                            team_id, text, source="agent", run_id=run_id)
+                    elif scope == "user":
+                        kept = bool(actor_id) and memory_scopes.user_enabled(
+                            actor_id) and memory_scopes.add(
+                            "user", actor_id, "", text, "agent", run_id)
+                    else:
+                        kept = bool(self._project) and memory_scopes.add(
+                            "project", self._project_owner, self._project,
+                            text, "agent", run_id)
+                    if kept:
+                        yield _event("memory_saved", sup.name, text, scope=scope)
             yield _event("final", sup.name, answer)
             return
 

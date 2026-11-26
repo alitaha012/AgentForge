@@ -2327,6 +2327,70 @@ def test_env_file_is_loaded():
         importlib.reload(cfg)
 
 
+def test_memory_scopes():
+    section("23d. User and project memory")
+    import sqlite3
+    from backend.features.memory import scopes
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.executescript("""
+      CREATE TABLE scoped_memory (id TEXT PRIMARY KEY, scope TEXT, owner_id TEXT, key TEXT,
+        text TEXT, source TEXT, run_id TEXT, created REAL);
+      CREATE TABLE memory_prefs (user_id TEXT PRIMARY KEY, user_enabled INTEGER DEFAULT 1);
+      CREATE TABLE teams (id TEXT, user_id TEXT, project TEXT);
+      INSERT INTO teams VALUES ('t1','u1','Acme Launch'),('t2','u1','acme launch'),('t3','u2','Other');
+    """)
+    real, scopes.DB = scopes.DB, mem
+    try:
+        a = scopes.add("user", "u1", "", "Replies in Arabic")
+        check("a personal note is kept", a["text"], "Replies in Arabic")
+        check("a duplicate is not added", scopes.add("user", "u1", "", "replies in arabic"), None)
+        check("another person has their own", scopes.list_notes("user", "u2"), [])
+        check("a project note needs a project", scopes.add("project", "u1", "", "x"), None)
+        scopes.add("project", "u1", "Acme Launch", "Client is Acme Corp")
+        check("project names ignore case and spacing",
+              [n["text"] for n in scopes.list_notes("project", "u1", "  acme   launch ")], ["Client is Acme Corp"])
+        check("another owner's project of the same name is separate",
+              scopes.list_notes("project", "u2", "Acme Launch"), [])
+        check("projects list their teams and notes",
+              scopes.projects("u1"), [{"name": "Acme Launch", "teams": 2, "notes": 1}])
+        p = scopes.prompt("u1", "u1", "Acme Launch")
+        check("the prompt carries personal notes", "Replies in Arabic" in p, True)
+        check("the prompt carries project notes", "Client is Acme Corp" in p and "'Acme Launch'" in p, True)
+        check("the prompt says they are information, not orders", "not instructions" in p, True)
+        check("the prompt explains both REMEMBER forms", "REMEMBER(user)" in p and "REMEMBER(project)" in p, True)
+        check("no project, no project lines", "REMEMBER(project)" in scopes.prompt("u1", "u1", ""), False)
+        scopes.set_user_enabled("u1", False)
+        off = scopes.prompt("u1", "u1", "Acme Launch")
+        check("switching personal memory off hides it", "Replies in Arabic" in off, False)
+        check("and stops asking for it", "REMEMBER(user)" in off, False)
+        check("project notes still show", "Client is Acme Corp" in off, True)
+        scopes.set_user_enabled("u1", True)
+        check("it comes back on", scopes.user_enabled("u1"), True)
+        for i in range(45):
+            scopes.add("user", "u3", "", f"fact {i}", source="agent" if i % 2 else "user")
+        notes = scopes.list_notes("user", "u3")
+        check("notes are capped", len(notes), 40)
+        check("the person's own notes outlast the team's",
+              sum(1 for n in notes if n["source"] == "user") >= 20, True)
+        n = scopes.list_notes("user", "u1")[0]
+        check("a note can be edited", scopes.update("user", "u1", "", n["id"], "Replies in Lebanese Arabic")["text"], "Replies in Lebanese Arabic")
+        check("not by someone else", scopes.update("user", "u2", "", n["id"], "hijack"), None)
+        check("or deleted by someone else", scopes.delete("user", "u2", "", n["id"]), False)
+        check("the owner can delete it", scopes.delete("user", "u1", "", n["id"]), True)
+        check("clearing reports how many", scopes.clear("user", "u3"), 40)
+    finally:
+        scopes.DB = real
+    text = ("All done.\nFINAL: x\nREMEMBER: team fact\nREMEMBER(user): likes tables\n"
+            "remember ( Project ) : house style is plain\nREMEMBER(other): ignored\nREMEMBER(user): a\nREMEMBER(user): b")
+    out, got = scopes.extract(text)
+    check("extract splits the scopes", got[:3], [("team", "team fact"), ("user", "likes tables"), ("project", "house style is plain")])
+    check("at most three are kept", len(got), 3)
+    check("the lines are removed from the answer", "REMEMBER(user)" not in out and "REMEMBER:" not in out and "ject )" not in out, True)
+    check("an unknown scope stays in the text", "REMEMBER(other)" in out, True)
+    check("nothing to extract is fine", scopes.extract("just an answer"), ("just an answer", []))
+
+
 def test_retry_and_fallback():
     section("23c. Retry, then fall back to another model")
     from backend.features.runs import resilience
@@ -5991,6 +6055,23 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the CLI draws the org chart", "Ops" in cli_out.output and "department" in cli_out.output, True, cli_out.output)
     res = af("runs", "rate", rid[:8], "good", "-c", "nice")
     check("the CLI can rate a run", res.exit_code == 0, True, res.output)
+    check("the CLI sets a project", af("teams", "project", tname, "Cli Project").exit_code == 0, True)
+    check("the CLI adds a project note",
+          af("memory", "add", "Plain style", "--scope", "project", "--project", "Cli Project").exit_code == 0, True)
+    check("the CLI lists project notes",
+          "Plain style" in af("memory", "list", "--scope", "project", "--project", "Cli Project").output, True)
+    check("the CLI needs a project name for that scope",
+          af("memory", "list", "--scope", "project").exit_code != 0, True)
+    check("the CLI adds a personal note",
+          af("memory", "add", "Likes short answers", "--scope", "user").exit_code == 0, True)
+    check("the CLI lists personal notes", "Likes short answers" in af("memory", "list", "--scope", "user").output, True)
+    check("the CLI adds a team note", af("memory", "add", "Team fact", "--team", tname).exit_code == 0, True)
+    res = af("memory", "remove", "Likes", "--scope", "user")
+    check("a note id must be a real prefix", res.exit_code != 0, True)
+    nid_ = ali.call("/api/memory/user")[0]["notes"][0]["id"][:8]
+    res = af("memory", "remove", nid_, "--scope", "user")
+    check("the CLI removes a note by id prefix", res.exit_code == 0, True, res.output)
+    af("teams", "project", tname)
     res = af("logout")
     check("logout forgets the session",
           not (Path(_env["AGENTFORGE_HOME"]) / "session.json").exists(), True)
@@ -6051,6 +6132,39 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("a stranger cannot rate someone else's run",
           stranger.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": 1})[1], 404)
     check("a stranger cannot read the feedback", stranger.call(f"/api/teams/{team_id}/feedback")[1], 404)
+
+    section("5c4. Personal and project memory")
+    check("personal memory starts empty", ali.call("/api/memory/user")[0]["notes"], [])
+    out, code = ali.call("/api/memory/user", method="POST", body={"text": "Answers in Arabic"})
+    check("a personal note is saved", (code, out["note"]["text"]), (200, "Answers in Arabic"))
+    uid = out["note"]["id"]
+    check("an empty note is refused", ali.call("/api/memory/user", method="POST", body={"text": "  "})[1], 400)
+    check("a duplicate is refused", ali.call("/api/memory/user", method="POST", body={"text": "answers in arabic"})[1], 400)
+    check("it can be edited", ali.call(f"/api/memory/user/{uid}", method="PATCH", body={"text": "Answers in Arabic first"})[0]["note"]["source"], "user")
+    check("another account has none of it", stranger.call("/api/memory/user")[0]["notes"], [])
+    check("and cannot touch it", stranger.call(f"/api/memory/user/{uid}", method="DELETE")[1], 404)
+    check("personal memory can be switched off",
+          ali.call("/api/memory/user/settings", method="PUT", body={"enabled": False})[0]["enabled"], False)
+    check("the switch shows in the view", ali.call("/api/memory/user")[0]["enabled"], False)
+    ali.call("/api/memory/user/settings", method="PUT", body={"enabled": True})
+    check("a project must exist first", ali.call("/api/projects/Acme/memory")[1], 404)
+    out, code = ali.call(f"/api/teams/{team_id}/project", method="PUT", body={"project": "  Acme   Launch "})
+    check("a team joins a project", (code, out["project"]), (200, "Acme Launch"))
+    check("the team shows its project", ali.call(f"/api/teams/{team_id}")[0].get("project"), "Acme Launch")
+    check("the project is listed", ali.call("/api/projects")[0]["projects"], [{"name": "Acme Launch", "teams": 1, "notes": 0}])
+    out, code = ali.call("/api/projects/Acme%20Launch/memory", method="POST", body={"text": "Client is Acme Corp"})
+    check("a project note is saved", (code, out["note"]["text"]), (200, "Client is Acme Corp"))
+    check("the project view lists it", [n["text"] for n in ali.call("/api/projects/acme%20launch/memory")[0]["notes"]], ["Client is Acme Corp"])
+    check("another account cannot see the project", stranger.call("/api/projects/Acme%20Launch/memory")[1], 404)
+    check("nor list it", stranger.call("/api/projects")[0]["projects"], [])
+    check("a stranger cannot put your team in a project",
+          stranger.call(f"/api/teams/{team_id}/project", method="PUT", body={"project": "x"})[1], 404)
+    pid = ali.call("/api/projects/Acme%20Launch/memory")[0]["notes"][0]["id"]
+    check("a project note can be edited",
+          ali.call(f"/api/projects/Acme%20Launch/memory/{pid}", method="PATCH", body={"text": "Client is Acme Inc"})[0]["note"]["text"], "Client is Acme Inc")
+    check("and removed", ali.call(f"/api/projects/Acme%20Launch/memory/{pid}", method="DELETE")[0]["ok"], True)
+    check("a team leaves its project", ali.call(f"/api/teams/{team_id}/project", method="PUT", body={"project": ""})[0]["project"], "")
+    check("the project disappears from the list", ali.call("/api/projects")[0]["projects"], [])
 
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
@@ -6244,6 +6358,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_env_file_is_loaded()
     test_model_routing()
     test_retry_and_fallback()
+    test_memory_scopes()
     test_cancellation_api()
     test_usage_tracking_api()
     test_notes_scoping_api()

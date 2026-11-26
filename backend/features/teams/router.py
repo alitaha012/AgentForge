@@ -12,9 +12,10 @@ from .. import audit
 from ..auth import repository as accounts
 from . import access, repository, service
 from ..tools.registry import REGISTRY
-from .models import ActiveIn, CloneTeamIn, MemberIn
+from .models import ActiveIn, CloneTeamIn, MemberIn, ProjectIn
 from .schema import validate_spec
 from .schema import Schedule, TeamSpec, org_chart
+from ..memory import scopes as memory_scopes
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
 router.include_router(evals_router, prefix="/{team_id}")
@@ -30,6 +31,18 @@ def team_or_404(team_id: str, user: dict) -> dict:
 @router.get("")
 def list_teams(user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"teams": repository.list_teams(user["id"])}
+
+
+@router.put("/{team_id}/project")
+def set_team_project(team_id: str, body: ProjectIn,
+                     user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Put this team in a project (a name shared by several of your teams),
+    or take it out with an empty name. Teams in a project share its memory."""
+    team_or_404(team_id, user)
+    name = memory_scopes.project_name(body.project)
+    repository.set_project(team_id, name)
+    audit.record(user, "team.project", team_id=team_id, target=name or "(none)")
+    return {"project": name}
 
 
 @router.get("/{team_id}/org")

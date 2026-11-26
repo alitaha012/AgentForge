@@ -21,6 +21,14 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, team_id TEXT, message TEXT, answer TEXT,
   created REAL, finished REAL
 );
+-- Memory that belongs to a person (scope 'user', key '') or to a named
+-- project of one owner (scope 'project', key = lower-cased project name).
+CREATE TABLE IF NOT EXISTS scoped_memory (
+  id TEXT PRIMARY KEY, scope TEXT, owner_id TEXT, key TEXT, text TEXT,
+  source TEXT, run_id TEXT, created REAL
+);
+CREATE INDEX IF NOT EXISTS ix_scoped_memory ON scoped_memory(scope, owner_id, key, created);
+CREATE TABLE IF NOT EXISTS memory_prefs (user_id TEXT PRIMARY KEY, user_enabled INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS run_feedback (
   run_id TEXT PRIMARY KEY, team_id TEXT, user_id TEXT,
   rating INTEGER, comment TEXT, created REAL
@@ -163,6 +171,7 @@ _MIGRATIONS = [
     "ALTER TABLE auth_sessions ADD COLUMN last_used REAL",
     "ALTER TABLE auth_sessions ADD COLUMN agent TEXT",
     "ALTER TABLE auth_sessions ADD COLUMN ip TEXT",
+    "ALTER TABLE teams ADD COLUMN project TEXT DEFAULT ''",
 ]
 
 

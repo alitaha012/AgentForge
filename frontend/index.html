@@ -415,7 +415,16 @@
 
 <div class="pop" id="memory-pop" hidden role="menu" aria-label="Memory"
      style="max-height:75vh;overflow:auto;min-width:360px">
-  <div class="label">Notes this team keeps between runs. Its supervisor reads them at the start of every run.</div>
+  <div class="seg" id="mem-scopes" role="group" aria-label="Whose notes">
+    <button type="button" data-scope="team" aria-pressed="true">This team</button>
+    <button type="button" data-scope="user" aria-pressed="false">You</button>
+    <button type="button" data-scope="project" aria-pressed="false">Project</button>
+  </div>
+  <div class="label" id="mem-blurb">Notes this team keeps between runs. Its supervisor reads them at the start of every run.</div>
+  <div class="mem-add" id="mem-project-row" hidden>
+    <input id="mem-project" type="text" maxlength="40" placeholder="Project name, e.g. Acme launch" aria-label="Project name">
+    <button class="row" id="mem-project-set" type="button">Set project</button>
+  </div>
   <label class="ptt"><input type="checkbox" id="mem-on" checked> Let this team remember things</label>
   <div id="mem-list"></div>
   <span id="mem-count" class="label"></span>

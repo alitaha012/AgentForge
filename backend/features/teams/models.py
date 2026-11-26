@@ -27,6 +27,10 @@ class CloneAgentIn(BaseModel):
     nickname: str = ""
 
 
+class ProjectIn(BaseModel):
+    project: str = ""
+
+
 class CloneTeamIn(BaseModel):
     name: str
 

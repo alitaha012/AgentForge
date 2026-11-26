@@ -10,7 +10,9 @@ function check(what, got, want) {
 }
 
 const html = `<!doctype html><button id="btn-memory"></button>
-<div id="memory-pop" hidden><input type="checkbox" id="mem-on"><div id="mem-list"></div>
+<div id="memory-pop" hidden><div id="mem-scopes"><button data-scope="team"></button><button data-scope="user"></button><button data-scope="project"></button></div>
+<div id="mem-blurb"></div><div id="mem-project-row" hidden><input id="mem-project"><button id="mem-project-set"></button></div>
+<label><input type="checkbox" id="mem-on"></label><div id="mem-list"></div>
 <span id="mem-count"></span><input id="mem-new"><button id="mem-add"></button>
 <button id="mem-clear" hidden>Clear all notes</button><span id="mem-note"></span></div>`;
 const dom = new JSDOM(html, { url: "http://localhost", runScripts: "dangerously" });
@@ -111,6 +113,40 @@ await ev("loadMemory()");
 check("a failed load shows the reason", window.$("mem-note").textContent, "offline");
 ev("openMemoryPop()");
 check("the pane opens through the shared opener", window.__popped, true);
+
+
+console.log("\n=== scopes ===");
+calls = []; respond = {};
+data = { enabled: true, max_notes: 40, max_len: 300, notes: [{ id: "u1", text: "Replies in Arabic", source: "user" }] };
+window.$("mem-scopes").querySelector('[data-scope="user"]').click();
+await tick();
+check("the You tab reads personal memory", calls.some(c => c.path === "/api/memory/user" && c.method === "GET"), true);
+check("it shows the personal note", window.$("mem-list").textContent.includes("Replies in Arabic"), true);
+check("the You tab is marked", window.$("mem-scopes").querySelector('[data-scope="user"]').getAttribute("aria-pressed"), "true");
+check("the blurb says whose notes these are", window.$("mem-blurb").textContent.startsWith("Notes about you"), true);
+calls = []; respond = { POST: { note: { id: "u2" } } };
+window.$("mem-new").value = "Prefers short answers";
+await ev("addMemory()");
+check("a note added on You goes to personal memory", calls[0], { path: "/api/memory/user", method: "POST", body: { text: "Prefers short answers" } });
+calls = []; window.$("mem-on").checked = false;
+await ev("setMemoryOn(false)");
+check("the switch on You is personal", calls[0].path, "/api/memory/user/settings");
+window.$("mem-scopes").querySelector('[data-scope="project"]').click();
+await tick();
+check("a team with no project says how to get one", window.$("mem-list").textContent, "Put this team in a project to give its teams shared notes.");
+check("the project row shows", window.$("mem-project-row").hidden, false);
+check("adding is off until there is a project", window.$("mem-add").disabled, true);
+check("the remember switch is hidden for projects", window.$("mem-on").parentElement.hidden, true);
+calls = []; respond = { PUT: { project: "Acme launch" } };
+data.project = "Acme launch";   // what the server now reports for the team
+window.$("mem-project").value = " Acme launch ";
+await ev("saveMemProject()");
+check("setting a project saves it for the team", calls[0], { path: "/api/teams/t1/project", method: "PUT", body: { project: "Acme launch" } });
+check("project notes are read from the project's address", calls.some(c => c.path === "/api/projects/Acme%20launch/memory"), true);
+window.$("mem-scopes").querySelector('[data-scope="team"]').click();
+await tick();
+check("back on This team, notes come from the team", calls.at(-1).path, "/api/teams/t1/memory");
+check("the project row hides again", window.$("mem-project-row").hidden, true);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
