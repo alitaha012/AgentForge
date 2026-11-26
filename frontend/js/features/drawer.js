@@ -23,6 +23,8 @@ const DRAWER_PANES = [
     sub: "Stop runs that take too long or cost too much" },
   { pop: "memory-pop",     tab: "btn-memory",     label: "Memory",
     sub: "What this team keeps between runs" },
+  { pop: "org-pane",       tab: "tab-org",        label: "Org chart",
+    sub: "Who leads whom, and which department each agent is in" },
   { pop: "general-pane",   tab: "tab-general",    label: "Team",
     sub: "Switch off, copy, export or delete this team" },
 ];
@@ -168,6 +170,39 @@ async function syncTeamLife() {
   } catch (e) { /* leave it as it was */ }
 }
 
+// The company as a tree: the supervisor on top, each leader above the agents
+// they manage, every agent tagged with its department.
+function orgNode(n) {
+  const name = n.nickname || n.name;
+  const kids = (n.children || []).map(orgNode).join("");
+  return `<li><div class="org-card${n.active === false ? " off" : ""}">
+      <strong>${esc(name)}</strong>
+      <span class="org-dept">${esc(n.department)}</span>
+      <span class="org-role">${esc((n.role || "").slice(0, 80))}</span>
+    </div>${kids ? `<ul>${kids}</ul>` : ""}</li>`;
+}
+
+function buildOrgPane() {
+  const pane = document.createElement("div");
+  pane.id = "org-pane";
+  pane.className = "pane org-pane";
+  pane.hidden = true;
+  pane.innerHTML = `<div class="org-tree" id="org-tree" tabindex="0"></div>
+    <h4>Departments</h4><ul class="share-list" id="org-depts"></ul>`;
+  return pane;
+}
+
+async function syncOrg() {
+  const tree = document.getElementById("org-tree");
+  if (!tree || !activeTeam) return;
+  try {
+    const o = await (await api(`/api/teams/${activeTeam}/org`)).json();
+    tree.innerHTML = `<ul>${orgNode(o.root)}</ul>`;
+    document.getElementById("org-depts").innerHTML = (o.departments || [])
+      .map(d => `<li><strong>${esc(d.name)}</strong> · ${d.agents.map(esc).join(", ")}</li>`).join("");
+  } catch (e) { tree.textContent = "Could not load the org chart."; }
+}
+
 function buildGeneralPane() {
   const pane = document.createElement("div");
   pane.id = "general-pane";
@@ -192,13 +227,19 @@ function initDrawer() {
   const tabs = d.querySelector(".drawer-tabs");
   const body = d.querySelector(".drawer-body");
   const general = buildGeneralPane();
+  const org = buildOrgPane();
+  const orgTab = document.createElement("button");
+  orgTab.id = "tab-org";
+  orgTab.type = "button";
   const generalTab = document.createElement("button");
   generalTab.id = "tab-general";
   generalTab.type = "button";
   generalTab.textContent = "Team";
   DRAWER_PANES.forEach(p => {
-    const tab = document.getElementById(p.tab) || generalTab;
-    const pane = document.getElementById(p.pop) || general;
+    const tab = document.getElementById(p.tab)
+      || (p.pop === "org-pane" ? orgTab : generalTab);
+    const pane = document.getElementById(p.pop)
+      || (p.pop === "org-pane" ? org : general);
     tab.classList.remove("ghost", "danger");
     tab.removeAttribute("style");
     tab.textContent = p.label;
@@ -212,6 +253,7 @@ function initDrawer() {
     body.append(pane);
   });
   generalTab.onclick = () => { showPanel(general); syncTeamLife(); };
+  orgTab.onclick = () => { showPanel(org); syncOrg(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");
   if (gear) gear.onclick = toggleDrawer;

@@ -23,6 +23,8 @@ function speakEvent(ev) {
     case "tool_call":   say(ev.agent, first(ev.text, 120)); break;
     case "agent_result":say(ev.agent, first(ev.text, 150)); break;
     case "final":       say(ev.agent, first(ev.text, 150)); break;
+    case "retry":       say(ev.agent, first(ev.text, 120), true); break;
+    case "fallback":    say(ev.agent, first(ev.text, 120)); break;
     case "error":       if (ev.agent) say(ev.agent, first(ev.text, 150), true); break;
   }
 }
@@ -37,6 +39,7 @@ const KIND_WORD = {
   tool_result: "tool answered", agent_result: "answered", final: "final answer",
   error: "failed", blocked: "blocked", reused: "reused", parallel: "in parallel",
   resumed: "resumed", run_started: "started",
+  retry: "retrying", fallback: "switched model",
   produced: "delivered", unverified: "unverified", renamed: "renamed",
   ungrounded: "not from the data", stale_files: "left over",
   plan: "plan", parallel: "in parallel",

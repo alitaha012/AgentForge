@@ -14,7 +14,7 @@ from . import access, repository, service
 from ..tools.registry import REGISTRY
 from .models import ActiveIn, CloneTeamIn, MemberIn
 from .schema import validate_spec
-from .schema import Schedule, TeamSpec
+from .schema import Schedule, TeamSpec, org_chart
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
 router.include_router(evals_router, prefix="/{team_id}")
@@ -30,6 +30,12 @@ def team_or_404(team_id: str, user: dict) -> dict:
 @router.get("")
 def list_teams(user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"teams": repository.list_teams(user["id"])}
+
+
+@router.get("/{team_id}/org")
+def team_org(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    team, _role = access.require(team_id, user, "viewer")
+    return org_chart(TeamSpec.model_validate(team["spec"]))
 
 
 @router.get("/{team_id}")

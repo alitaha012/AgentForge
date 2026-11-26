@@ -33,10 +33,10 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
 
     is_main = spec.main_agent.name == agent_name
     sub_only = ("role", "toolsets", "skills", "model_tier", "model", "provider",
-                "active")
+                "active", "department")
     for field in ("nickname", "personality", "memory_enabled", "model_tier",
                   "role", "system_prompt", "toolsets", "skills", "reasoning",
-                  "timeout_s", "model", "provider", "active"):
+                  "timeout_s", "model", "provider", "active", "department"):
         value = getattr(body, field)
         if value is None:
             continue

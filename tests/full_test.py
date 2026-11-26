@@ -2327,6 +2327,104 @@ def test_env_file_is_loaded():
         importlib.reload(cfg)
 
 
+def test_retry_and_fallback():
+    section("23c. Retry, then fall back to another model")
+    from backend.features.runs import resilience
+    from backend.features.runs.resilience import Resilient
+    from backend.runtimes.hermes import RunCancelled
+
+    class Flaky:
+        name = "flaky"
+
+        def __init__(self, fail_times=0, bad_models=(), error="boom"):
+            self.fail_times, self.bad, self.error = fail_times, set(bad_models), error
+            self.calls = []
+
+        def chat(self, messages, **kw):
+            model = kw.get("model") or ""
+            self.calls.append(model)
+            if model in self.bad:
+                raise RuntimeError(self.error)
+            if self.fail_times > 0:
+                self.fail_times -= 1
+                raise RuntimeError(self.error)
+            return "ok:" + (kw.get("model") or "default")
+
+        def health(self):
+            return {"ok": True}
+
+    msg = [{"role": "user", "content": "hi"}]
+    rt = Resilient(Flaky(fail_times=1), backoff=0)
+    resilience.set_policy("r1", 1, [])
+    check("one failure is retried and then succeeds", rt.chat(msg, run_id="r1"), "ok:default")
+    check("the retry is noted", [n["kind"] for n in resilience.drain("r1")], ["retry"])
+
+    rt = Resilient(Flaky(fail_times=5), backoff=0)
+    resilience.set_policy("r2", 2, [])
+    try:
+        rt.chat(msg, run_id="r2"); got = "no error"
+    except RuntimeError as e:
+        got = str(e)
+    check("without fallbacks the error comes through after the retries", got, "boom")
+    check("it tried 1 + 2 retries", len(rt.inner.calls), 3)
+
+    rt = Resilient(Flaky(bad_models={""}), backoff=0)
+    resilience.set_policy("r3", 1, ["anthropic/claude-haiku-4-5", "other-model"])
+    check("a fallback model takes over", rt.chat(msg, run_id="r3"), "ok:claude-haiku-4-5")
+    notes = resilience.drain("r3")
+    check("the fallback is noted", [n["kind"] for n in notes], ["retry", "fallback"])
+    check("the note names the model", "anthropic/claude-haiku-4-5" in notes[-1]["text"], True)
+
+    rt = Resilient(Flaky(bad_models={"", "m1"}), backoff=0)
+    resilience.set_policy("r4", 0 or 1, ["m1", "m2"])
+    check("the next fallback is tried when one fails", rt.chat(msg, run_id="r4"), "ok:m2")
+    resilience.end("r4")
+
+    rt = Resilient(Flaky(fail_times=9, error="hermes call exceeded 60s. raise timeout_s"), backoff=0)
+    resilience.set_policy("r5", 3, ["slow-fix"])
+    rt.inner.bad = set()
+    rt.inner.fail_times = 1
+    check("a timeout skips the retries and goes to the fallback",
+          rt.chat(msg, run_id="r5"), "ok:slow-fix")
+    check("it made only one attempt on the slow model", rt.inner.calls[0], "")
+    resilience.end("r5")
+
+    rt = Resilient(Flaky(fail_times=9, error="hermes binary not found: hermes"), backoff=0)
+    resilience.set_policy("r6", 3, ["m1"])
+    try:
+        rt.chat(msg, run_id="r6"); got = ""
+    except RuntimeError as e:
+        got = str(e)
+    check("a missing binary fails at once", (len(rt.inner.calls), "not found" in got), (1, True))
+    resilience.end("r6")
+
+    class Cancelling(Flaky):
+        def chat(self, messages, **kw):
+            raise RunCancelled("stop")
+    rt = Resilient(Cancelling(), backoff=0)
+    resilience.set_policy("r7", 3, ["m1"])
+    try:
+        rt.chat(msg, run_id="r7"); got = "no"
+    except RunCancelled:
+        got = "cancelled"
+    check("a cancellation is never retried", got, "cancelled")
+    resilience.end("r7")
+
+    old = os.environ.get("AGENTFORGE_FALLBACK_MODELS")
+    os.environ["AGENTFORGE_FALLBACK_MODELS"] = "a/b, c"
+    try:
+        check("server-wide fallbacks come from the environment",
+              resilience.env_fallbacks(), ["a/b", "c"])
+        check("provider/model is split", resilience.split_model("a/b"), ("a", "b"))
+        check("a bare model has no provider", resilience.split_model("c"), ("", "c"))
+    finally:
+        if old is None:
+            os.environ.pop("AGENTFORGE_FALLBACK_MODELS", None)
+        else:
+            os.environ["AGENTFORGE_FALLBACK_MODELS"] = old
+    check("health reports the counters", rt.health().get("retries") is not None, True)
+
+
 def test_model_routing():
     section("23b. Model routing")
     from backend.runtimes.hermes import HermesCliRuntime, HybridRuntime
@@ -5886,10 +5984,73 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the copy exists", bool(copy_id), True)
     res = af("teams", "delete", "cli-copy", "--yes")
     check("the CLI deletes a team", "Deleted" in res.output, True, res.output)
+    rid = run_id
+    check("the CLI sets a department",
+          af("agents", "edit", tname, first, "--department", "Ops").exit_code == 0, True)
+    cli_out = af("org", tname)
+    check("the CLI draws the org chart", "Ops" in cli_out.output and "department" in cli_out.output, True, cli_out.output)
+    res = af("runs", "rate", rid[:8], "good", "-c", "nice")
+    check("the CLI can rate a run", res.exit_code == 0, True, res.output)
     res = af("logout")
     check("logout forgets the session",
           not (Path(_env["AGENTFORGE_HOME"]) / "session.json").exists(), True)
     check("the CLI is locked again after logout", af("teams", "list").exit_code != 0, True)
+
+    section("5c3. Departments, org chart and feedback")
+    stranger = Client(base)
+    stranger.call("/api/auth/signup", {"username": "olivia", "password": "olivia-strong-pw-44"})
+    out, code = ali.call(f"/api/teams/{team_id}/agents/{first}", method="PATCH",
+                         body={"department": "  Field   Research  "})
+    check("an agent can be put in a department", (code, out["agent"]["department"]), (200, "Field Research"))
+    org, code = ali.call(f"/api/teams/{team_id}/org")
+    check("the org chart loads", code, 200)
+    check("the chart has a root and departments", ("root" in org, "departments" in org), (True, True))
+    flat = []
+    def walk(n):
+        flat.append(n)
+        for k in n["children"]:
+            walk(k)
+    walk(org["root"])
+    check("the edited agent is in the tree and shows its department",
+          next((n["department"] for n in flat if n["name"] == first), ""), "Field Research")
+    check("a department lists its agents",
+          any(d["name"] == "Field Research" and first in d["agents"] for d in org["departments"]), True)
+    check("agents without one go to General",
+          len(org["departments"]) == 1 or any(d["name"] == "General" for d in org["departments"]), True)
+    check("a stranger cannot read the chart", stranger.call(f"/api/teams/{team_id}/org")[1], 404)
+    rid = run_id
+    check("a bad rating is refused",
+          ali.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": 5})[1], 422)
+    out, code = ali.call(f"/api/runs/{rid}/feedback", method="POST",
+                         body={"rating": -1, "comment": "Too long, answer in two lines."})
+    check("feedback is saved", (code, out["feedback"]["rating"]), (200, -1))
+    ali.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": 1, "comment": "better"})
+    check("rating again replaces the first", ali.call(f"/api/runs/{rid}/feedback")[0]["feedback"]["comment"], "better")
+    ali.call(f"/api/runs/{rid}/feedback", method="POST",
+             body={"rating": -1, "comment": "Too long, answer in two lines."})
+    summ = ali.call(f"/api/teams/{team_id}/feedback")[0]
+    check("the team sees a summary", (summ["down"], len(summ["recent"]) >= 1), (1, True))
+    check("the summary carries the comment",
+          any("Too long" in (x.get("comment") or "") for x in summ["recent"]), True)
+    import sqlite3
+    from backend.features.runs import feedback as fb
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.execute("CREATE TABLE run_feedback (run_id TEXT PRIMARY KEY, team_id TEXT,"
+                " user_id TEXT, rating INTEGER, comment TEXT, created REAL)")
+    real_db, fb.DB = fb.DB, mem
+    try:
+        fb.save("a", "t1", "u", 1, "Loved the table")
+        fb.save("b", "t1", "u", -1, "Too long, answer in two lines.")
+        told = fb.prompt("t1")
+        check("the next run is told what went wrong", "Too long" in told, True)
+        check("bad feedback comes before good", told.index("Too long") < told.index("Loved"), True)
+        check("a team with no feedback adds nothing", fb.prompt("nobody"), "")
+    finally:
+        fb.DB = real_db
+    check("a stranger cannot rate someone else's run",
+          stranger.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": 1})[1], 404)
+    check("a stranger cannot read the feedback", stranger.call(f"/api/teams/{team_id}/feedback")[1], 404)
 
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
@@ -6082,6 +6243,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_paths_are_absolute()
     test_env_file_is_loaded()
     test_model_routing()
+    test_retry_and_fallback()
     test_cancellation_api()
     test_usage_tracking_api()
     test_notes_scoping_api()

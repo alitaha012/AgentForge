@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, team_id TEXT, message TEXT, answer TEXT,
   created REAL, finished REAL
 );
+CREATE TABLE IF NOT EXISTS run_feedback (
+  run_id TEXT PRIMARY KEY, team_id TEXT, user_id TEXT,
+  rating INTEGER, comment TEXT, created REAL
+);
+CREATE INDEX IF NOT EXISTS ix_feedback_team ON run_feedback(team_id, created);
 CREATE TABLE IF NOT EXISTS trace (
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, ts REAL,
   agent TEXT, kind TEXT, detail TEXT

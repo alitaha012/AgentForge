@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterator, List, Optional, Protocol, Set
 from ...runtimes import profiles
 from ...runtimes.hermes import RunCancelled
 from ...security import trust
-from . import verify
+from . import feedback, resilience, verify
 from ..teams import builder
 from ..workspace import jail as workspace
 from ..workspace import provenance
@@ -228,6 +228,10 @@ class LocalOrchestrator:
         managed = {n for a in by_name.values() for n in a.manages}
         return [a for a in by_name.values() if a.name not in managed]
 
+    def _resilience_events(self, agent: str):
+        for n in resilience.drain(getattr(self, "run_id", "")):
+            yield _event(n["kind"], agent, n["text"])
+
     def _supervisor_system(self, spec: TeamSpec, manager: str = "",
                            role_prompt: str = "", goal: str = "") -> str:
         reports = self._direct_reports(spec, manager)
@@ -394,6 +398,10 @@ class LocalOrchestrator:
         mem = memory.prompt(team_id)
         if mem:
             here += "\n\n" + mem
+        told = feedback.prompt(team_id)
+        if told:
+            here += "\n\n" + told
+        resilience.set_policy(run_id, sup.max_retries, sup.fallback_models)
         kb_line = knowledge.prompt_line(team_id)
         if kb_line:
             here += "\n\n" + kb_line
@@ -433,6 +441,7 @@ class LocalOrchestrator:
             except RunCancelled:
                 yield _event("cancelled", sup.name, "Run cancelled.")
                 return
+            yield from self._resilience_events(sup.name)
 
             ev, self._plan = _plan_event(sup.name, reply,
                                          getattr(self, "_plan", []))
@@ -691,6 +700,7 @@ class LocalOrchestrator:
                 out = Failed(f"[{manager.name} stopped: the run was cancelled]")
                 yield _event("cancelled", manager.name, out)
                 return out
+            yield from self._resilience_events(manager.name)
             _m, mgr_events, mgr_problem = _audit(
                 manager.name, reply, ws_dir, mgr_before,
                 getattr(self, "_prior", set()),
@@ -779,9 +789,11 @@ class LocalOrchestrator:
             yield _event("cancelled", agent.name, out)
             return out
         except Exception as e:
+            yield from self._resilience_events(agent.name)
             out = Failed(f"[{agent.name} failed: {e}]")
             yield _event("error", agent.name, out)
             return out
+        yield from self._resilience_events(agent.name)
         made, audit_events, problem = _audit(
             agent.name, out, ws_dir, before_files,
             getattr(self, "_prior", set()), getattr(self, "_this_run", set()),
@@ -818,6 +830,7 @@ class LocalOrchestrator:
         for _ in range(4):
             reply = self.runtime.chat(convo, temperature=0.3,
                                       run_id=getattr(self, "run_id", ""))
+            yield from self._resilience_events(agent.name)
             call = _CONNECTOR_CALL.search(reply) or _TOOL_CALL.search(reply)
             if not call:
                 yield _event("agent_result", agent.name, reply.strip())

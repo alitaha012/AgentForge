@@ -389,3 +389,23 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .team-share h4 { margin: var(--s4) 0 var(--s2); }
 .share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
 .share-list li { display: flex; align-items: center; gap: var(--s2); }
+
+/* Org chart: a top-down tree with a connector line down each branch */
+.org-tree { overflow: auto; padding: var(--s2) 0; }
+.org-tree ul { list-style: none; margin: 0; padding: 0 0 0 var(--s5); position: relative; }
+.org-tree > ul { padding-left: 0; }
+.org-tree li { position: relative; padding: var(--s1) 0; }
+.org-tree ul ul::before { content: ""; position: absolute; left: var(--s3); top: 0; bottom: var(--s4); border-left: 1px solid var(--rule-strong); }
+.org-tree ul ul > li::before { content: ""; position: absolute; left: calc(var(--s3) - var(--s5)); top: var(--s4); width: var(--s3); border-top: 1px solid var(--rule-strong); }
+.org-card { display: grid; gap: 2px; padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-sm); box-shadow: var(--shadow-1); }
+.org-card.off { opacity: .6; }
+.org-dept { font-size: var(--t-xs); color: var(--accent); font-weight: 600; }
+.org-role { font-size: var(--t-xs); color: var(--muted); }
+
+/* Rating under a finished run */
+.rating { display: inline-flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-size: var(--t-sm); }
+.rate-q { color: var(--muted); }
+.rate-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.rate-form { display: inline-flex; gap: var(--s2); }
+.rate-form input { min-width: 220px; }
+.rating[hidden], .rate-form[hidden] { display: none; }

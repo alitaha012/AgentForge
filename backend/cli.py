@@ -435,6 +435,7 @@ def agents_clone(ctx, team, agent, name):
 @click.option("--role")
 @click.option("--prompt", "system_prompt", help="New system prompt.")
 @click.option("--nickname")
+@click.option("--department", help="Which part of the company, e.g. Sales.")
 @click.option("--personality")
 @click.option("--model")
 @click.option("--provider")
@@ -609,6 +610,44 @@ def runs_cancel(ctx: click.Context, run_id: str) -> None:
     api = _api(ctx)
     out = api.call("POST", f"/api/runs/{_run_id(api, run_id)}/cancel")
     click.echo("Cancelled." if out.get("ok") else out.get("detail", "Not running."))
+
+
+@runs.command("rate")
+@click.argument("run_id")
+@click.argument("verdict", type=click.Choice(["good", "bad"]))
+@click.option("--comment", "-c", default="", help="What was right or wrong; the team reads it next run.")
+@click.pass_context
+def runs_rate(ctx: click.Context, run_id: str, verdict: str, comment: str) -> None:
+    """Tell the team whether a run was good."""
+    api = _api(ctx)
+    api.call("POST", f"/api/runs/{_run_id(api, run_id)}/feedback",
+             {"rating": 1 if verdict == "good" else -1, "comment": comment})
+    click.echo("Thanks. The team will see this on its next run.")
+
+
+@cli.command()
+@click.argument("team")
+@click.pass_context
+def org(ctx: click.Context, team: str) -> None:
+    """Show the company as an org chart, grouped by department."""
+    api = _api(ctx)
+    chart = api.call("GET", f"/api/teams/{_team_id(api, team)}/org")
+
+    def human(d):
+        def walk(n, prefix="", last=True, top=True):
+            mark = "" if top else ("└─ " if last else "├─ ")
+            who = n.get("nickname") or n["name"]
+            off = "" if n.get("active", True) else " (off)"
+            click.echo(f"{prefix}{mark}{who}{off} [{n['department']}] {n['role'][:60]}")
+            kids = n.get("children", [])
+            for i, k in enumerate(kids):
+                walk(k, prefix + ("" if top else ("   " if last else "│  ")),
+                     i == len(kids) - 1, False)
+        walk(d["root"])
+        click.echo("")
+        _table([[x["name"], ", ".join(x["agents"])] for x in d["departments"]],
+               ["department", "agents"])
+    _show(ctx, chart, human)
 
 
 # -- audit ---

@@ -14,7 +14,7 @@ from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from ...config import int_env
 from ...runtimes.hermes import cancel_process
-from . import approvals, compare, limits, repository, scheduler, service
+from . import approvals, compare, feedback, limits, repository, scheduler, service
 
 router = APIRouter(tags=["runs"])
 
@@ -124,6 +124,42 @@ def resume_run(run_id: str,
 @router.get("/api/runs")
 def list_runs(user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"runs": repository.list_runs(user["id"])}
+
+
+class FeedbackIn(BaseModel):
+    rating: int
+    comment: str = ""
+
+
+@router.post("/api/runs/{run_id}/feedback")
+def rate_run(run_id: str, body: FeedbackIn,
+             user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Say whether a run was good. The comment is shown to the team's
+    supervisor on its next runs."""
+    access.require_run(run_id, user, "viewer")
+    if body.rating not in (1, -1):
+        raise HTTPException(422, "rating must be 1 (good) or -1 (not good).")
+    run = repository.get_run(run_id) or {}
+    feedback.save(run_id, run.get("team_id") or "", user["id"], body.rating,
+                  body.comment)
+    audit.record(user, "run.feedback", target=run_id,
+                 detail="good" if body.rating > 0 else "not good",
+                 team_id=run.get("team_id") or "")
+    return {"saved": True, "feedback": feedback.get(run_id)}
+
+
+@router.get("/api/runs/{run_id}/feedback")
+def run_feedback(run_id: str,
+                 user: dict = Depends(current_user)) -> Dict[str, Any]:
+    access.require_run(run_id, user, "viewer")
+    return {"feedback": feedback.get(run_id)}
+
+
+@router.get("/api/teams/{team_id}/feedback")
+def team_feedback(team_id: str,
+                  user: dict = Depends(current_user)) -> Dict[str, Any]:
+    access.require(team_id, user, "viewer")
+    return feedback.summary(team_id)
 
 
 @router.post("/api/runs/{run_id}/cancel")

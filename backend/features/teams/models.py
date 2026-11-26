@@ -19,6 +19,7 @@ class AgentEditIn(BaseModel):
     model: Optional[str] = None
     provider: Optional[str] = None
     active: Optional[bool] = None
+    department: Optional[str] = None
 
 
 class CloneAgentIn(BaseModel):

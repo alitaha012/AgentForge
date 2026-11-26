@@ -210,6 +210,16 @@
     <div class="bar" id="runbar" style="display:none">
       <select id="teamsel"></select>
       <span class="grow" id="runnote"></span>
+      <span class="rating" id="rating" hidden>
+        <span class="rate-q">Was this good?</span>
+        <button type="button" class="ghost rate-btn" id="rate-good" aria-pressed="false">Good</button>
+        <button type="button" class="ghost rate-btn" id="rate-bad" aria-pressed="false">Not good</button>
+        <span class="rate-form" id="rate-form" hidden>
+          <input type="text" id="rate-text" maxlength="300" placeholder="What should it do differently?" aria-label="What should it do differently?" />
+          <button type="button" class="ghost" id="rate-send">Send</button>
+        </span>
+        <span id="rate-note" role="status"></span>
+      </span>
       <button class="ghost" id="btn-retry" style="display:none">Retry what failed</button>
       <button class="settings-btn" id="btn-settings" type="button" aria-expanded="false" aria-controls="drawer">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
@@ -503,6 +513,7 @@
 <script src="/static/js/features/agents.js"></script>
 <script src="/static/js/features/trace.js"></script>
 <script src="/static/js/features/interview.js"></script>
+<script src="/static/js/features/rating.js"></script>
 <script src="/static/js/features/runs.js"></script>
 <script src="/static/js/features/system.js"></script>
 <script src="/static/js/features/admin.js"></script>

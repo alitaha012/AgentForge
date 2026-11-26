@@ -44,6 +44,7 @@ function wireEditor(a) {
   const mem = document.getElementById("ed-mem");
   const tier = document.getElementById("ed-tier");
   const role = document.getElementById("ed-role");
+  const dept = document.getElementById("ed-dept");
   const prompt = document.getElementById("ed-prompt");
   const active = document.getElementById("ed-active");
   const clone = document.getElementById("ed-clone");
@@ -60,6 +61,7 @@ function wireEditor(a) {
         memory_enabled: mem.checked,
         ...(tier ? { model_tier: tier.value } : {}),
         ...(role ? { role: role.value.trim() } : {}),
+        ...(dept ? { department: dept.value.trim() } : {}),
         ...(prompt ? { system_prompt: prompt.value.trim() } : {}),
         ...(active ? { active: active.checked } : {}),
       });
@@ -199,6 +201,9 @@ function briefHtml(a) {
       <label>Manner
         <textarea id="ed-pers" placeholder="How it should come across — brisk, careful, plain-spoken. Not what it does.">${esc(a.personality || "")}</textarea>
       </label>
+      ${a.supervisor ? "" : `<label>Department
+        <input id="ed-dept" value="${esc(a.department || "")}" maxlength="40" placeholder="General" />
+      </label>`}
       ${a.supervisor ? "" : `<label>Job title
         <input id="ed-role" value="${esc(a.role || "")}" maxlength="200" />
       </label>`}

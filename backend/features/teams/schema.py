@@ -15,6 +15,9 @@ class SubAgent(BaseModel):
     system_prompt: str
     personality: str = ""
     memory_enabled: bool = True
+    # Which part of the company this agent belongs to (Sales, Research...).
+    # Free text; agents with the same name share a department.
+    department: str = ""
     # A deactivated agent keeps its settings and files but is left out of
     # the roster, so nobody can hand it work until it is switched back on.
     active: bool = True
@@ -55,6 +58,11 @@ class SubAgent(BaseModel):
     def trim(cls, v: str) -> str:
         return (v or "").strip()[:400]
 
+    @field_validator("department")
+    @classmethod
+    def dept(cls, v: str) -> str:
+        return " ".join((v or "").split())[:40]
+
     @property
     def display(self) -> str:
         return self.nickname or self.name
@@ -77,6 +85,15 @@ class MainAgent(BaseModel):
     max_model_calls: int = Field(default=0, ge=0, le=1000)
     max_run_tokens: int = Field(default=0, ge=0, le=50_000_000)
     max_run_cost_usd: float = Field(default=0.0, ge=0, le=10_000)
+    # When a model call fails: how many times to retry the same model (0 =
+    # server default), then which models to try instead, as "provider/model".
+    max_retries: int = Field(default=0, ge=0, le=5)
+    fallback_models: List[str] = Field(default_factory=list)
+
+    @field_validator("fallback_models")
+    @classmethod
+    def clean_fallbacks(cls, v: List[str]) -> List[str]:
+        return [m.strip() for m in (v or []) if m and m.strip()][:5]
 
     @field_validator("reasoning")
     @classmethod
@@ -218,6 +235,37 @@ def org_errors(spec: "TeamSpec") -> List[str]:
     if unreached:
         errs.append(f"unreachable agents: {', '.join(sorted(unreached))}")
     return errs
+
+
+GENERAL = "General"
+
+
+def org_chart(spec: "TeamSpec") -> dict:
+    """The company as a tree plus its departments, for the org-chart view."""
+    by_name = {a.name: a for a in spec.sub_agents}
+    managed = {r for a in spec.sub_agents for r in a.manages if r in by_name}
+
+    def node(a, seen=()) -> dict:
+        return {
+            "name": a.name, "nickname": a.nickname, "role": a.role,
+            "department": a.department or GENERAL, "active": a.active,
+            "children": [node(by_name[r], seen + (a.name,)) for r in a.manages
+                         if r in by_name and r not in seen],
+        }
+
+    depts: dict = {}
+    for a in spec.sub_agents:
+        depts.setdefault(a.department or GENERAL, []).append(a.name)
+    sup = spec.main_agent
+    return {
+        "team": spec.team_name,
+        "root": {"name": sup.name, "nickname": sup.nickname, "role": sup.goal,
+                 "department": "Leadership", "active": True,
+                 "children": [node(a) for a in spec.sub_agents
+                              if a.name not in managed]},
+        "departments": [{"name": d, "agents": names}
+                        for d, names in sorted(depts.items())],
+    }
 
 
 def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:

@@ -88,7 +88,9 @@ async function streamRun(url, body) {
         if (ev.kind === "error" && ev.agent) crewFinished(ev.agent, true);
         if (ev.kind === "final") { ph.textContent = ev.text; crewActive(null); }
         if (ev.kind === "error" && ph.textContent === "working…") ph.textContent = "Error: " + ev.text;
+        if (ev.kind === "run_finished" && typeof showRating === "function") showRating(lastRunId);
         if (ev.kind === "run_started") {
+          if (typeof hideRating === "function") hideRating();
           producedBy.clear();
           lastRunId = ev.run_id;
           runFailed = false;

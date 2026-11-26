@@ -11,7 +11,7 @@ from ...runtimes.hermes import RunCancelled, drain_usage
 from ..teams.schema import TeamSpec
 from ..tools.registry import clear_notes
 from ..workspace import jail
-from . import limits
+from . import limits, resilience
 from . import repository
 
 
@@ -71,6 +71,7 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
             # rather than leaving it for registry.py's own LRU backstop --
             # this run_id is never coming back once we're here.
             clear_notes(run_id)
+            resilience.end(run_id)
             # The hermes CLI reports real token/cost figures per call, but
             # they're only accumulated in-memory (runtimes.hermes._USAGE)
             # keyed by run_id -- drain that registry once the run is over
