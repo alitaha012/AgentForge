@@ -260,9 +260,11 @@ def teams_list(ctx: click.Context) -> None:
 
     def human(d):
         _table([[t["id"][:8], t["name"],
-                 "on" if t.get("active", 1) else "OFF", _stamp(t.get("created"))]
+                 "on" if t.get("active", 1) else "OFF",
+                 t.get("role", "owner"), t.get("owner") or "you",
+                 _stamp(t.get("created"))]
                 for t in d.get("teams", [])],
-               ["id", "name", "state", "created"])
+               ["id", "name", "state", "your role", "owner", "created"])
     _show(ctx, data, human)
 
 
@@ -301,6 +303,49 @@ def teams_clone(ctx: click.Context, team: str, new_name: str) -> None:
         raise click.ClickException(f"Could not clone: {msgs or out}")
     _show(ctx, out, lambda d: click.echo(
         f"Created {new_name} ({d['team_id'][:8]})"))
+
+
+@teams.command("members")
+@click.argument("team")
+@click.pass_context
+def teams_members(ctx: click.Context, team: str) -> None:
+    """Show your role on a team and, if you own it, who it is shared with."""
+    api = _api(ctx)
+    out = api.call("GET", f"/api/teams/{_team_id(api, team)}/members")
+
+    def human(d):
+        click.echo(f"Your role: {d.get('role')}"
+                   + (f" (owner: {d['owner']})" if d.get("owner") else ""))
+        if "members" in d:
+            _table([[m["username"], m["role"], _stamp(m.get("created"))]
+                    for m in d["members"]], ["account", "role", "since"])
+    _show(ctx, out, human)
+
+
+@teams.command("share")
+@click.argument("team")
+@click.argument("username")
+@click.option("--role", type=click.Choice(["viewer", "operator"]),
+              default="viewer", show_default=True,
+              help="viewer reads; operator can also run, cancel and approve.")
+@click.pass_context
+def teams_share(ctx: click.Context, team: str, username: str, role: str) -> None:
+    """Give another account access to a team you own."""
+    api = _api(ctx)
+    api.call("PUT", f"/api/teams/{_team_id(api, team)}/members/{username}",
+             {"role": role})
+    click.echo(f"{username} can now {'run and approve on' if role == 'operator' else 'view'} {team}.")
+
+
+@teams.command("unshare")
+@click.argument("team")
+@click.argument("username")
+@click.pass_context
+def teams_unshare(ctx: click.Context, team: str, username: str) -> None:
+    """Remove someone's access (or leave a team shared with you)."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/members/{username}")
+    click.echo(f"{username} no longer has access to {team}.")
 
 
 @teams.command("delete")
@@ -564,6 +609,32 @@ def runs_cancel(ctx: click.Context, run_id: str) -> None:
     api = _api(ctx)
     out = api.call("POST", f"/api/runs/{_run_id(api, run_id)}/cancel")
     click.echo("Cancelled." if out.get("ok") else out.get("detail", "Not running."))
+
+
+# -- audit ---
+
+@cli.command()
+@click.option("--team", default="", help="Only this team.")
+@click.option("--action", default="", help="Only actions starting with this, e.g. agent.")
+@click.option("--limit", default=40, show_default=True)
+@click.option("--all", "everything", is_flag=True, help="Admins: every account.")
+@click.pass_context
+def audit(ctx: click.Context, team: str, action: str, limit: int,
+          everything: bool) -> None:
+    """Show who changed what, and when."""
+    api = _api(ctx)
+    q = f"limit={limit}&action={action}" + ("&everything=true" if everything else "")
+    if team:
+        q += f"&team_id={_team_id(api, team)}"
+    data = api.call("GET", f"/api/audit?{q}")
+
+    def human(d):
+        _table([[_stamp(e["ts"]), e.get("username") or "-", e["action"],
+                 e.get("team_name") or "", e.get("target") or "",
+                 str(e.get("status") or "")]
+                for e in d.get("events", [])],
+               ["when", "who", "action", "team", "target", "result"])
+    _show(ctx, data, human)
 
 
 # -- approvals ---

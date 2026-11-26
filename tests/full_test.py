@@ -5872,6 +5872,13 @@ def run_all(base: str, tmp: Path, args) -> None:
     res = af("runs", "trace", rid_line[4:])
     check("runs trace replays what happened", "[final]" in res.output, True, res.output[-300:])
     check("approvals list works when nothing waits", "(none)" in af("approvals", "list").output, True)
+    res = af("teams", "share", tname, "boss", "--role", "viewer")
+    check("the CLI shares a team", res.exit_code == 0 and "boss" in res.output, True, res.output)
+    check("teams members lists them", "boss" in af("teams", "members", tname).output, True)
+    check("the audit command shows the share", "team.share" in af("audit", "--limit", "30").output, True)
+    check("the audit filter works", "agent." in af("audit", "--action", "agent.").output, True)
+    res = af("teams", "unshare", tname, "boss")
+    check("the CLI removes access", res.exit_code == 0, True, res.output)
     res = af("teams", "clone", tname, "cli-copy")
     check("the CLI clones a team", res.exit_code == 0 and "Created cli-copy" in res.output, True, res.output)
     copy_id = next((t["id"] for t in ali.call("/api/teams")[0].get("teams", [])
@@ -5883,6 +5890,104 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("logout forgets the session",
           not (Path(_env["AGENTFORGE_HOME"]) / "session.json").exists(), True)
     check("the CLI is locked again after logout", af("teams", "list").exit_code != 0, True)
+
+    section("5c2. Audit log and company roles")
+    ev = ali.call("/api/audit?limit=200")[0].get("events", [])
+    acts = {e["action"] for e in ev}
+    check("changes are recorded", len(ev) > 0, True)
+    check("a run start is recorded", "run.start" in acts, True, str(sorted(acts)))
+    check("an agent edit is recorded", "agent.edit" in acts, True)
+    check("an agent clone is recorded", "agent.clone" in acts, True)
+    check("a team clone is recorded", "team.clone" in acts, True)
+    check("sign-in is recorded", "auth.login" in acts or "auth.signup" in acts, True)
+    check("events say who and when",
+          all(e.get("username") and e.get("ts") for e in ev if e["action"].startswith("agent.")), True)
+    check("events carry the team", any(e.get("team_name") for e in ev), True)
+    check("the action filter works",
+          {e["action"].split(".")[0] for e in ali.call("/api/audit?action=agent.")[0]["events"]}
+          <= {"agent"}, True)
+    check("no passwords end up in the trail",
+          not any("pw" in (e.get("detail") or "") for e in ev), True)
+    bev = boss.call("/api/audit?limit=200")[0].get("events", [])
+    check("another account sees only its own actions",
+          all(e["username"] == "boss" for e in bev), True)
+    adm = boss.call("/api/audit?everything=true&limit=500")[0].get("events", [])
+    check("an admin can ask to see everything",
+          any(e["username"] == "ali" for e in adm), True)
+    check("a failed sign-in is recorded for admins",
+          any(e["action"] == "auth.login_failed" for e in adm), True)
+    check("others cannot ask for everything",
+          all(e["username"] == "ali" or e.get("team_name") for e in
+              ali.call("/api/audit?everything=true&limit=500")[0]["events"]), True)
+    check("the trail needs a sign-in", Client(base).call("/api/audit")[1], 401)
+
+    viola = Client(base)
+    viola.call("/api/auth/signup", {"username": "viola", "password": "viola-strong-pw-33"})
+    check("an unshared team is invisible", viola.call(f"/api/teams/{team_id}")[1], 404)
+    check("an unshared team cannot be run",
+          viola.call(f"/api/teams/{team_id}/run", method="POST", body={"message": "x"})[1], 404)
+    check("an unshared run cannot be read", viola.call(f"/api/runs/{run_id}/trace")[1], 404)
+    check("an unshared team is not listed",
+          any(t["id"] == team_id for t in viola.call("/api/teams")[0]["teams"]), False)
+    check("a bad role is refused",
+          ali.call(f"/api/teams/{team_id}/members/viola", method="PUT", body={"role": "owner"})[1], 400)
+    check("an unknown account is refused",
+          ali.call(f"/api/teams/{team_id}/members/nobody-here", method="PUT", body={"role": "viewer"})[1], 404)
+    check("you cannot share a team with yourself",
+          ali.call(f"/api/teams/{team_id}/members/ali", method="PUT", body={"role": "viewer"})[1], 400)
+    check("only the owner can share",
+          viola.call(f"/api/teams/{team_id}/members/viola", method="PUT", body={"role": "operator"})[1], 404)
+    out, code = ali.call(f"/api/teams/{team_id}/members/viola", method="PUT", body={"role": "viewer"})
+    check("the owner can share a team", code, 200, str(out))
+    check("the member list shows it",
+          [(m["username"], m["role"]) for m in out.get("members", [])], [("viola", "viewer")])
+
+    vt = [t for t in viola.call("/api/teams")[0]["teams"] if t["id"] == team_id]
+    check("a shared team is listed", len(vt), 1)
+    check("with the role and the owner", (vt[0]["role"], vt[0]["owner"]), ("viewer", "ali"))
+    det, code = viola.call(f"/api/teams/{team_id}")
+    check("a viewer can open the team", (code, det.get("role")), (200, "viewer"))
+    check("a viewer sees the owner's runs",
+          any(r["id"] == run_id for r in viola.call("/api/runs")[0]["runs"]), True)
+    check("a viewer can read a trace", viola.call(f"/api/runs/{run_id}/trace")[1], 200)
+    mem, code = viola.call(f"/api/teams/{team_id}/members")
+    check("a viewer sees their own role", (code, mem.get("role"), mem.get("owner")), (200, "viewer", "ali"))
+    check("but not who else has access", "members" in mem, False)
+    vr, code = viola.call(f"/api/teams/{team_id}/run", method="POST", body={"message": "x"})
+    check("a viewer cannot run the team", code, 403, str(vr))
+    check("a viewer cannot cancel a run",
+          viola.call(f"/api/runs/{run_id}/cancel", method="POST", body={})[1], 403)
+    check("a viewer cannot edit agents",
+          viola.call(f"/api/teams/{team_id}/agents/{first}", method="PATCH", body={"role": "x"})[1], 404)
+    check("a viewer cannot delete the team",
+          viola.call(f"/api/teams/{team_id}", method="DELETE")[1], 404)
+    check("a viewer cannot remove someone else",
+          viola.call(f"/api/teams/{team_id}/members/ali", method="DELETE")[1], 403)
+
+    ali.call(f"/api/teams/{team_id}/members/viola", method="PUT", body={"role": "operator"})
+    vevs, code = viola.events(f"/api/teams/{team_id}/run", {"message": "operator run"})
+    check("an operator can run the team", code, 200)
+    check("and gets an answer", any(e.get("kind") == "final" for e in vevs), True)
+    vrun = next((e.get("run_id") for e in vevs if e.get("kind") == "run_started"), "")
+    check("the owner can read the operator's run", ali.call(f"/api/runs/{vrun}/trace")[1], 200)
+    check("it shows up in the owner's list",
+          any(r["id"] == vrun for r in ali.call("/api/runs")[0]["runs"]), True)
+    check("an operator still cannot edit",
+          viola.call(f"/api/teams/{team_id}/agents/{first}", method="PATCH", body={"role": "x"})[1], 404)
+    oev = ali.call(f"/api/audit?team_id={team_id}&limit=300")[0]["events"]
+    check("the owner sees the share in the trail",
+          any(e["action"] == "team.share" and e["target"] == "viola" for e in oev), True)
+    check("and the operator's run, under the operator's name",
+          any(e["action"] == "run.start" and e["username"] == "viola" for e in oev), True)
+
+    out, code = viola.call(f"/api/teams/{team_id}/members/viola", method="DELETE")
+    check("a member can leave", code, 200, str(out))
+    check("after leaving the team is invisible again", viola.call(f"/api/teams/{team_id}")[1], 404)
+    ali.call(f"/api/teams/{team_id}/members/viola", method="PUT", body={"role": "viewer"})
+    check("the owner can remove a member",
+          ali.call(f"/api/teams/{team_id}/members/viola", method="DELETE")[1], 200)
+    check("removing someone twice is a 404",
+          ali.call(f"/api/teams/{team_id}/members/viola", method="DELETE")[1], 404)
 
     section("5c. Deleting an agent over HTTP")
     before = [a["name"] for a in (ali.call(f"/api/teams/{team_id}")[0]

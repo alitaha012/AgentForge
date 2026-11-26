@@ -51,7 +51,7 @@ check("popovers became panes inside the drawer",
   [...window.document.querySelectorAll(".drawer-body > *")].map(p => p.id),
   ["schedule-pop", "webhook-pop", "approval-pop", "tests-pop", "connectors-pop", "general-pane"]);
 check("download and delete moved into the Team pane",
-  [...$("general-pane").querySelectorAll("button")].map(b => b.id), ["btn-clone-team", "btn-export", "btn-del-team"]);
+  [...$("general-pane").querySelectorAll("button")].map(b => b.id), ["btn-clone-team", "btn-share", "btn-export", "btn-del-team"]);
 check("the drawer starts closed", $("drawer").classList.contains("open"), false);
 check("the account menu was left alone", $("acct-menu").parentElement.tagName, "BODY");
 

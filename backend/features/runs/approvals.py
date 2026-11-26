@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from ...config import int_env
 from ...core.db import DB, LOCK, nid
+from ..teams import access
 from ..teams import repository as teams_repo
 from . import repository as runs_repo
 
@@ -72,7 +73,8 @@ def decide(aid: str, user_id: str, approve: bool, note: str = "",
     """Record the owner's decision. None = no such request for this user,
     False = it was already decided or expired, True = recorded."""
     row = get(aid)
-    if not row or runs_repo.run_owner(row["run_id"]) != user_id:
+    if not row or not access.allows(access.run_role(row["run_id"], user_id),
+                                    "operator"):
         return None
     edited = ""
     instruction = (instruction or "").strip()
@@ -117,6 +119,7 @@ def pending_for_user(user_id: str) -> List[Dict[str, Any]]:
     rows = DB.execute(
         "SELECT a.* FROM approvals a JOIN runs r ON r.id=a.run_id "
         "JOIN teams t ON t.id=r.team_id "
-        "WHERE a.status='pending' AND t.user_id=? ORDER BY a.created",
-        (user_id,)).fetchall()
+        "WHERE a.status='pending' AND (t.user_id=? OR t.id IN ("
+        "SELECT team_id FROM team_members WHERE user_id=? AND role='operator'))"
+        " ORDER BY a.created", (user_id, user_id)).fetchall()
     return [dict(r) for r in rows]

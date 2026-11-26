@@ -7,6 +7,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..auth.dependencies import current_user
+from .. import audit
+from ..auth import repository as accounts
+from ..teams import access
 from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from ...config import int_env
@@ -34,9 +37,7 @@ class DecisionIn(BaseModel):
 @router.post("/api/teams/{team_id}/run")
 def run_team(team_id: str, body: RunIn,
              user: dict = Depends(current_user)) -> StreamingResponse:
-    team = teams_repo.get_team(team_id, user["id"])
-    if not team:
-        raise HTTPException(404, "unknown team")
+    team, role = access.require(team_id, user, "operator")
     if not teams_repo.is_active(team):
         raise HTTPException(409, "This team is switched off. Turn it on to run it.")
     spec = TeamSpec.model_validate(team["spec"])
@@ -45,7 +46,12 @@ def run_team(team_id: str, body: RunIn,
     run_id = repository.start_run(team_id, body.message, user["id"])
     repository.tag_run(run_id, spec_version=teams_repo.snapshot_version(
         team_id, team["spec"], "before a run"))
-    return service.stream_run(spec, body.message, user, run_id, team["name"],
+    # An operator works inside the owner's company: the owner's folder,
+    # connectors and profile are used, and the run is recorded under the
+    # person who started it.
+    owner = user if role == "owner" else (
+        accounts.get_user(team["user_id"]) or user)
+    return service.stream_run(spec, body.message, owner, run_id, team["name"],
                               history=history)
 
 
@@ -123,8 +129,7 @@ def list_runs(user: dict = Depends(current_user)) -> Dict[str, Any]:
 @router.post("/api/runs/{run_id}/cancel")
 def cancel_run(run_id: str,
                user: dict = Depends(current_user)) -> Dict[str, Any]:
-    if repository.run_owner(run_id) != user["id"]:
-        raise HTTPException(404, "No such run.")
+    access.require_run(run_id, user, "operator")
     flagged = repository.request_cancel(run_id)
     killed = cancel_process(run_id)
     if not flagged and not killed:
@@ -134,16 +139,14 @@ def cancel_run(run_id: str,
 
 @router.get("/api/runs/{run_id}/trace")
 def trace(run_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
-    if repository.run_owner(run_id) != user["id"]:
-        raise HTTPException(404, "No such run.")
+    access.require_run(run_id, user, "viewer")
     return {"run_id": run_id, "trace": repository.get_trace(run_id)}
 
 
 @router.get("/api/runs/{run_id}/approvals")
 def run_approvals(run_id: str,
                   user: dict = Depends(current_user)) -> Dict[str, Any]:
-    if repository.run_owner(run_id) != user["id"]:
-        raise HTTPException(404, "No such run.")
+    access.require_run(run_id, user, "viewer")
     return {"approvals": approvals.for_run(run_id)}
 
 
@@ -157,10 +160,15 @@ def pending_approvals(user: dict = Depends(current_user)) -> Dict[str, Any]:
 @router.post("/api/approvals/{approval_id}/decide")
 def decide_approval(approval_id: str, body: DecisionIn,
                     user: dict = Depends(current_user)) -> Dict[str, Any]:
+    row = approvals.get(approval_id) or {}
     done = approvals.decide(approval_id, user["id"], body.approve,
                             body.note, body.instruction)
     if done is None:
         raise HTTPException(404, "No such approval request.")
+    _run = repository.get_run(row.get("run_id", "")) or {}
+    audit.record(user, "approval.approved" if body.approve else "approval.rejected",
+                 team_id=_run.get("team_id", ""), target=row.get("agent", ""),
+                 detail=(body.note or "")[:200], status=200 if done else 409)
     if not done:
         raise HTTPException(409, "That request was already answered or has expired.")
     return {"ok": True, "status": "approved" if body.approve else "rejected"}

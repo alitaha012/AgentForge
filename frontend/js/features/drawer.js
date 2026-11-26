@@ -89,6 +89,68 @@ function buildTeamLife() {
   return box;
 }
 
+// Who else can use this team, and what has happened to it lately.
+function buildSharing() {
+  const box = document.createElement("div");
+  box.className = "team-share";
+  box.innerHTML = `
+    <h4>Sharing</h4>
+    <p class="hint" id="share-role"></p>
+    <ul class="share-list" id="share-list"></ul>
+    <div class="row" id="share-form">
+      <input type="text" id="share-user" placeholder="Username" maxlength="40" />
+      <select id="share-level">
+        <option value="viewer">Can view</option>
+        <option value="operator">Can run and approve</option>
+      </select>
+      <button type="button" class="ghost" id="btn-share">Share</button>
+    </div>
+    <span class="grow" id="share-note"></span>
+    <h4>Activity</h4>
+    <ul class="share-list" id="audit-list"></ul>`;
+  box.querySelector("#btn-share").onclick = async () => {
+    const user = box.querySelector("#share-user").value.trim();
+    const note = box.querySelector("#share-note");
+    if (!activeTeam) return;
+    if (!user) { note.textContent = "Type the username to share with."; return; }
+    try {
+      await api(`/api/teams/${activeTeam}/members/${encodeURIComponent(user)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: box.querySelector("#share-level").value }),
+      });
+      box.querySelector("#share-user").value = "";
+      note.textContent = `Shared with ${user}.`;
+      syncSharing();
+    } catch (e) { note.textContent = e.message || "Could not share."; }
+  };
+  return box;
+}
+
+async function syncSharing() {
+  const list = document.getElementById("share-list");
+  if (!list || !activeTeam) return;
+  try {
+    const m = await (await api(`/api/teams/${activeTeam}/members`)).json();
+    const owner = m.role === "owner";
+    document.getElementById("share-role").textContent = owner
+      ? "You own this team."
+      : `Shared with you by ${m.owner || "its owner"} as ${m.role}.`;
+    document.getElementById("share-form").hidden = !owner;
+    list.innerHTML = (m.members || []).length
+      ? m.members.map(x => `<li>${esc(x.username)} · ${esc(x.role)}
+          <button type="button" class="ghost" data-user="${esc(x.username)}">Remove</button></li>`).join("")
+      : (owner ? `<li class="hint">Not shared with anyone.</li>` : "");
+    list.querySelectorAll("button[data-user]").forEach(b => b.onclick = async () => {
+      await api(`/api/teams/${activeTeam}/members/${encodeURIComponent(b.dataset.user)}`, { method: "DELETE" });
+      syncSharing();
+    });
+    const a = await (await api(`/api/audit?limit=12&team_id=${activeTeam}`)).json();
+    document.getElementById("audit-list").innerHTML = (a.events || []).length
+      ? a.events.map(e => `<li>${esc(e.username || "-")} · ${esc(e.action)}${e.target ? " · " + esc(e.target) : ""}</li>`).join("")
+      : `<li class="hint">Nothing recorded yet.</li>`;
+  } catch (e) { /* leave the pane as it was */ }
+}
+
 async function refreshTeams() {
   try {
     const t = await (await api("/api/teams")).json();
@@ -102,6 +164,7 @@ async function syncTeamLife() {
   try {
     const t = await (await api(`/api/teams/${activeTeam}`)).json();
     active.checked = t.active !== 0;
+    syncSharing();
   } catch (e) { /* leave it as it was */ }
 }
 
@@ -114,6 +177,7 @@ function buildGeneralPane() {
   p.textContent = "Download this team's setup as a file, or remove the team and its history.";
   pane.append(p);
   pane.append(buildTeamLife());
+  pane.append(buildSharing());
   ["btn-export", "btn-del-team"].forEach(id => {
     const b = document.getElementById(id);
     if (b) pane.append(b);

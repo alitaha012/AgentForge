@@ -126,8 +126,10 @@ def list_runs(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
         " r.output_tokens, r.cache_read_tokens, r.estimated_cost_usd,"
         " r.cost_status, r.replay_of, r.spec_version"
         " FROM runs r LEFT JOIN teams t ON t.id = r.team_id"
-        " WHERE r.user_id=? ORDER BY r.created DESC LIMIT ?",
-        (user_id, limit)).fetchall()
+        " WHERE r.user_id=? OR t.user_id=? OR r.team_id IN"
+        " (SELECT team_id FROM team_members WHERE user_id=?)"
+        " ORDER BY r.created DESC LIMIT ?",
+        (user_id, user_id, user_id, limit)).fetchall()
     return [dict(r) for r in rows]
 
 

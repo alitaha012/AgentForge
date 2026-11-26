@@ -30,6 +30,10 @@ class CloneTeamIn(BaseModel):
     name: str
 
 
+class MemberIn(BaseModel):
+    role: str
+
+
 class ActiveIn(BaseModel):
     active: bool
 

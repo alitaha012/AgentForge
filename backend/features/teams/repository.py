@@ -128,7 +128,8 @@ def delete_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, i
                                 (rid,)).rowcount or 0
         for rid in runs:
             DB.execute("DELETE FROM approvals WHERE run_id=?", (rid,))
-        for table in ("team_versions", "test_cases", "test_runs", "team_memory"):
+        for table in ("team_versions", "test_cases", "test_runs", "team_memory",
+                      "team_members"):
             DB.execute(f"DELETE FROM {table} WHERE team_id=?", (tid,))
         from ..knowledge import repository as _kb
         _kb.delete_team(tid)
@@ -158,8 +159,43 @@ def name_taken(user_id: str, name: str) -> bool:
     return bool(row)
 
 
+def add_member(tid: str, user_id: str, role: str, added_by: str) -> None:
+    with LOCK:
+        DB.execute("INSERT OR REPLACE INTO team_members "
+                   "(team_id,user_id,role,added_by,created) VALUES (?,?,?,?,?)",
+                   (tid, user_id, role, added_by, time.time()))
+        DB.commit()
+
+
+def remove_member(tid: str, user_id: str) -> bool:
+    with LOCK:
+        n = DB.execute("DELETE FROM team_members WHERE team_id=? AND user_id=?",
+                       (tid, user_id)).rowcount
+        DB.commit()
+    return bool(n)
+
+
+def list_members(tid: str) -> List[Dict[str, Any]]:
+    rows = DB.execute(
+        "SELECT u.username, m.role, m.created FROM team_members m "
+        "JOIN users u ON u.id=m.user_id WHERE m.team_id=? ORDER BY m.created",
+        (tid,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def list_teams(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     cols = "id,name,runtime,created,COALESCE(active,1) AS active"
+    if user_id is not None:
+        rows = DB.execute(
+            "SELECT t.id,t.name,t.runtime,t.created,COALESCE(t.active,1) AS active,"
+            " 'owner' AS role, '' AS owner FROM teams t WHERE t.user_id=? "
+            "UNION ALL "
+            "SELECT t.id,t.name,t.runtime,t.created,COALESCE(t.active,1),"
+            " m.role, COALESCE(u.username,'') FROM team_members m "
+            "JOIN teams t ON t.id=m.team_id LEFT JOIN users u ON u.id=t.user_id "
+            "WHERE m.user_id=? ORDER BY created DESC", (user_id, user_id)
+        ).fetchall()
+        return [dict(r) for r in rows]
     if user_id is None:
         rows = DB.execute(
             f"SELECT {cols} FROM teams ORDER BY created DESC"

@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 
 from ...security import ratelimit
+from .. import audit
 from . import repository, service
 from .dependencies import (clear_session_cookie, client_ip, current_user,
                            set_session_cookie)
@@ -35,6 +36,8 @@ def signup(body: CredsIn, response: Response, request: Request) -> Dict[str, Any
     _guard(body.username, request)
     uid, err = service.sign_up(body.username, body.password)
     if err:
+        audit.record({"username": body.username.strip()[:64]}, "auth.signup_failed",
+                     detail=err, status=400, ip=client_ip(request))
         ratelimit.note_failure(f"ip:{client_ip(request)}", "address")
         raise HTTPException(400, err)
     token, err = service.log_in(
@@ -43,6 +46,8 @@ def signup(body: CredsIn, response: Response, request: Request) -> Dict[str, Any
     if err or not token:
         raise HTTPException(400, err or "Could not sign in.")
     set_session_cookie(response, token)
+    audit.record({"id": uid or "", "username": body.username.strip()}, "auth.signup",
+                 status=200, ip=client_ip(request))
     return {"username": body.username.strip()}
 
 
@@ -56,9 +61,14 @@ def login(body: CredsIn, response: Response, request: Request) -> Dict[str, Any]
         for bucket, kind in zip(_buckets(body.username, request),
                                 ("username", "address")):
             ratelimit.note_failure(bucket, kind)
+        audit.record({"username": body.username.strip()[:64]}, "auth.login_failed",
+                     status=401, ip=client_ip(request))
         raise HTTPException(401, err or "Could not sign in.")
     ratelimit.clear(*_buckets(body.username, request))
     set_session_cookie(response, token)
+    _who = repository.find_user(body.username.strip()) or {}
+    audit.record({"id": _who.get("id", ""), "username": body.username.strip()},
+                 "auth.login", status=200, ip=client_ip(request))
     return {"username": body.username.strip()}
 
 

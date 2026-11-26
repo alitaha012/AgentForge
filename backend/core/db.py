@@ -75,6 +75,19 @@ CREATE TABLE IF NOT EXISTS approvals (
   status TEXT, note TEXT, edited TEXT, created REAL, decided REAL
 );
 CREATE INDEX IF NOT EXISTS ix_approvals_run ON approvals(run_id);
+-- Who changed what, and when. Written for every change made through the API.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, user_id TEXT, username TEXT,
+  team_id TEXT, action TEXT, target TEXT, detail TEXT, status INTEGER, ip TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_audit_team ON audit_log(team_id, id);
+CREATE INDEX IF NOT EXISTS ix_audit_user ON audit_log(user_id, id);
+-- People a team is shared with, and what they may do: viewer (read) or
+-- operator (run, cancel and approve). The owner is the teams.user_id column.
+CREATE TABLE IF NOT EXISTS team_members (
+  team_id TEXT, user_id TEXT, role TEXT, added_by TEXT, created REAL,
+  PRIMARY KEY (team_id, user_id)
+);
 -- Team test suites. A snapshot of the team's agent setup is kept whenever it
 -- changes (so a bad edit can be rolled back and a test score can say which
 -- setup earned it); test cases are saved messages with pass criteria; a test

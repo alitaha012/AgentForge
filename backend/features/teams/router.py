@@ -8,9 +8,11 @@ from pydantic import BaseModel
 from ..auth.dependencies import current_user
 from ..evals.router import router as evals_router
 from ..runs import approvals
-from . import repository, service
+from .. import audit
+from ..auth import repository as accounts
+from . import access, repository, service
 from ..tools.registry import REGISTRY
-from .models import ActiveIn, CloneTeamIn
+from .models import ActiveIn, CloneTeamIn, MemberIn
 from .schema import validate_spec
 from .schema import Schedule, TeamSpec
 
@@ -35,7 +37,9 @@ def team_detail(team_id: str, user: dict = Depends(current_user)) -> Dict[str, A
     # A hash isn't reversible to the plaintext token, and only the team's
     # own owner can reach this endpoint at all -- but it never needs to
     # leave the server, so strip it rather than rely on that alone.
-    team = dict(team_or_404(team_id, user))
+    team, role = access.require(team_id, user, "viewer")
+    team = dict(team)
+    team["role"] = role
     team.pop("webhook_token_hash", None)
     # The delivery signing secret is stored in plaintext (it has to be, to
     # sign), so it must never ride along in any team response.
@@ -46,6 +50,53 @@ def team_detail(team_id: str, user: dict = Depends(current_user)) -> Dict[str, A
 @router.delete("/{team_id}")
 def delete_team(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     return service.delete_team(team_or_404(team_id, user), user)
+
+
+@router.get("/{team_id}/members")
+def team_members(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Your role on this team, and (for the owner) who it is shared with."""
+    team, role = access.require(team_id, user, "viewer")
+    out: Dict[str, Any] = {"role": role, "roles": list(access.MEMBER_ROLES)}
+    if role == "owner":
+        out["members"] = repository.list_members(team_id)
+    else:
+        owner = accounts.get_user(team.get("user_id") or "") or {}
+        out["owner"] = owner.get("username", "")
+    return out
+
+
+@router.put("/{team_id}/members/{username}")
+def share_team(team_id: str, username: str, body: MemberIn,
+               user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Share the team with another account as a viewer or operator."""
+    team = team_or_404(team_id, user)
+    if body.role not in access.MEMBER_ROLES:
+        raise HTTPException(400, "Role must be one of: "
+                                 + ", ".join(access.MEMBER_ROLES))
+    target = accounts.find_user(username.strip())
+    if not target:
+        raise HTTPException(404, "No account with that name.")
+    if target["id"] == user["id"]:
+        raise HTTPException(400, "You already own this team.")
+    repository.add_member(team_id, target["id"], body.role, user["id"])
+    audit.record(user, "team.share", team_id=team_id, target=target["username"],
+                 detail=f"role={body.role}", status=200)
+    return {"members": repository.list_members(team_id)}
+
+
+@router.delete("/{team_id}/members/{username}")
+def unshare_team(team_id: str, username: str,
+                 user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """The owner can remove anyone; a member can remove themselves."""
+    team, role = access.require(team_id, user, "viewer")
+    if role != "owner" and username.strip() != user["username"]:
+        raise HTTPException(403, "Only the owner can remove other people.")
+    target = accounts.find_user(username.strip())
+    if not target or not repository.remove_member(team_id, target["id"]):
+        raise HTTPException(404, "That person does not have access.")
+    audit.record(user, "team.unshare", team_id=team_id, target=target["username"],
+                 status=200)
+    return {"removed": target["username"]}
 
 
 @router.patch("/{team_id}/active")

@@ -7,6 +7,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import ALLOW_ORIGINS, FRONTEND_DIR
 from .features.admin.router import router as admin_router
+from .features.audit import middleware as audit_middleware
+from .features.audit.router import router as audit_router
 from .features.auth.router import router as auth_router
 from .features.interview.router import router as interview_router
 from .features.mcp.router import router as mcp_router
@@ -54,6 +56,8 @@ def create_app() -> FastAPI:
         return response
 
 
+    audit_middleware.install(app)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOW_ORIGINS,
@@ -65,7 +69,8 @@ def create_app() -> FastAPI:
 
     for r in (auth_router, system_router, admin_router, interview_router,
               teams_router, agents_router, webhook_router, runs_router,
-              workspace_router, voice_router, mcp_router, memory_router, knowledge_router):
+              workspace_router, voice_router, mcp_router, memory_router,
+              knowledge_router, audit_router):
         app.include_router(r)
 
     if FRONTEND_DIR.is_dir():
