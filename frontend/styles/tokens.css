@@ -1,36 +1,62 @@
-  :root {
-    --paper:#F8F5EF; --surface:#FFFDFA; --sunk:#F0EBE2;
-    --ink:#241F1A; --ink-soft:#4A423A; --muted:#7B7065; --faint:#A89D90;
-    --rule:#E8E1D6; --rule-strong:#D6CCBD;
-    --running:#4E7A5E; --pending:#A9772B; --fault:#A8484A; --quiet:#A89D90;
-    --accent:#3E6B7A;
-    --radius:14px; --radius-sm:10px;
+:root {
+    --paper:#EEF1F6; --surface:#FFFFFF; --sunk:#E4E8F0;
+    --ink:#121826; --ink-soft:#3A4457; --muted:#4B566A; --faint:#5B677B;
+    --rule:#DCE1EA; --rule-strong:#C3CBD8; --line:#DCE1EA;
+    --running:#1B7556; --pending:#9A5200; --fault:#B93232; --quiet:#5B677B;
+    --accent:#2B52E0; --accent-soft:#E3E9FD; --on-accent:#FFFFFF;
+    --ember:#9A5200; --ember-fill:#F2A64B; --ember-soft:rgba(242,166,75,.25);
+    --scrim:rgba(18,24,38,.4);
+    --shadow-1:0 1px 2px rgba(18,24,38,.06);
+    --shadow-2:0 4px 16px rgba(18,24,38,.08), 0 1px 2px rgba(18,24,38,.06);
+    --shadow-3:0 16px 48px rgba(18,24,38,.18);
 
-    --s1:4px; --s2:8px; --s3:12px; --s4:18px; --s5:26px; --s6:36px;
-    --measure:68ch;
-    --lift:0 1px 2px rgba(62,48,32,.05), 0 6px 18px rgba(62,48,32,.05);
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-    --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    --mono: "Cascadia Mono", "SF Mono", "Consolas", ui-monospace, monospace;
-    --pad:18px;
+    /* radius */
+    --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
+    --radius:var(--r-md); --radius-sm:var(--r-sm);
+
+    /* space: 4px base, 8px rhythm */
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+    --pad:var(--s4);
+    --measure:64ch;
+    --lift:var(--shadow-2);
+    --glow-ember:0 0 0 3px var(--ember-soft);
+
+    /* type */
+    --sans:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+    --display:"Segoe UI Variable Display","SF Pro Display","Inter",system-ui,sans-serif;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    --mono:"Cascadia Mono","SF Mono",Consolas,ui-monospace,monospace;
+    --t-xs:12px; --t-sm:14px; --t-md:16px; --t-lg:20px; --t-xl:28px; --t-2xl:40px;
+
+    /* motion */
+    --ease-out:cubic-bezier(.22,1,.36,1); --ease-io:cubic-bezier(.65,0,.35,1);
+    --d-fast:120ms; --d-base:200ms; --d-slow:320ms;
   }
 
   :root[data-theme="dark"] {
-    --paper:#1A1714; --surface:#221E1A; --sunk:#141210;
-    --ink:#F0EBE3; --ink-soft:#CFC5B8; --muted:#9A8F82; --faint:#73695F;
-    --rule:#312B25; --rule-strong:#473F37;
-    --running:#7FB88F; --pending:#D6A75C; --fault:#DE8784; --quiet:#73695F;
-    --accent:#8FBCCB;
-      --lift:0 1px 2px rgba(0,0,0,.25), 0 6px 18px rgba(0,0,0,.2);
+    --paper:#0B1018; --surface:#121927; --sunk:#0A0E15;
+    --ink:#E8ECF4; --ink-soft:#C5CCDA; --muted:#9AA6BA; --faint:#8693A8;
+    --rule:#1F2838; --rule-strong:#33405A; --line:#1F2838;
+    --running:#5FD0A1; --pending:#F2A64B; --fault:#FF8A85; --quiet:#8693A8;
+    --accent:#8BA6FF; --accent-soft:#1A2547; --on-accent:#0B1018;
+    --ember:#F2A64B; --ember-fill:#F2A64B; --ember-soft:rgba(242,166,75,.28);
+    --scrim:rgba(0,0,0,.6);
+    --shadow-1:0 1px 2px rgba(0,0,0,.4);
+    --shadow-2:0 4px 16px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.4);
+    --shadow-3:0 16px 48px rgba(0,0,0,.6);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --paper:#1A1714; --surface:#221E1A; --sunk:#141210;
-      --ink:#F0EBE3; --ink-soft:#CFC5B8; --muted:#9A8F82; --faint:#73695F;
-      --rule:#312B25; --rule-strong:#473F37;
-      --running:#7FB88F; --pending:#D6A75C; --fault:#DE8784; --quiet:#73695F;
-      --accent:#8FBCCB;
-      --lift:0 1px 2px rgba(0,0,0,.25), 0 6px 18px rgba(0,0,0,.2);
+    --paper:#0B1018; --surface:#121927; --sunk:#0A0E15;
+    --ink:#E8ECF4; --ink-soft:#C5CCDA; --muted:#9AA6BA; --faint:#8693A8;
+    --rule:#1F2838; --rule-strong:#33405A; --line:#1F2838;
+    --running:#5FD0A1; --pending:#F2A64B; --fault:#FF8A85; --quiet:#8693A8;
+    --accent:#8BA6FF; --accent-soft:#1A2547; --on-accent:#0B1018;
+    --ember:#F2A64B; --ember-fill:#F2A64B; --ember-soft:rgba(242,166,75,.28);
+    --scrim:rgba(0,0,0,.6);
+    --shadow-1:0 1px 2px rgba(0,0,0,.4);
+    --shadow-2:0 4px 16px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.4);
+    --shadow-3:0 16px 48px rgba(0,0,0,.6);
     }
   }
   * { box-sizing:border-box; }

@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/static/styles/activity.css">
   <link rel="stylesheet" href="/static/styles/drawer.css">
   <link rel="stylesheet" href="/static/styles/runtools.css">
+  <link rel="stylesheet" href="/static/styles/studio.css">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -82,30 +83,42 @@
     </form>
   </div>
 </div>
-<header>
-  <h1>AgentForge</h1>
+<header class="topbar">
+  <div class="pagehead">
+    <h1>AgentForge</h1>
+    <span class="crumb" id="page-title" aria-live="polite"></span>
+  </div>
   <span class="pill"><span class="dot" id="d-rt"></span>
     <span id="t-rt" aria-live="polite">runtime…</span></span>
   <span class="pill"><span class="dot" id="d-or"></span>
     <span id="t-or" aria-live="polite">manager…</span></span>
-  <div class="tabs" role="tablist" aria-label="Mode">
-    <button id="tab-build" class="on" role="tab" aria-selected="true">Build</button>
-    <button id="tab-run" role="tab" aria-selected="false">Run</button>
-    <button id="tab-dashboard" role="tab" aria-selected="false">Dashboard</button>
-    <button id="tab-admin" role="tab" aria-selected="false"
-            style="display:none">Admin</button>
-  </div>
+  <span class="livechip" id="livechip" hidden role="status"><span class="livedot2" aria-hidden="true"></span><span id="livechip-text"></span></span>
+  <button class="cmdk" id="open-palette" type="button" aria-haspopup="dialog" aria-label="Open the command palette">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <span class="cmdk-text">Search or jump to…</span><kbd id="cmdk-hint">Ctrl K</kbd>
+  </button>
 </header>
+<div class="paneswitch" id="paneswitch" role="tablist" aria-label="Show">
+  <button type="button" role="tab" data-pane="chat" aria-selected="true">Chat</button>
+  <button type="button" role="tab" data-pane="right" aria-selected="false" id="pane-right-btn">Team</button>
+</div>
 
 <div class="shell">
-<nav class="rail" aria-label="Account">
+<nav class="rail" id="rail" aria-label="Main">
+  <button class="brand" id="rail-brand" type="button" aria-label="Pin or unpin the sidebar" title="AgentForge"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 18l8-14 8 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="14" r="2" fill="currentColor"/></svg><span class="lbl brandname">AgentForge</span></button>
+  <div class="tabs" role="tablist" aria-label="Mode">
+    <button id="tab-build" class="on" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg><span class="lbl">Build</span></button>
+    <button id="tab-run" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/></svg><span class="lbl">Run</span></button>
+    <button id="tab-dashboard" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="lbl">Dashboard</span></button>
+    <button id="tab-admin" role="tab" aria-selected="false" style="display:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"/></svg><span class="lbl">Admin</span></button>
+  </div>
   <span id="whoami" hidden></span>
+  <span class="spacer"></span>
   <button id="rail-acct" type="button" aria-haspopup="menu"
           aria-expanded="false" aria-label="Account and appearance"
           title="Account and appearance">
-    <span class="initial" id="rail-initial">·</span>
+    <span class="initial" id="rail-initial">·</span><span class="lbl">Account</span>
   </button>
-  <span class="spacer"></span>
 </nav>
 <main>
   <!-- LEFT: conversation -->
@@ -443,13 +456,24 @@
   </div>
 </div>
 
+<div class="palette" id="palette" hidden>
+  <div class="palette-box" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input id="pal-q" type="text" placeholder="Search actions, teams and settings…" autocomplete="off"
+           spellcheck="false" aria-label="Search commands" role="combobox" aria-expanded="true"
+           aria-controls="pal-list" aria-autocomplete="list">
+    <div id="pal-list" role="listbox" aria-label="Commands"></div>
+    <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+  </div>
+</div>
+
 <div class="keys" id="keys" hidden role="dialog" aria-label="Keyboard shortcuts">
   <button class="close" id="keys-close" aria-label="Close">×</button>
   <h4>Keyboard</h4>
   <dl>
     <dt>Enter</dt><dd>send</dd>
     <dt>Shift+Enter</dt><dd>new line</dd>
-    <dt>Ctrl/⌘ K</dt><dd>focus the message box</dd>
+    <dt>Ctrl/⌘ K</dt><dd>command palette</dd>
+    <dt>/</dt><dd>focus the message box</dd>
     <dt>1 2 3</dt><dd>Build, Run, Admin</dd>
     <dt>Esc</dt><dd>close a panel, or disarm a delete</dd>
     <dt>?</dt><dd>this list</dd>
@@ -486,5 +510,6 @@
 <script src="/static/js/core/modes.js"></script>
 <script src="/static/js/features/drawer.js"></script>
 <script src="/static/js/main.js"></script>
+<script src="/static/js/features/studio.js"></script>
 </body>
 </html>
