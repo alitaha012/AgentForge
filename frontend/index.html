@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/static/styles/keeper.css">
   <link rel="stylesheet" href="/static/styles/editor.css">
   <link rel="stylesheet" href="/static/styles/activity.css">
+  <link rel="stylesheet" href="/static/styles/drawer.css">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -196,6 +197,9 @@
       <select id="teamsel"></select>
       <span class="grow" id="runnote"></span>
       <button class="ghost" id="btn-retry" style="display:none">Retry what failed</button>
+      <button class="settings-btn" id="btn-settings" type="button" aria-expanded="false" aria-controls="drawer">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        Team settings</button>
       <button class="ghost" id="btn-schedule">Schedule</button>
       <button class="ghost" id="btn-webhook">Webhook</button>
       <button class="ghost" id="btn-approvals">Approvals</button>
@@ -204,6 +208,15 @@
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
     </div>
+    <aside class="drawer" id="drawer" aria-label="Team settings">
+      <div class="drawer-head">
+        <h2 id="drawer-title">Schedule</h2>
+        <span class="sub" id="drawer-sub"></span>
+        <button class="drawer-close" id="drawer-close" type="button" aria-label="Close settings">×</button>
+      </div>
+      <div class="drawer-tabs" role="tablist" aria-label="Team settings"></div>
+      <div class="drawer-body"></div>
+    </aside>
   </section>
 </main>
 </div>
@@ -416,6 +429,7 @@
 <script src="/static/js/features/admin.js"></script>
 <script src="/static/js/features/dashboard.js"></script>
 <script src="/static/js/core/modes.js"></script>
+<script src="/static/js/features/drawer.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

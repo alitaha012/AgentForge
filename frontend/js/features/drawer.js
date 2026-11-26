@@ -1,0 +1,142 @@
+// Team settings drawer. The settings that used to open as seven separate
+// floating popovers (schedule, webhook, approvals, tests, connectors, plus
+// download and delete) now live as tabs in one drawer beside the trace.
+//
+// It reuses the existing elements: the popovers become panes and the old
+// buttons become the tabs, so every handler and every id keeps working.
+// togglePop() is taught one rule: a pane opens the drawer instead of floating.
+
+const DRAWER_PANES = [
+  { pop: "schedule-pop",   tab: "btn-schedule",   label: "Schedule",
+    sub: "Run this team on a timetable" },
+  { pop: "webhook-pop",    tab: "btn-webhook",    label: "Triggers",
+    sub: "Start it from outside, and send results out" },
+  { pop: "approval-pop",   tab: "btn-approvals",  label: "Approvals",
+    sub: "Agents that wait for your OK" },
+  { pop: "tests-pop",      tab: "btn-tests",      label: "Tests",
+    sub: "Check it still does its job" },
+  { pop: "connectors-pop", tab: "btn-connectors", label: "Connectors",
+    sub: "Tool servers its agents can use" },
+  { pop: "general-pane",   tab: "tab-general",    label: "Team",
+    sub: "Export or delete this team" },
+];
+
+let drawerCurrent = "schedule-pop";
+
+function drawerEl() { return document.getElementById("drawer"); }
+
+function buildGeneralPane() {
+  const pane = document.createElement("div");
+  pane.id = "general-pane";
+  pane.className = "pane general-pane";
+  pane.hidden = true;
+  const p = document.createElement("p");
+  p.textContent = "Download this team's setup as a file, or remove the team and its history.";
+  pane.append(p);
+  ["btn-export", "btn-del-team"].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) pane.append(b);
+  });
+  return pane;
+}
+
+function initDrawer() {
+  const d = drawerEl();
+  if (!d || d.dataset.ready) return;
+  d.dataset.ready = "1";
+  const tabs = d.querySelector(".drawer-tabs");
+  const body = d.querySelector(".drawer-body");
+  const general = buildGeneralPane();
+  const generalTab = document.createElement("button");
+  generalTab.id = "tab-general";
+  generalTab.type = "button";
+  generalTab.textContent = "Team";
+  DRAWER_PANES.forEach(p => {
+    const tab = document.getElementById(p.tab) || generalTab;
+    const pane = document.getElementById(p.pop) || general;
+    tab.classList.remove("ghost", "danger");
+    tab.removeAttribute("style");
+    tab.textContent = p.label;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", "false");
+    tab.dataset.pane = p.pop;
+    tabs.append(tab);
+    pane.hidden = true;
+    pane.setAttribute("role", "tabpanel");
+    pane.removeAttribute("aria-label");
+    body.append(pane);
+  });
+  generalTab.onclick = () => showPanel(general);
+  document.getElementById("drawer-close").onclick = closeDrawer;
+  const gear = document.getElementById("btn-settings");
+  if (gear) gear.onclick = toggleDrawer;
+  d.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closeDrawer(); } });
+}
+
+function showPanel(pane) {
+  const d = drawerEl();
+  if (!d) return;
+  drawerCurrent = pane.id;
+  const meta = DRAWER_PANES.find(p => p.pop === pane.id) || DRAWER_PANES[0];
+  d.querySelectorAll(".drawer-body > *").forEach(p => { p.hidden = p !== pane; });
+  d.querySelectorAll(".drawer-tabs button").forEach(t =>
+    t.setAttribute("aria-selected", String(t.dataset.pane === pane.id)));
+  document.getElementById("drawer-title").textContent = meta.label;
+  document.getElementById("drawer-sub").textContent = meta.sub;
+  const wasOpen = d.classList.contains("open");
+  d.classList.add("open");
+  const gear = document.getElementById("btn-settings");
+  if (gear) gear.setAttribute("aria-expanded", "true");
+  if (!wasOpen) {
+    const t = d.querySelector('.drawer-tabs [aria-selected="true"]');
+    if (t) t.focus({ preventScroll: true });
+  }
+}
+
+function openDrawer() {
+  const d = drawerEl();
+  if (!d) return;
+  const tab = d.querySelector(`.drawer-tabs [data-pane="${drawerCurrent}"]`)
+           || d.querySelector(".drawer-tabs button");
+  if (tab) tab.click();   // the tab's own handler loads that pane's data
+}
+
+function closeDrawer() {
+  const d = drawerEl();
+  if (!d || !d.classList.contains("open")) return;
+  d.classList.remove("open");
+  const gear = document.getElementById("btn-settings");
+  if (gear) { gear.setAttribute("aria-expanded", "false"); gear.focus({ preventScroll: true }); }
+}
+
+function toggleDrawer() {
+  const d = drawerEl();
+  if (d && d.classList.contains("open")) closeDrawer(); else openDrawer();
+}
+
+// A pane opens the drawer rather than floating next to a button.
+(function () {
+  const floating = typeof togglePop === "function" ? togglePop : null;
+  window.togglePop = function (pop, anchor, side) {
+    if (pop && drawerEl() && pop.closest && pop.closest(".drawer")) { showPanel(pop); return; }
+    if (floating) return floating(pop, anchor, side);
+  };
+})();
+
+// Switching modes cross-fades where the browser can, and never when the
+// person has asked for less motion. Leaving Run closes the drawer.
+(function () {
+  if (typeof setMode !== "function") return;
+  const plain = setMode;
+  window.setMode = function (m) {
+    if (m !== "run") closeDrawer();
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (document.startViewTransition && !reduce && m !== mode) {
+      document.startViewTransition(() => plain(m));
+    } else {
+      plain(m);
+    }
+  };
+})();
+
+initDrawer();

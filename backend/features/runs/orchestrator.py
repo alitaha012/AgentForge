@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import json
-import os
 import queue
 import threading
 import re
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Protocol, Set
 
