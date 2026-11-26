@@ -69,6 +69,11 @@ class MainAgent(BaseModel):
     timeout_s: int = 0
     max_delegation_depth: int = 2
     max_turns_per_run: int = 8
+    # Run limits; 0 means use the server default (see runs/limits.py).
+    max_run_seconds: int = Field(default=0, ge=0, le=7200)
+    max_model_calls: int = Field(default=0, ge=0, le=1000)
+    max_run_tokens: int = Field(default=0, ge=0, le=50_000_000)
+    max_run_cost_usd: float = Field(default=0.0, ge=0, le=10_000)
 
     @field_validator("reasoning")
     @classmethod

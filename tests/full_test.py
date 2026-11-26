@@ -3941,6 +3941,126 @@ def test_replay_compare_memory():
           DB.execute("SELECT COUNT(*) c FROM team_memory WHERE team_id=?", (tid,)).fetchone()["c"], 0)
 
 
+def test_run_limits():
+    section("23x. Run limits")
+    import time as _time
+    from fastapi.testclient import TestClient
+    from backend.core.db import DB
+    from backend.features.auth import repository as auth_repo
+    from backend.features.runs import limits
+    from backend.features.runs import orchestrator as orch
+    from backend.features.runs import repository as runs_repo
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec
+    from pydantic import ValidationError
+    import backend.app as app_module
+
+    client = TestClient(app_module.app)
+    name = f"lim-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    other = TestClient(app_module.app)
+    other.post("/api/auth/signup", json={"username": f"lim-x-{_time.time_ns()}", "password": "another-strong-pw-1"})
+    spec = TeamSpec(team_name="limits test", main_agent=MainAgent(goal="g" * 10, system_prompt="p" * 40),
+                    sub_agents=[SubAgent(name="worker", role="works", system_prompt="s" * 40)])
+    tid = teams_repo.save_team("lim-sess", spec.model_dump(by_alias=True), "local", "", uid)
+    base = f"/api/teams/{tid}/limits"
+
+    # --- the setting
+    r = client.get(base)
+    check("limits start unset, with the server defaults shown",
+          (r.status_code, r.json()["set"]["max_model_calls"], r.json()["defaults"]["max_model_calls"]), (200, 0, 80), r.text)
+    r = client.put(base, json={"max_run_seconds": 120, "max_model_calls": 5, "max_run_tokens": 9000, "max_run_cost_usd": 0.5})
+    check("limits can be saved", (r.status_code, r.json()["set"]),
+          (200, {"max_run_seconds": 120, "max_model_calls": 5, "max_run_tokens": 9000, "max_run_cost_usd": 0.5}), r.text)
+    saved = TeamSpec.model_validate(teams_repo.get_team(tid, uid)["spec"]).main_agent
+    check("they live on the team setup, so they are versioned", (saved.max_model_calls, saved.max_run_cost_usd), (5, 0.5))
+    check("a negative or absurd value is refused",
+          [client.put(base, json={"max_model_calls": -1}).status_code, client.put(base, json={"max_run_seconds": 99999}).status_code], [422, 422])
+    check("another user can't read or change them",
+          (other.get(base).status_code, other.put(base, json={}).status_code), (404, 404))
+    try:
+        MainAgent(goal="g" * 10, system_prompt="p" * 40, max_model_calls=-3)
+        check("the schema refuses a negative limit", False)
+    except ValidationError:
+        check("the schema refuses a negative limit", True)
+    check("an old team without these fields still loads",
+          TeamSpec.model_validate({"team_name": "old", "main_agent": {"goal": "g" * 10, "system_prompt": "p" * 40}, "sub_agents": []}).main_agent.max_run_tokens, 0)
+
+    # --- merging with the server default
+    os.environ["AGENTFORGE_MAX_MODEL_CALLS"] = "7"
+    check("0 falls back to the server default, a set value wins",
+          (limits.Limits.for_agent(MainAgent(goal="g" * 10, system_prompt="p" * 40)).calls,
+           limits.Limits.for_agent(MainAgent(goal="g" * 10, system_prompt="p" * 40, max_model_calls=3)).calls), (7, 3))
+    os.environ.pop("AGENTFORGE_MAX_MODEL_CALLS", None)
+
+    # --- the budget
+    b = limits.Budget(limits.Limits(calls=2))
+    b.add("a" * 400, "b" * 400)
+    check("a call is counted and tokens estimated", (b.calls, b.est_tokens, b.check("")), (1, 200, ""))
+    b.add("x", "y")
+    check("the call limit trips with a plain reason", "model-call limit (2 calls)" in b.check(""), True)
+    check("once tripped it stays tripped", bool(b.check("")), True)
+    bt = limits.Budget(limits.Limits(tokens=100))
+    bt.add("a" * 400, "")
+    check("the token limit uses the estimate when no real figures exist", "token limit" in bt.check(""), True)
+    from backend.runtimes import hermes
+    hermes._accumulate_usage("lim-r1", {"input_tokens": 600, "output_tokens": 500, "estimated_cost_usd": 0.4})
+    bc = limits.Budget(limits.Limits(tokens=1000))
+    check("real token figures are used when the model reports them", "token limit" in bc.check("lim-r1"), True)
+    bm = limits.Budget(limits.Limits(cost=0.3))
+    check("the cost limit uses the reported cost", "cost limit ($0.30)" in bm.check("lim-r1"), True)
+    check("peeking at usage does not clear it", hermes.peek_usage("lim-r1")["input_tokens"], 600)
+    hermes.drain_usage("lim-r1")
+    bs = limits.Budget(limits.Limits(seconds=1))
+    bs.start -= 5
+    check("the time limit trips", "time limit (1s)" in bs.check(""), True)
+    check("no limits set means no stop", limits.Budget(limits.Limits()).check(""), "")
+    check("the message says how to go further", "Limits tab" in limits.stop_text("x"), True)
+
+    # --- a real run is cut short, through the guard
+    calls = []
+
+    class Rt:
+        supports_native_tools = False
+
+        def chat(self, convo, **kw):
+            calls.append(1)
+            return "DELEGATE: worker | keep going"
+
+    lspec = TeamSpec.model_validate(teams_repo.get_team(tid, uid)["spec"])
+    lspec.main_agent.max_model_calls = 3
+    lspec.main_agent.max_turns_per_run = 20
+    rid = runs_repo.start_run(tid, "loop", uid)
+    events = list(orch.LocalOrchestrator(Rt()).run(lspec, "loop", owner=name, run_id=rid))
+    final = [e for e in events if e["kind"] == "final"][-1]["text"]
+    check("a looping team stops at the call limit", len(calls), 3)
+    check("the final answer says why and where to change it",
+          (final.startswith("Stopped:"), "model-call limit (3 calls)" in final, "Limits tab" in final), (True, True, True), final)
+    budget = limits.finish(rid)
+    check("the reason is on the budget for the run to save", bool(budget and budget.reason), True)
+    runs_repo.set_stop_reason(rid, budget.reason)
+    check("the run row keeps the reason",
+          "model-call limit" in DB.execute("SELECT stop_reason FROM runs WHERE id=?", (rid,)).fetchone()["stop_reason"], True)
+
+    class Fine:
+        supports_native_tools = False
+
+        def chat(self, convo, **kw):
+            return "FINAL: all good"
+
+    rid2 = runs_repo.start_run(tid, "ok", uid)
+    ev = list(orch.LocalOrchestrator(Fine()).run(lspec, "ok", owner=name, run_id=rid2))
+    check("a run inside its limits is untouched", [e for e in ev if e["kind"] == "final"][-1]["text"], "all good")
+    check("the budget is cleared when the run ends", (limits.finish(rid2) is not None, limits.get(rid2)), (True, None))
+    check("calls with no run id pass straight through",
+          orch.LocalOrchestrator(Fine()).runtime.chat([{"role": "user", "content": "x"}]), "FINAL: all good")
+    check("the guard hands other runtime attributes through",
+          orch.LocalOrchestrator(Fine()).runtime.supports_native_tools, False)
+
+    teams_repo.delete_team(tid, uid)
+
+
 def test_knowledge_base():
     section("23n. Team knowledge base")
     import inspect
@@ -5688,6 +5808,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_mcp_connectors()
     test_replay_compare_memory()
     test_knowledge_base()
+    test_run_limits()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

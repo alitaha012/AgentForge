@@ -135,6 +135,7 @@ _MIGRATIONS = [
     "ALTER TABLE runs ADD COLUMN status TEXT",
     "ALTER TABLE runs ADD COLUMN agent_calls INTEGER DEFAULT 0",
     "ALTER TABLE runs ADD COLUMN cancel_requested INTEGER DEFAULT 0",
+    "ALTER TABLE runs ADD COLUMN stop_reason TEXT",
     "ALTER TABLE runs ADD COLUMN input_tokens INTEGER DEFAULT 0",
     "ALTER TABLE runs ADD COLUMN output_tokens INTEGER DEFAULT 0",
     "ALTER TABLE runs ADD COLUMN cache_read_tokens INTEGER DEFAULT 0",

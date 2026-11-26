@@ -19,6 +19,8 @@ const DRAWER_PANES = [
     sub: "Tool servers its agents can use" },
   { pop: "knowledge-pop",  tab: "btn-knowledge",  label: "Knowledge",
     sub: "Documents its agents can search" },
+  { pop: "limits-pop",     tab: "btn-limits",     label: "Limits",
+    sub: "Stop runs that take too long or cost too much" },
   { pop: "memory-pop",     tab: "btn-memory",     label: "Memory",
     sub: "What this team keeps between runs" },
   { pop: "general-pane",   tab: "tab-general",    label: "Team",

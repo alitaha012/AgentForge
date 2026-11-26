@@ -4,14 +4,14 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth.dependencies import current_user
 from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from ...config import int_env
 from ...runtimes.hermes import cancel_process
-from . import approvals, compare, repository, scheduler, service
+from . import approvals, compare, limits, repository, scheduler, service
 
 router = APIRouter(tags=["runs"])
 
@@ -160,3 +160,41 @@ def decide_approval(approval_id: str, body: DecisionIn,
     if not done:
         raise HTTPException(409, "That request was already answered or has expired.")
     return {"ok": True, "status": "approved" if body.approve else "rejected"}
+
+
+class LimitsIn(BaseModel):
+    max_run_seconds: int = Field(default=0, ge=0, le=7200)
+    max_model_calls: int = Field(default=0, ge=0, le=1000)
+    max_run_tokens: int = Field(default=0, ge=0, le=50_000_000)
+    max_run_cost_usd: float = Field(default=0.0, ge=0, le=10_000)
+
+
+def _limits_view(team: dict) -> dict:
+    main = TeamSpec.model_validate(team["spec"]).main_agent
+    d = limits.Limits.defaults()
+    return {"set": {f: getattr(main, f) for f in limits.FIELDS},
+            "defaults": {"max_run_seconds": d.seconds, "max_model_calls": d.calls,
+                         "max_run_tokens": d.tokens, "max_run_cost_usd": d.cost}}
+
+
+@router.get("/api/teams/{team_id}/limits")
+def get_limits(team_id: str, user: dict = Depends(current_user)) -> dict:
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    return _limits_view(team)
+
+
+@router.put("/api/teams/{team_id}/limits")
+def set_limits(team_id: str, body: LimitsIn,
+               user: dict = Depends(current_user)) -> dict:
+    """0 on any field means 'use the server default'."""
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    spec = TeamSpec.model_validate(team["spec"])
+    for f in limits.FIELDS:
+        setattr(spec.main_agent, f, getattr(body, f))
+    teams_repo.update_team_spec(team_id, spec.model_dump(by_alias=True),
+                                note="run limits changed")
+    return _limits_view(teams_repo.get_team(team_id, user["id"]))

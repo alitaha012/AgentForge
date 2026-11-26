@@ -207,6 +207,7 @@
       <button class="ghost" id="btn-tests">Tests</button>
       <button class="ghost" id="btn-connectors">Connectors</button>
       <button class="ghost" id="btn-knowledge">Knowledge</button>
+      <button class="ghost" id="btn-limits">Limits</button>
       <button class="ghost" id="btn-memory">Memory</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
@@ -381,6 +382,14 @@
   <div id="kb-results"></div>
 </div>
 
+<div class="pop" id="limits-pop" hidden role="menu" aria-label="Limits"
+     style="max-height:75vh;overflow:auto;min-width:340px">
+  <div class="label">Stop a run that goes on too long or costs too much. 0 uses the server default.</div>
+  <div id="lim-fields"></div>
+  <button class="row" id="lim-save" type="button">Save limits</button>
+  <span id="lim-note" class="label" role="status"></span>
+</div>
+
 <div class="pop" id="memory-pop" hidden role="menu" aria-label="Memory"
      style="max-height:75vh;overflow:auto;min-width:360px">
   <div class="label">Notes this team keeps between runs. Its supervisor reads them at the start of every run.</div>
@@ -465,6 +474,7 @@
 <script src="/static/js/features/teams.js"></script>
 <script src="/static/js/features/connectors.js"></script>
 <script src="/static/js/features/knowledge.js"></script>
+<script src="/static/js/features/limits.js"></script>
 <script src="/static/js/features/memory.js"></script>
 <script src="/static/js/features/agents.js"></script>
 <script src="/static/js/features/trace.js"></script>

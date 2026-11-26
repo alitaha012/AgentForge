@@ -69,6 +69,12 @@ def finish_run(run_id: str, answer: str, status: str = "") -> None:
         DB.commit()
 
 
+def set_stop_reason(run_id: str, reason: str) -> None:
+    with LOCK:
+        DB.execute("UPDATE runs SET stop_reason=? WHERE id=?", (reason, run_id))
+        DB.commit()
+
+
 def bump_run_agents(run_id: str) -> None:
     with LOCK:
         DB.execute(

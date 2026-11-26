@@ -11,6 +11,7 @@ from ...runtimes.hermes import RunCancelled, drain_usage
 from ..teams.schema import TeamSpec
 from ..tools.registry import clear_notes
 from ..workspace import jail
+from . import limits
 from . import repository
 
 
@@ -74,6 +75,11 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
             # they're only accumulated in-memory (runtimes.hermes._USAGE)
             # keyed by run_id -- drain that registry once the run is over
             # and persist the totals onto the run row.
+            budget = limits.finish(run_id)
+            if budget and budget.reason:
+                repository.set_stop_reason(run_id, budget.reason)
+                yield sse({"kind": "limit", "agent": "system",
+                           "text": limits.stop_text(budget.reason)})
             usage = drain_usage(run_id)
             if usage:
                 repository.add_run_usage(run_id, usage)

@@ -21,6 +21,7 @@ from ..tools.registry import REGISTRY
 from ..mcp import service as connectors
 from ..memory import repository as memory
 from ..knowledge import service as knowledge
+from . import limits
 from ..teams.schema import TeamSpec
 
 
@@ -211,7 +212,7 @@ class LocalOrchestrator:
     name = "local"
 
     def __init__(self, runtime) -> None:
-        self.runtime = runtime
+        self.runtime = limits.Guard(runtime)
 
     def create_team(self, spec: TeamSpec, owner: str = "shared") -> str:
         built = builder.build(spec, owner)
@@ -351,7 +352,9 @@ class LocalOrchestrator:
     def run(self, spec: TeamSpec, message: str,
             owner: str = "shared", run_id: str = "",
             history: Optional[List[tuple]] = None) -> Iterator[Dict[str, Any]]:
-        self.deadline = Deadline(int_env("AGENTFORGE_RUN_DEADLINE_S", 900))
+        lim = limits.Limits.for_agent(spec.main_agent)
+        self.deadline = Deadline(int(lim.seconds))
+        limits.start(run_id, lim)
         self.run_id = run_id
         sup = spec.main_agent
         ws = str(workspace.ensure(owner, spec.team_name))

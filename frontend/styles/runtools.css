@@ -66,3 +66,9 @@
 .kb-hint { color:var(--pending, #9a6a12); }
 .kb-hit { padding:8px 0; border-bottom:1px solid var(--rule); font-size:13px; }
 .kb-hit-text { margin-top:3px; color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+
+/* Limits pane: one field per row, hint underneath */
+#lim-fields { display: flex; flex-direction: column; gap: 14px; margin: 12px 0; }
+#lim-fields > label { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 4px; }
+#lim-fields .label { margin: 0; }
+#lim-fields input { width: 140px; }
