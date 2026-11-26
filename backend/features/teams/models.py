@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AgentEditIn(BaseModel):
@@ -45,6 +45,12 @@ class ActiveIn(BaseModel):
 
 class MemoryIn(BaseModel):
     content: str
+
+
+class AskIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    # How long to wait for the answer, in seconds.
+    wait: int = Field(55, ge=1, le=110)
 
 
 class WebhookMessageIn(BaseModel):

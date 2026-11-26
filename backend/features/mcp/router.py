@@ -31,6 +31,20 @@ class ServerIn(BaseModel):
     header_name: str = Field("", max_length=40)
     # None keeps the stored credential; "" removes it.
     header_value: Optional[str] = Field(None, max_length=2000)
+    # "mcp" for a tool server, "dify" for a Dify app (url = its API address,
+    # header_value = the app key).
+    kind: str = Field("mcp", pattern="^(mcp|dify)$")
+
+
+def _dify_key(body: "ServerIn") -> "ServerIn":
+    """For a Dify app the key travels as Authorization: Bearer <key>; accept
+    the bare key as Dify shows it."""
+    if body.kind == "dify":
+        body.header_name = "Authorization"
+        v = (body.header_value or "").strip()
+        if v and not v.lower().startswith("bearer "):
+            body.header_value = "Bearer " + v
+    return body
 
 
 class ToolsIn(BaseModel):
@@ -65,6 +79,9 @@ def list_servers(user: dict = Depends(current_user)) -> Dict[str, Any]:
 
 @router.post("/servers", status_code=201)
 def add_server(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    body = _dify_key(body)
+    if body.kind == "dify" and not body.header_value:
+        raise HTTPException(400, "Paste the Dify app key.")
     name = repo.slug(body.name or "")
     if not repo.NAME_RE.match(name):
         raise HTTPException(400, "Give it a short name using letters, numbers "
@@ -75,7 +92,7 @@ def add_server(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, 
     if repo.find_by_name(user["id"], name):
         raise HTTPException(400, "You already have a connector with that name.")
     sid = repo.create(user["id"], name, body.url.strip(), body.header_name,
-                      body.header_value or "")
+                      body.header_value or "", body.kind)
     service.refresh(repo.get_server(user["id"], sid))
     return repo.view(repo.get_server(user["id"], sid))
 
@@ -83,7 +100,9 @@ def add_server(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, 
 @router.patch("/servers/{sid}")
 def edit_server(sid: str, body: ServerIn,
                 user: dict = Depends(current_user)) -> Dict[str, Any]:
-    _own(sid, user)
+    cur = _own(sid, user)
+    body.kind = cur["kind"]
+    body = _dify_key(body)
     _check(body.url, body.header_name, body.header_value)
     repo.update(sid, body.url.strip(), body.header_name, body.header_value)
     service.refresh(repo.get_server(user["id"], sid))

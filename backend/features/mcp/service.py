@@ -15,6 +15,7 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..auth import repository as auth_repo
+from . import dify
 from . import repository as repo
 from .client import McpError, Session
 
@@ -41,8 +42,11 @@ def refresh(server: Dict[str, Any]) -> str:
     """Ask the server for its tools and store them. Returns "" or the reason
     it failed (also stored, so the page can show it)."""
     try:
-        with Session(server["url"], _headers(server)) as s:
-            tools = s.list_tools()
+        if server.get("kind") == "dify":
+            tools = dify.refresh_tools(server)
+        else:
+            with Session(server["url"], _headers(server)) as s:
+                tools = s.list_tools()
     except McpError as e:
         repo.save_discovery(server["id"], None, str(e))
         return str(e)
@@ -121,8 +125,11 @@ def call(user_id: str, name: str, arg: str) -> str:
     if not isinstance(args, dict):
         return f"[{name} needs its argument as a JSON object]"
     try:
-        with Session(server["url"], _headers(server)) as s:
-            text = s.call_tool(tool["name"], args)
+        if server.get("kind") == "dify":
+            text = dify.call(server, args)
+        else:
+            with Session(server["url"], _headers(server)) as s:
+                text = s.call_tool(tool["name"], args)
     except McpError as e:
         return f"[{name} failed: {e}]"
     except Exception as e:

@@ -11,7 +11,7 @@ function check(what, got, want) {
 
 const html = `<!doctype html><button id="btn-connectors"></button>
 <div id="connectors-pop" hidden><div id="cn-list"></div><span id="cn-note"></span>
-<input id="cn-name"><input id="cn-url"><input id="cn-header"><input id="cn-secret" type="password">
+<input id="cn-name"><input id="cn-url"><input id="cn-header"><input id="cn-secret" type="password"><input id="cn-dify" type="checkbox">
 <button id="cn-add"></button><div id="cn-grants"></div></div>`;
 const dom = new JSDOM(html, { url: "http://localhost", runScripts: "dangerously" });
 const { window } = dom;
@@ -92,6 +92,11 @@ check("a refused connector says why", window.$("cn-note").textContent, "Saved, b
 postRes = new Error("You already have a connector with that name. (400)");
 await ev("addConnector()");
 check("an error is shown", window.$("cn-note").textContent, "You already have a connector with that name. (400)");
+window.$("cn-dify").checked = true;
+window.$("cn-name").value = "faq"; window.$("cn-url").value = "http://localhost/v1"; window.$("cn-secret").value = "app-123";
+postRes = { last_error: "", tools: [1] };
+await ev("addConnector()");
+check("a Dify app is posted as one", [posts[posts.length - 1].body.kind, posts[posts.length - 1].body.header_value], ["dify", "app-123"]);
 check("the button is usable again", window.$("cn-add").disabled, false);
 
 console.log("\n=== removing and no team ===");

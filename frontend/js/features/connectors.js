@@ -25,6 +25,7 @@ function renderConnectors(servers) {
     card.dataset.id = s.id;
     const head = el("div", "", "row");
     head.append(el("b", s.name));
+    if (s.kind === "dify") head.append(el("span", " · Dify app", "label"));
     const enabled = s.tools.filter(t => t.enabled).length;
     head.append(el("span", s.last_error
       ? ` · ${s.last_error}`
@@ -127,6 +128,7 @@ async function addConnector() {
                    header_name: $("cn-header").value.trim() };
     const secret = $("cn-secret").value;
     if (secret) body.header_value = secret;
+    if ($("cn-dify").checked) body.kind = "dify";
     const res = await jpost("/api/mcp/servers", body);
     $("cn-secret").value = "";
     $("cn-name").value = "";

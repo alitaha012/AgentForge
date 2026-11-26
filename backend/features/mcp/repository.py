@@ -34,6 +34,7 @@ def full_name(server: str, key: str) -> str:
 
 def _row(r) -> Dict[str, Any]:
     d = dict(r)
+    d["kind"] = d.get("kind") or "mcp"
     try:
         d["tools"] = json.loads(d.get("tools") or "[]")
     except ValueError:
@@ -44,6 +45,7 @@ def _row(r) -> Dict[str, Any]:
 def view(d: Dict[str, Any]) -> Dict[str, Any]:
     """What the API may show: everything except the credential's value."""
     return {"id": d["id"], "name": d["name"], "url": d["url"],
+            "kind": d.get("kind") or "mcp",
             "header_name": d.get("header_name") or "",
             "has_credential": bool(d.get("header_value")),
             "refreshed": d.get("refreshed") or 0,
@@ -75,13 +77,13 @@ def find_by_name(user_id: str, name: str) -> Optional[Dict[str, Any]]:
 
 
 def create(user_id: str, name: str, url: str, header_name: str,
-           header_value: str) -> str:
+           header_value: str, kind: str = "mcp") -> str:
     sid = nid()
     with LOCK:
         DB.execute("INSERT INTO mcp_servers (id,user_id,name,url,header_name,"
-                   "header_value,created) VALUES (?,?,?,?,?,?,?)",
+                   "header_value,created,kind) VALUES (?,?,?,?,?,?,?,?)",
                    (sid, user_id, name, url, header_name, header_value,
-                    time.time()))
+                    time.time(), kind))
         DB.commit()
     return sid
 

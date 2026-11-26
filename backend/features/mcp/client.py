@@ -90,7 +90,8 @@ def _resolve(host: str, port: int) -> List[str]:
     return addrs
 
 
-def _post(url: str, body: Dict[str, Any], headers: Dict[str, str]
+def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
+          method: str = "POST", timeout: int = TIMEOUT_S
           ) -> Tuple[int, Dict[str, str], bytes]:
     reason = check_url(url)
     if reason:
@@ -101,15 +102,16 @@ def _post(url: str, body: Dict[str, Any], headers: Dict[str, str]
     addrs = _resolve(p.hostname, port)
     sock = None
     try:
-        sock = socket.create_connection((addrs[0], port), timeout=TIMEOUT_S)
+        sock = socket.create_connection((addrs[0], port), timeout=timeout)
         if https:
             sock = ssl.create_default_context().wrap_socket(
                 sock, server_hostname=p.hostname)
         conn = http.client.HTTPSConnection if https else http.client.HTTPConnection
-        c = conn(p.hostname, port, timeout=TIMEOUT_S)
+        c = conn(p.hostname, port, timeout=timeout)
         c.sock = sock
         path = (p.path or "/") + (("?" + p.query) if p.query else "")
-        c.request("POST", path, body=json.dumps(body).encode("utf-8"),
+        c.request(method, path,
+                  body=None if body is None else json.dumps(body).encode("utf-8"),
                   headers=headers)
         r = c.getresponse()
         data = r.read(MAX_RESPONSE + 1)

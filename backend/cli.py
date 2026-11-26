@@ -916,6 +916,46 @@ def telegram_disconnect(ctx: click.Context, team: str) -> None:
 
 
 
+# -- dify ---
+
+@cli.group()
+def dify() -> None:
+    """Use Dify with AgentForge, both ways."""
+
+
+@dify.command("schema")
+@click.argument("team")
+@click.pass_context
+def dify_schema(ctx: click.Context, team: str) -> None:
+    """Print the OpenAPI document to import into Dify as a custom tool.
+
+    In Dify: Tools > Custom > Create custom tool > paste this. Set the
+    authorization to API key / Bearer, with the team's webhook token
+    (make one with the team's Triggers tab)."""
+    api = _api(ctx)
+    data = api.call("GET", f"/api/teams/{_team_id(api, team)}/webhook/dify-tool")
+    click.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+@dify.command("app")
+@click.argument("name")
+@click.option("--url", required=True, help="Dify API address, e.g. http://localhost/v1")
+@click.option("--key", required=True, help="The Dify app's API key (app-...).")
+@click.pass_context
+def dify_app(ctx: click.Context, name: str, url: str, key: str) -> None:
+    """Connect a Dify app as a connector; its `ask` tool is then switched on
+    and given to agents like any connector tool."""
+    api = _api(ctx)
+    d = api.call("POST", "/api/mcp/servers",
+                 {"name": name, "url": url, "kind": "dify", "header_value": key})
+    if d.get("last_error"):
+        click.echo(f"Saved, but: {d['last_error']}")
+    else:
+        click.echo(f"Connected {d['name']}. Tool: {d['tools'][0]['full_name']} "
+                   "(switch it on, then give it to an agent).")
+
+
+
 # -- audit ---
 
 @cli.command()

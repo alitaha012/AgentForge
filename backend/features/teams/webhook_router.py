@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import secrets
+import time
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -12,7 +13,8 @@ from ..auth.service import token_hash
 from ..runs import delivery, scheduler
 from ..runs import repository as runs_repo
 from . import repository
-from .models import DeliveryIn, WebhookMessageIn
+from ..channels import dify_tool
+from .models import AskIn, DeliveryIn, WebhookMessageIn
 from .router import team_or_404
 
 router = APIRouter(prefix="/api/teams/{team_id}/webhook", tags=["webhook"])
@@ -129,6 +131,40 @@ async def trigger_webhook(team_id: str, request: Request,
         # the caller's fault, and not something a retry will fix.
         raise HTTPException(409, "This team can't be run right now.")
     return {"ok": True, "run_id": run_id}
+
+
+@router.post("/ask")
+def ask_team(team_id: str, body: AskIn,
+             authorization: str = Header(default="")) -> Dict[str, Any]:
+    """Public, bearer-token authenticated, and synchronous: give the team a
+    task and wait (up to `wait` seconds) for its answer. This is what Dify
+    and other tool callers need; trigger + poll stays for fire-and-forget.
+    If the run is still going when the wait ends, finished is false and the
+    run_id can be polled with GET /runs/{run_id}."""
+    team = _authenticate(team_id, authorization)
+    if team.get("active") == 0:
+        raise HTTPException(409, "This team is switched off.")
+    run_id = scheduler.fire_team(team, body.message.strip(),
+                                 note="asked through the API")
+    if run_id is None:
+        raise HTTPException(409, "This team can't be run right now.")
+    deadline = time.time() + body.wait
+    run = runs_repo.get_run(run_id) or {}
+    while not run.get("finished") and time.time() < deadline:
+        time.sleep(0.5)
+        run = runs_repo.get_run(run_id) or {}
+    return {"run_id": run_id, "finished": bool(run.get("finished")),
+            "status": run.get("status") or "running",
+            "answer": (run.get("answer") or "")[:delivery.MAX_ANSWER_CHARS]}
+
+
+@router.get("/dify-tool")
+def dify_tool_schema(team_id: str, request: Request,
+                     user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Owner-only: the OpenAPI document to import into Dify as a custom
+    tool. The server address comes from how this request reached us."""
+    team = team_or_404(team_id, user)
+    return dify_tool.schema(team, str(request.base_url))
 
 
 @router.get("/runs/{run_id}")

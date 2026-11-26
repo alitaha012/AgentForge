@@ -184,6 +184,7 @@ _MIGRATIONS = [
     "ALTER TABLE auth_sessions ADD COLUMN agent TEXT",
     "ALTER TABLE auth_sessions ADD COLUMN ip TEXT",
     "ALTER TABLE teams ADD COLUMN project TEXT DEFAULT ''",
+    "ALTER TABLE mcp_servers ADD COLUMN kind TEXT DEFAULT 'mcp'",
 ]
 
 

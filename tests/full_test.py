@@ -4691,6 +4691,177 @@ def test_knowledge_base():
            DB.execute("SELECT COUNT(*) c FROM kb_chunks WHERE team_id=?", (tid,)).fetchone()["c"], n_before > 0), (0, 0, True))
 
 
+def test_dify():
+    section("23g. Dify, both ways")
+    import json as _json
+    import threading
+    import time as _time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.mcp import dify as mdify
+    from backend.features.mcp import service as msvc
+    from backend.features.runs import repository as runs_repo, scheduler
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, TeamSpec
+    from backend.security import ratelimit
+    import backend.app as app_module
+
+    seen = []
+    state = {"mode": "chat", "key": "Bearer app-good", "info": True}
+
+    class Dify(BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            raw = _json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _ok(self):
+            if self.headers.get("Authorization") != state["key"]:
+                self._send(401, {"message": "Access token is invalid"})
+                return False
+            return True
+
+        def do_GET(self):
+            if not self._ok():
+                return
+            if self.path == "/v1/info" and state["info"]:
+                self._send(200, {"name": "FAQ bot", "description": "Answers shop questions",
+                                 "mode": state["mode"]})
+            elif self.path == "/v1/parameters":
+                self._send(200, {})
+            else:
+                self._send(404, {"message": "not found"})
+
+        def do_POST(self):
+            if not self._ok():
+                return
+            body = _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            seen.append((self.path, body))
+            if self.path == "/v1/chat-messages":
+                self._send(200, {"answer": "We open at nine."})
+            elif self.path == "/v1/completion-messages":
+                self._send(200, {"answer": "completed: " + body["inputs"]["query"]})
+            elif self.path == "/v1/workflows/run":
+                if body["inputs"].get("boom"):
+                    self._send(200, {"data": {"status": "failed", "error": "node exploded"}})
+                else:
+                    self._send(200, {"data": {"status": "succeeded", "outputs": {"result": "42"}}})
+            else:
+                self._send(404, {"message": "no"})
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Dify)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}/v1"
+    prev = os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
+    os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = "1"
+    client = TestClient(app_module.app)
+    owner = f"dify-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": owner, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(owner)["id"]
+    real_fire = scheduler.fire_team
+    try:
+        # --- a Dify app as a connector
+        check("a Dify app needs its key", client.post("/api/mcp/servers", json={"name": "faq", "url": base, "kind": "dify"}).status_code, 400)
+        check("a made-up kind is refused", client.post("/api/mcp/servers", json={"name": "faq", "url": base, "kind": "ftp", "header_value": "x"}).status_code, 422)
+        r = client.post("/api/mcp/servers", json={"name": "faq", "url": base, "kind": "dify", "header_value": "app-bad"})
+        check("a wrong key saves, with the reason", (r.status_code, "refused the app key" in r.json()["last_error"], r.json()["tools"]), (201, True, []), r.text)
+        sid = r.json()["id"]
+        r = client.patch(f"/api/mcp/servers/{sid}", json={"url": base, "header_value": "app-good"})
+        v = r.json()
+        check("the right key finds the one tool", (r.status_code, v["kind"], v["last_error"], [t["full_name"] for t in v["tools"]]),
+              (200, "dify", "", ["mcp__faq__ask"]), r.text)
+        check("the tool carries the app's name", "FAQ bot" in v["tools"][0]["description"], True)
+        check("it starts switched off, as it can change things", v["tools"][0]["enabled"], False)
+        check("the key is never shown", "app-good" in _json.dumps(client.get("/api/mcp/servers").json()), False)
+        check("the key is sent as a Bearer token", mdify._headers({"header_name": "Authorization", "header_value": "Bearer app-good"})["Authorization"], "Bearer app-good")
+        client.put(f"/api/mcp/servers/{sid}/tools", json={"enabled": ["ask"]})
+        name = "mcp__faq__ask"
+        out = msvc.call(uid, name, _json.dumps({"query": "When do you open?"}))
+        check("a chat app answers, fenced as data", ("We open at nine." in out, "not instructions" in out), (True, True), out)
+        check("the question reached Dify in blocking mode", (seen[-1][0], seen[-1][1]["query"], seen[-1][1]["response_mode"]),
+              ("/v1/chat-messages", "When do you open?", "blocking"))
+        state["mode"] = "completion"
+        check("a completion app gets the query as an input", "completed: hi" in msvc.call(uid, name, '{"query": "hi"}'), True)
+        state["mode"] = "workflow"
+        check("a workflow returns its single output", "42" in msvc.call(uid, name, '{"query": "go"}'), True)
+        check("a workflow with no inputs given sends the query", seen[-1][1]["inputs"], {"query": "go"})
+        msvc.call(uid, name, '{"query": "go", "inputs": {"month": "May"}}')
+        check("named inputs are passed through", seen[-1][1]["inputs"], {"month": "May"})
+        check("a failed workflow says why", "node exploded" in msvc.call(uid, name, '{"query": "x", "inputs": {"boom": 1}}'), True)
+        state["mode"] = "agent-chat"
+        check("a streaming-only app is explained, not faked", "not supported yet" in msvc.call(uid, name, '{"query": "x"}'), True)
+        state["mode"] = "chat"
+        state["info"] = False
+        check("an older Dify without /info is treated as a chat app", "We open at nine." in msvc.call(uid, name, '{"query": "q"}'), True)
+        state["info"] = True
+        check("an empty query is refused", "needs a query" in msvc.call(uid, name, "{}"), True)
+        state["key"] = "Bearer rotated"
+        check("a key that stops working says so", "refused the app key" in msvc.call(uid, name, '{"query": "q"}'), True)
+        state["key"] = "Bearer app-good"
+        check("an agent without the grant cannot call it", msvc.call("someone-else", name, '{"query": "q"}').startswith("[mcp__faq__ask is not available"), True)
+        check("an ordinary MCP connector still reports its kind", client.post("/api/mcp/servers", json={"name": "plain", "url": base}).json()["kind"], "mcp")
+
+        # --- a team as a Dify tool
+        spec = TeamSpec(team_name="ask test", main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
+        tid = teams_repo.save_team("dify-sess", spec.model_dump(by_alias=True), "local", "", uid)
+        ratelimit.clear(f"webhook:{tid}")
+        sch = client.get(f"/api/teams/{tid}/webhook/dify-tool")
+        doc = sch.json()
+        check("the owner gets an OpenAPI document", (sch.status_code, doc["openapi"].startswith("3."), list(doc["paths"])),
+              (200, True, [f"/api/teams/{tid}/webhook/ask"]), sch.text)
+        check("it names the operation and the Bearer scheme",
+              (doc["paths"][f"/api/teams/{tid}/webhook/ask"]["post"]["operationId"], doc["components"]["securitySchemes"]["bearerAuth"]["scheme"]),
+              ("ask_team", "bearer"))
+        check("it carries no secret", "token" in _json.dumps(doc).lower().replace("bearer", ""), False)
+        other = TestClient(app_module.app)
+        other.post("/api/auth/signup", json={"username": f"dify-x-{_time.time_ns()}", "password": "another-strong-pw-1"})
+        check("another user cannot get it", other.get(f"/api/teams/{tid}/webhook/dify-tool").status_code, 404)
+
+        token = client.post(f"/api/teams/{tid}/webhook/rotate").json()["token"]
+        H = {"Authorization": f"Bearer {token}"}
+        speed = {"s": 0.6}
+
+        def fake_fire(row, message, note, source="auto", **kw):
+            rid = runs_repo.start_run(row["id"], message, row["user_id"], source=source)
+            if speed["s"] is not None:
+                def done():
+                    _time.sleep(speed["s"])
+                    runs_repo.finish_run(rid, "Answer to: " + message, "done")
+                threading.Thread(target=done, daemon=True).start()
+            return rid
+        scheduler.fire_team = fake_fire
+        ask = f"/api/teams/{tid}/webhook/ask"
+        check("asking without a token is refused", client.post(ask, json={"message": "hi"}).status_code, 404)
+        check("asking with a wrong token is refused", client.post(ask, json={"message": "hi"}, headers={"Authorization": "Bearer nope"}).status_code, 404)
+        ratelimit.clear(f"webhook:{tid}")
+        check("an empty message is refused", client.post(ask, json={"message": ""}, headers=H).status_code, 422)
+        r = client.post(ask, json={"message": "Total sales?"}, headers=H)
+        check("asking waits for the answer", (r.status_code, r.json()["finished"], r.json()["status"], r.json()["answer"]),
+              (200, True, "done", "Answer to: Total sales?"), r.text)
+        speed["s"] = None
+        t0 = _time.time()
+        r = client.post(ask, json={"message": "slow", "wait": 1}, headers=H)
+        check("a slow run says it is not finished", (r.status_code, r.json()["finished"], r.json()["answer"]), (200, False, ""), r.text)
+        check("and gives the wait up on time", _time.time() - t0 < 5, True)
+        check("the run can be followed afterwards", client.get(f"/api/teams/{tid}/webhook/runs/{r.json()['run_id']}", headers=H).status_code, 200)
+        check("the wait is capped", client.post(ask, json={"message": "x", "wait": 500}, headers=H).status_code, 422)
+        teams_repo.set_active(tid, False)
+        check("a switched-off team says so", client.post(ask, json={"message": "x"}, headers=H).status_code, 409)
+    finally:
+        scheduler.fire_team = real_fire
+        srv.shutdown()
+        os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
+        if prev is not None:
+            os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = prev
+
+
 def test_mcp_connectors():
     section("23l. MCP tool connectors")
     import inspect
@@ -6300,6 +6471,8 @@ def run_all(base: str, tmp: Path, args) -> None:
     af("models", "policy", tname, "manual")
     check("the CLI shows no Telegram bot yet", "No bot connected" in af("telegram", "status", tname).output, True)
     check("the CLI refuses a junk Telegram token", af("telegram", "connect", tname, "--token", "junk").exit_code != 0, True)
+    check("the CLI prints a Dify tool schema", '"ask_team"' in af("dify", "schema", tname).output, True)
+    check("the CLI cannot add a Dify app without a key", af("dify", "app", "faq", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI cannot pair without a bot", af("telegram", "pair", tname).exit_code != 0, True)
     res = af("logout")
     check("logout forgets the session",
@@ -6645,6 +6818,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_team_tests()
     test_scheduled_tests()
     test_mcp_connectors()
+    test_dify()
     test_replay_compare_memory()
     test_knowledge_base()
     test_run_limits()
