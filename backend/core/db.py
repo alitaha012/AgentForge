@@ -123,6 +123,7 @@ _MIGRATIONS = [
     "ALTER TABLE teams ADD COLUMN delivery_secret TEXT",
     "ALTER TABLE teams ADD COLUMN delivery_last TEXT DEFAULT ''",
     "ALTER TABLE teams ADD COLUMN approval_agents TEXT DEFAULT ''",
+    "ALTER TABLE teams ADD COLUMN active INTEGER DEFAULT 1",
     "ALTER TABLE runs ADD COLUMN source TEXT DEFAULT 'manual'",
     "ALTER TABLE runs ADD COLUMN replay_of TEXT",
     "ALTER TABLE runs ADD COLUMN spec_version INTEGER",

@@ -138,14 +138,35 @@ def delete_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, i
     return {"runs": len(runs), "trace_rows": traces, "steps": steps}
 
 
+def is_active(team: Optional[Dict[str, Any]]) -> bool:
+    """A team is on unless it was switched off. Rows from before the switch
+    existed read as on."""
+    return bool(team) and team.get("active") != 0
+
+
+def set_active(tid: str, active: bool) -> None:
+    with LOCK:
+        DB.execute("UPDATE teams SET active=? WHERE id=?",
+                   (1 if active else 0, tid))
+        DB.commit()
+
+
+def name_taken(user_id: str, name: str) -> bool:
+    row = DB.execute(
+        "SELECT 1 FROM teams WHERE user_id=? AND lower(name)=lower(?)",
+        (user_id, name)).fetchone()
+    return bool(row)
+
+
 def list_teams(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    cols = "id,name,runtime,created,COALESCE(active,1) AS active"
     if user_id is None:
         rows = DB.execute(
-            "SELECT id,name,runtime,created FROM teams ORDER BY created DESC"
+            f"SELECT {cols} FROM teams ORDER BY created DESC"
         ).fetchall()
     else:
         rows = DB.execute(
-            "SELECT id,name,runtime,created FROM teams WHERE user_id=?"
+            f"SELECT {cols} FROM teams WHERE user_id=?"
             " ORDER BY created DESC", (user_id,)).fetchall()
     return [dict(r) for r in rows]
 
@@ -157,6 +178,7 @@ def list_teams_with_schedule() -> List[Dict[str, Any]]:
     know whose are due)."""
     rows = DB.execute(
         "SELECT id,name,user_id,spec,last_scheduled_run FROM teams"
+        " WHERE COALESCE(active,1)=1"
     ).fetchall()
     out = []
     for r in rows:

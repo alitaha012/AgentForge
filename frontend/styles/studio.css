@@ -377,3 +377,10 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
   .fig-wrap.active { box-shadow: var(--glow-ember); }
   *, *::before, *::after { animation: none !important; }
 }
+
+/* ---- switched-off agents and the team switch ----------------------------- */
+.fig-wrap.off { opacity: .55; border-style: dashed; }
+.fig-wrap.off .state-word { color: var(--muted); }
+.team-life { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: var(--s4); margin-bottom: var(--s4); border-bottom: 1px solid var(--rule); }
+.team-life .row { display: flex; align-items: center; gap: var(--s3); }
+.team-life .hint { margin: 0; font-size: var(--t-sm); color: var(--muted); }

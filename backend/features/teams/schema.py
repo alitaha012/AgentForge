@@ -15,6 +15,9 @@ class SubAgent(BaseModel):
     system_prompt: str
     personality: str = ""
     memory_enabled: bool = True
+    # A deactivated agent keeps its settings and files but is left out of
+    # the roster, so nobody can hand it work until it is switched back on.
+    active: bool = True
     toolsets: List[str] = Field(default_factory=list)
     skills: List[str] = Field(default_factory=list)
     reasoning: str = "medium"
@@ -222,6 +225,10 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
 
     if not spec.sub_agents:
         issues.append(ValidationIssue(level="error", message="team has no sub-agents"))
+    elif not any(a.active for a in spec.sub_agents):
+        issues.append(ValidationIssue(
+            level="error",
+            message="every sub-agent is deactivated; keep at least one active"))
 
     for msg in org_errors(spec):
         issues.append(ValidationIssue(level="error", message=msg))
@@ -364,3 +371,32 @@ def remove_agent(spec: "TeamSpec", name: str) -> List[str]:
 
     spec.sub_agents = [a for a in spec.sub_agents if a.name != name]
     return notes
+
+
+def clone_agent(spec: "TeamSpec", source: str, new_name: str = "",
+                nickname: str = "") -> "SubAgent":
+    """Add a copy of a sub-agent to the team and return it. The copy gets a
+    free name, keeps the original's role, prompt, tools and model, leads
+    nobody, and reports to the same manager as the original (or to the
+    supervisor when the original did)."""
+    src = next((a for a in spec.sub_agents if a.name == source), None)
+    if src is None:
+        raise KeyError(source)
+    taken = {a.name for a in spec.sub_agents} | {spec.main_agent.name}
+    base = (new_name or f"{src.name}_copy").strip().lower().replace(" ", "_").replace("-", "_")
+    if not base.isidentifier():
+        raise ValueError(f"not usable as an agent name: {new_name!r}")
+    if new_name and base in taken:
+        raise ValueError(f"an agent called {base} already exists")
+    name, n = base, 2
+    while name in taken:
+        name, n = f"{base}_{n}", n + 1
+    data = src.model_dump(by_alias=True)
+    data.update(name=name, manages=[], active=True,
+                nickname=(nickname or (f"{src.display} (copy)")).strip()[:400])
+    copy = SubAgent.model_validate(data)
+    spec.sub_agents.append(copy)
+    for a in spec.sub_agents:
+        if src.name in a.manages and a is not copy:
+            a.manages.append(name)
+    return copy

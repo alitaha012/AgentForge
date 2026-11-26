@@ -33,7 +33,7 @@ async function loadRunCrew() {
 function fillTeams(teams) {
   const sel = $("teamsel");
   sel.innerHTML = teams.length
-    ? teams.map(t => `<option value="${t.id}">${esc(t.name)} · ${esc(t.runtime)}</option>`).join("")
+    ? teams.map(t => `<option value="${t.id}">${esc(t.name)}${t.active === 0 ? " (off)" : ""} · ${esc(t.runtime)}</option>`).join("")
     : `<option value="">no teams yet</option>`;
   const had = activeTeam;
   if (teams.length && !activeTeam) activeTeam = teams[0].id;

@@ -33,11 +33,20 @@ async function saveAgent(name, patch) {
   return j;
 }
 
+function markPicked() {
+  document.querySelectorAll(".fig-wrap").forEach(el =>
+    el.classList.toggle("picked", el.dataset.agent === picked));
+}
+
 function wireEditor(a) {
   const nick = document.getElementById("ed-nick");
   const pers = document.getElementById("ed-pers");
   const mem = document.getElementById("ed-mem");
   const tier = document.getElementById("ed-tier");
+  const role = document.getElementById("ed-role");
+  const prompt = document.getElementById("ed-prompt");
+  const active = document.getElementById("ed-active");
+  const clone = document.getElementById("ed-clone");
   const save = document.getElementById("ed-save");
   const note = document.getElementById("ed-note");
   if (!save) return;
@@ -50,13 +59,43 @@ function wireEditor(a) {
         personality: pers.value.trim(),
         memory_enabled: mem.checked,
         ...(tier ? { model_tier: tier.value } : {}),
+        ...(role ? { role: role.value.trim() } : {}),
+        ...(prompt ? { system_prompt: prompt.value.trim() } : {}),
+        ...(active ? { active: active.checked } : {}),
       });
       note.textContent = "Saved. Takes effect on the next run.";
+      if (activeTeam) {
+        const fresh = await (await api(`/api/teams/${activeTeam}`)).json();
+        if (fresh.spec) runSpec = fresh.spec;
+      }
       if (runSpec) renderCrew(runSpec, null);
       else if (spec) renderCrew(spec);
+      markPicked();
     } catch (e) { note.textContent = e.message; }
     finally { save.disabled = false; }
   };
+
+  if (clone) {
+    clone.onclick = async () => {
+      clone.disabled = true; note.textContent = "Copying…";
+      try {
+        const r = await api(
+          `/api/teams/${activeTeam}/agents/${encodeURIComponent(a.name)}/clone`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          });
+        const out = await r.json();
+        const fresh = await (await api(`/api/teams/${activeTeam}`)).json();
+        runSpec = fresh.spec || runSpec;
+        picked = out.cloned || picked;
+        renderCrew(runSpec, null);
+        markPicked();
+        renderTrace();
+        bubble("system", `Added ${out.cloned}, a copy of ${a.name}.`);
+      } catch (e) { note.textContent = e.message || "Could not copy that agent."; }
+      finally { clone.disabled = false; }
+    };
+  }
 
   const del = document.getElementById("ed-delete");
   const delNote = document.getElementById("ed-del-note");
@@ -160,7 +199,17 @@ function briefHtml(a) {
       <label>Manner
         <textarea id="ed-pers" placeholder="How it should come across — brisk, careful, plain-spoken. Not what it does.">${esc(a.personality || "")}</textarea>
       </label>
+      ${a.supervisor ? "" : `<label>Job title
+        <input id="ed-role" value="${esc(a.role || "")}" maxlength="200" />
+      </label>`}
+      <label>Instructions
+        <textarea id="ed-prompt" class="memview" spellcheck="false">${esc(a.system_prompt || "")}</textarea>
+      </label>
       ${tierField(a)}
+      ${a.supervisor ? "" : `<label class="check">
+        <input type="checkbox" id="ed-active" ${a.active === false ? "" : "checked"} />
+        Takes work (switch off to pause it)
+      </label>`}
       <label class="check">
         <input type="checkbox" id="ed-mem" ${a.memory_enabled === false ? "" : "checked"} />
         Keeps its own memory between runs
@@ -173,6 +222,10 @@ function briefHtml(a) {
         <span class="grow" id="ed-note"></span>
         <button class="primary" id="ed-save">Save agent</button>
       </div>
+      ${a.supervisor ? "" : `<div class="row">
+        <button class="ghost" id="ed-clone">Copy this agent</button>
+        <span class="grow">Adds a copy with the same role, tools and model.</span>
+      </div>`}
       <div class="row danger-row">
         <button class="danger" id="ed-delete">Delete this agent</button>
         <span class="grow" id="ed-del-note">Removes it and its memory. Cannot be undone.</span>

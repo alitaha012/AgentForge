@@ -37,13 +37,14 @@ function figureCard(a, { lead = false, state = "" } = {}) {
   const title = `${a.nickname ? a.nickname + " (" + a.name + ")" : a.name}` +
                 `${a.role ? " — " + a.role : ""}` +
                 (grants.length ? "\nGrants: " + grants.join(", ") : "\nNo tools") +
-                (a.manages && a.manages.length ? "\nLeads: " + a.manages.join(", ") : "");
-  return `<div class="fig-wrap ${lead ? "lead" : ""} ${state}" data-agent="${esc(a.name)}"
+                (a.manages && a.manages.length ? "\nLeads: " + a.manages.join(", ") : "") +
+                (a.active === false ? "\nSwitched off" : "");
+  return `<div class="fig-wrap ${lead ? "lead" : ""} ${state}${a.active === false ? " off" : ""}" data-agent="${esc(a.name)}"
                role="button" aria-label="${esc(title.replace(/\n/g, ". "))}"
                title="${esc(title)}">
             <span class="state"></span>
             ${figure(a.name, { lead, size: lead ? 46 : 40 })}
             <span class="nm">${esc(a.nickname || a.name)}</span>
-            <span class="state-word" aria-live="polite"></span>
+            <span class="state-word" aria-live="polite">${a.active === false ? "off" : ""}</span>
           </div>`;
 }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -10,6 +10,28 @@ class AgentEditIn(BaseModel):
     personality: Optional[str] = None
     memory_enabled: Optional[bool] = None
     model_tier: Optional[str] = None
+    role: Optional[str] = None
+    system_prompt: Optional[str] = None
+    toolsets: Optional[List[str]] = None
+    skills: Optional[List[str]] = None
+    reasoning: Optional[str] = None
+    timeout_s: Optional[int] = None
+    model: Optional[str] = None
+    provider: Optional[str] = None
+    active: Optional[bool] = None
+
+
+class CloneAgentIn(BaseModel):
+    name: str = ""
+    nickname: str = ""
+
+
+class CloneTeamIn(BaseModel):
+    name: str
+
+
+class ActiveIn(BaseModel):
+    active: bool
 
 
 class MemoryIn(BaseModel):

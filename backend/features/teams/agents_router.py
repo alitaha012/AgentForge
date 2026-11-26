@@ -9,9 +9,11 @@ from ..auth.dependencies import current_user
 from ..tools.registry import REGISTRY
 from ..workspace import jail
 from . import builder, repository
-from .models import AgentEditIn, MemoryIn
+from ...security import trust
+from ..auth import repository as accounts
+from .models import AgentEditIn, CloneAgentIn, MemoryIn
 from .router import team_or_404
-from .schema import TeamSpec, remove_agent, validate_spec
+from .schema import TeamSpec, clone_agent, remove_agent, validate_spec
 
 router = APIRouter(prefix="/api/teams/{team_id}/agents", tags=["agents"])
 
@@ -29,10 +31,36 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
     if target is None:
         raise HTTPException(404, "No such agent on this team.")
 
-    for field in ("nickname", "personality", "memory_enabled", "model_tier"):
+    is_main = spec.main_agent.name == agent_name
+    sub_only = ("role", "toolsets", "skills", "model_tier", "model", "provider",
+                "active")
+    for field in ("nickname", "personality", "memory_enabled", "model_tier",
+                  "role", "system_prompt", "toolsets", "skills", "reasoning",
+                  "timeout_s", "model", "provider", "active"):
         value = getattr(body, field)
-        if value is not None:
-            setattr(target, field, value)
+        if value is None:
+            continue
+        if is_main and field in sub_only:
+            if field == "active":
+                raise HTTPException(400, "The supervisor cannot be deactivated; "
+                                         "it is the team.")
+            continue
+        if field in ("timeout_s",) and not 0 <= value <= 3600:
+            raise HTTPException(422, "timeout_s must be between 0 and 3600.")
+        setattr(target, field, value)
+
+    # Re-run the field validators (reasoning level, tier, names...) on the
+    # edited copy, and make sure the edit does not hand out tools its owner
+    # is not allowed to give.
+    try:
+        spec = TeamSpec.model_validate(spec.model_dump(by_alias=True))
+    except Exception as e:
+        raise HTTPException(422, f"Invalid agent settings: {e}")
+    denied = trust.policy_violations(spec, accounts.allowed_toolsets(user["id"]))
+    if denied:
+        raise HTTPException(403, " ".join(denied))
+    target = (spec.main_agent if is_main
+              else next(a for a in spec.sub_agents if a.name == agent_name))
 
     issues = validate_spec(spec, REGISTRY)
     if any(i.level == "error" for i in issues):
@@ -42,6 +70,29 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
     built = builder.build(spec, user["username"])
     repository.update_team_spec(team_id, spec.model_dump(by_alias=True))
     return {"saved": True, "agent": target.model_dump(by_alias=True),
+            "built": built, "issues": [i.model_dump() for i in issues]}
+
+
+@router.post("/{agent_name}/clone")
+def clone_agent_route(team_id: str, agent_name: str, body: CloneAgentIn,
+                      user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Add a copy of an agent to the same team (its memory is not copied)."""
+    team = team_or_404(team_id, user)
+    spec = TeamSpec.model_validate(team["spec"])
+    try:
+        copy = clone_agent(spec, agent_name, body.name, body.nickname)
+    except KeyError:
+        raise HTTPException(404, "No such agent on this team.")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    issues = validate_spec(spec, REGISTRY)
+    errors = [i.message for i in issues if i.level == "error"]
+    if errors:
+        raise HTTPException(422, "Cannot clone: " + "; ".join(errors))
+    built = builder.build(spec, user["username"])
+    repository.update_team_spec(team_id, spec.model_dump(by_alias=True),
+                                note=f"cloned {agent_name} as {copy.name}")
+    return {"cloned": copy.name, "agent": copy.model_dump(by_alias=True),
             "built": built, "issues": [i.model_dump() for i in issues]}
 
 

@@ -34,6 +34,7 @@
   }
 
   :root[data-theme="dark"] {
+    color-scheme: dark;
     --paper:#0B1018; --surface:#121927; --sunk:#0A0E15;
     --ink:#E8ECF4; --ink-soft:#C5CCDA; --muted:#9AA6BA; --faint:#8693A8;
     --rule:#1F2838; --rule-strong:#33405A; --line:#1F2838;
@@ -47,6 +48,7 @@
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --paper:#0B1018; --surface:#121927; --sunk:#0A0E15;
     --ink:#E8ECF4; --ink-soft:#C5CCDA; --muted:#9AA6BA; --faint:#8693A8;
     --rule:#1F2838; --rule-strong:#33405A; --line:#1F2838;

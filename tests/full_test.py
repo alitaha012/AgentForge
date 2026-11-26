@@ -5702,6 +5702,188 @@ def run_all(base: str, tmp: Path, args) -> None:
     runs = adm.get("runs") or []
     check("admin sees run status", runs and runs[0].get("status"), "done")
     check("admin counts agent calls", runs and runs[0].get("agent_calls", 0) > 0, True)
+    section("5c0. Agent and team lifecycle")
+    def _spec():
+        return ali.call(f"/api/teams/{team_id}")[0].get("spec", {})
+    def _subs():
+        return [a["name"] for a in _spec().get("sub_agents") or []]
+    base_agents = _subs()
+    first = base_agents[0]
+    sup = _spec().get("main_agent", {}).get("name", "")
+    out, code = ali.call(f"/api/teams/{team_id}/agents/{first}", method="PATCH",
+                         body={"role": "Lifecycle test role",
+                               "system_prompt": "You are the lifecycle test agent and you answer briefly and clearly.",
+                               "reasoning": "bogus"})
+    check("an agent's role and prompt can be edited", code, 200, str(out)[:200])
+    got = next(a for a in _spec()["sub_agents"] if a["name"] == first)
+    check("the role was saved", got["role"], "Lifecycle test role")
+    check("the prompt was saved", got["system_prompt"].startswith("You are the lifecycle"), True)
+    check("a bad reasoning level falls back to medium", got["reasoning"], "medium")
+    check("an out-of-range timeout is refused",
+          ali.call(f"/api/teams/{team_id}/agents/{first}", method="PATCH",
+                   body={"timeout_s": 99999})[1], 422)
+    check("another user cannot edit an agent",
+          boss.call(f"/api/teams/{team_id}/agents/{first}", method="PATCH",
+                    body={"role": "x"})[1], 404)
+
+    out, code = ali.call(f"/api/teams/{team_id}/agents/{first}/clone",
+                         method="POST", body={})
+    check("an agent can be cloned", code, 200, str(out)[:200])
+    c1 = out.get("cloned", "")
+    check("the copy has a new name", c1 and c1 != first, True)
+    check("the copy is in the saved team", c1 in _subs(), True)
+    cl = next(a for a in _spec()["sub_agents"] if a["name"] == c1)
+    check("the copy keeps the role", cl["role"], "Lifecycle test role")
+    check("the copy is marked as a copy", "(copy)" in cl["nickname"], True)
+    out2, _ = ali.call(f"/api/teams/{team_id}/agents/{first}/clone",
+                       method="POST", body={})
+    check("a second copy gets a different name",
+          out2.get("cloned") not in (None, first, c1), True)
+    out3, code3 = ali.call(f"/api/teams/{team_id}/agents/{first}/clone",
+                           method="POST", body={"name": "Test Twin"})
+    check("a copy can be named", out3.get("cloned"), "test_twin", str(out3)[:200])
+    check("a taken name is refused",
+          ali.call(f"/api/teams/{team_id}/agents/{first}/clone",
+                   method="POST", body={"name": "test_twin"})[1], 400)
+    check("cloning an unknown agent is a 404",
+          ali.call(f"/api/teams/{team_id}/agents/ghost/clone",
+                   method="POST", body={})[1], 404)
+    check("another user cannot clone",
+          boss.call(f"/api/teams/{team_id}/agents/{first}/clone",
+                    method="POST", body={})[1], 404)
+
+    out, code = ali.call(f"/api/teams/{team_id}/agents/{c1}", method="PATCH",
+                         body={"active": False})
+    check("an agent can be deactivated", code, 200, str(out)[:200])
+    check("it stays in the team", c1 in _subs(), True)
+    from backend.features.runs.orchestrator import LocalOrchestrator
+    from backend.features.teams.schema import TeamSpec as _TS
+    reach = [a.name for a in LocalOrchestrator.__new__(LocalOrchestrator)
+             ._direct_reports(_TS.model_validate(_spec()))]
+    check("a deactivated agent is never offered work", c1 not in reach, True)
+    check("active agents still are", first in reach, True)
+    check("the supervisor cannot be deactivated",
+          ali.call(f"/api/teams/{team_id}/agents/{sup}", method="PATCH",
+                   body={"active": False})[1], 400)
+    ali.call(f"/api/teams/{team_id}/agents/{c1}", method="PATCH",
+             body={"active": True})
+    reach = [a.name for a in LocalOrchestrator.__new__(LocalOrchestrator)
+             ._direct_reports(_TS.model_validate(_spec()))]
+    check("it can be switched back on", c1 in reach, True)
+    for n in _subs():
+        ali.call(f"/api/teams/{team_id}/agents/{n}", method="PATCH",
+                 body={"active": False})
+    check("the last active agent cannot be switched off",
+          sum(1 for a in _spec()["sub_agents"] if a.get("active", True)) >= 1, True)
+    for n in _subs():
+        ali.call(f"/api/teams/{team_id}/agents/{n}", method="PATCH",
+                 body={"active": True})
+    for n in (c1, out2.get("cloned"), "test_twin"):
+        ali.call(f"/api/teams/{team_id}/agents/{n}", method="DELETE")
+    check("the test copies were cleaned up", _subs(), base_agents)
+
+    out, code = ali.call(f"/api/teams/{team_id}/active", method="PATCH",
+                         body={"active": False})
+    check("a team can be switched off", code, 200, str(out)[:200])
+    tl = [t for t in ali.call("/api/teams")[0].get("teams", []) if t["id"] == team_id]
+    check("the list says it is off", tl and tl[0].get("active"), 0)
+    check("a switched-off team will not run",
+          ali.call(f"/api/teams/{team_id}/run", method="POST",
+                   body={"message": "hi"})[1], 409)
+    check("another user cannot switch it",
+          boss.call(f"/api/teams/{team_id}/active", method="PATCH",
+                    body={"active": True})[1], 404)
+    ali.call(f"/api/teams/{team_id}/active", method="PATCH", body={"active": True})
+    tl = [t for t in ali.call("/api/teams")[0].get("teams", []) if t["id"] == team_id]
+    check("it can be switched back on", tl and tl[0].get("active"), 1)
+
+    cname = "lifecycle-copy"
+    out, code = ali.call(f"/api/teams/{team_id}/clone", method="POST",
+                         body={"name": cname})
+    check("a team can be cloned", code, 200, str(out)[:200])
+    check("the clone was created", out.get("created"), True, str(out)[:200])
+    cid = out.get("team_id", "")
+    cdet = ali.call(f"/api/teams/{cid}")[0] if cid else {}
+    check("the clone has the new name", cdet.get("spec", {}).get("team_name"), cname)
+    check("the clone has the same agents",
+          [a["name"] for a in cdet.get("spec", {}).get("sub_agents", [])], base_agents)
+    check("the clone's schedule is off",
+          cdet.get("spec", {}).get("schedule", {}).get("enabled"), False)
+    check("a taken team name is refused",
+          ali.call(f"/api/teams/{team_id}/clone", method="POST",
+                   body={"name": cname})[1], 409)
+    check("a blank name is refused",
+          ali.call(f"/api/teams/{team_id}/clone", method="POST",
+                   body={"name": "  "})[1], 400)
+    check("another user cannot clone a team",
+          boss.call(f"/api/teams/{team_id}/clone", method="POST",
+                    body={"name": "stolen"})[1], 404)
+    if cid:
+        ali.call(f"/api/teams/{cid}", method="DELETE")
+
+    section("5c1. Command line")
+    import tempfile as _tf
+    from click.testing import CliRunner
+    from backend.cli import cli as af_cli
+    _env = {"AGENTFORGE_URL": base, "AGENTFORGE_HOME": _tf.mkdtemp(prefix="afcli")}
+    _r = CliRunner()
+    def af(*args, **kw):
+        return _r.invoke(af_cli, list(args), env=_env, catch_exceptions=False, **kw)
+    res = af("teams", "list")
+    check("the CLI refuses before sign-in", res.exit_code != 0 and "Not signed in" in res.output, True, res.output)
+    res = af("login", "--user", "ali", "--password", "user-strong-pw-22")
+    check("the CLI signs in", res.exit_code == 0 and "Signed in as ali" in res.output, True, res.output)
+    check("the session is saved for next time",
+          (Path(_env["AGENTFORGE_HOME"]) / "session.json").is_file(), True)
+    check("whoami names the user", "ali" in af("whoami").output, True)
+    tname = _spec().get("team_name", "")
+    res = af("teams", "list")
+    check("teams list shows the team", tname in res.output and team_id[:8] in res.output, True, res.output)
+    js = json.loads(af("--json", "teams", "list").output)
+    check("--json gives machine-readable output",
+          any(t["id"] == team_id for t in js["teams"]), True)
+    res = af("agents", "list", team_id[:8])
+    check("agents list shows every agent",
+          all(n in res.output for n in _subs()) and "supervisor" in res.output or sup in res.output, True, res.output)
+    res = af("agents", "clone", tname, first, "--name", "cli_twin")
+    check("the CLI clones an agent", "cli_twin" in _subs(), True, res.output)
+    af("agents", "off", tname, "cli_twin")
+    check("the CLI deactivates an agent",
+          next(a for a in _spec()["sub_agents"] if a["name"] == "cli_twin")["active"], False)
+    af("agents", "on", tname, "cli_twin")
+    af("agents", "edit", tname, "cli_twin", "--role", "Edited from the CLI")
+    check("the CLI edits an agent",
+          next(a for a in _spec()["sub_agents"] if a["name"] == "cli_twin")["role"], "Edited from the CLI")
+    res = af("agents", "delete", tname, "cli_twin", "--yes")
+    check("the CLI deletes an agent", "cli_twin" not in _subs(), True, res.output)
+    res = af("agents", "edit", tname, first)
+    check("an edit with nothing to change is refused", res.exit_code != 0, True)
+    res = af("teams", "off", tname)
+    res = af("run", tname, "hello")
+    check("a switched-off team will not run from the CLI",
+          res.exit_code != 0 and "switched off" in res.output, True, res.output)
+    af("teams", "on", tname)
+    res = af("run", tname, "Give a one line status update")
+    check("the CLI streams a run to its answer", "[final]" in res.output, True, res.output[-300:])
+    rid_line = next((l for l in res.output.splitlines() if l.startswith("run ")), "")
+    check("it prints the run id", len(rid_line) > 8, True, res.output[:200])
+    res = af("runs", "list")
+    check("runs list shows it", rid_line[4:12] in res.output, True, res.output)
+    res = af("runs", "trace", rid_line[4:])
+    check("runs trace replays what happened", "[final]" in res.output, True, res.output[-300:])
+    check("approvals list works when nothing waits", "(none)" in af("approvals", "list").output, True)
+    res = af("teams", "clone", tname, "cli-copy")
+    check("the CLI clones a team", res.exit_code == 0 and "Created cli-copy" in res.output, True, res.output)
+    copy_id = next((t["id"] for t in ali.call("/api/teams")[0].get("teams", [])
+                    if t["name"] == "cli-copy"), "")
+    check("the copy exists", bool(copy_id), True)
+    res = af("teams", "delete", "cli-copy", "--yes")
+    check("the CLI deletes a team", "Deleted" in res.output, True, res.output)
+    res = af("logout")
+    check("logout forgets the session",
+          not (Path(_env["AGENTFORGE_HOME"]) / "session.json").exists(), True)
+    check("the CLI is locked again after logout", af("teams", "list").exit_code != 0, True)
+
     section("5c. Deleting an agent over HTTP")
     before = [a["name"] for a in (ali.call(f"/api/teams/{team_id}")[0]
                                   .get("spec", {}).get("sub_agents") or [])]

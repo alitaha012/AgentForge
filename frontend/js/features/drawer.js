@@ -24,12 +24,86 @@ const DRAWER_PANES = [
   { pop: "memory-pop",     tab: "btn-memory",     label: "Memory",
     sub: "What this team keeps between runs" },
   { pop: "general-pane",   tab: "tab-general",    label: "Team",
-    sub: "Export or delete this team" },
+    sub: "Switch off, copy, export or delete this team" },
 ];
 
 let drawerCurrent = "schedule-pop";
 
 function drawerEl() { return document.getElementById("drawer"); }
+
+// Switch the team off, or copy it under a new name.
+function buildTeamLife() {
+  const box = document.createElement("div");
+  box.className = "team-life";
+  box.innerHTML = `
+    <label class="check">
+      <input type="checkbox" id="team-active" checked />
+      This team takes work
+    </label>
+    <p class="hint" id="team-active-note">Switch it off to pause it: no runs,
+    schedule or webhook until you turn it back on.</p>
+    <label>Copy this team as
+      <input type="text" id="clone-name" placeholder="New team name" maxlength="80" />
+    </label>
+    <div class="row">
+      <button type="button" class="ghost" id="btn-clone-team">Make a copy</button>
+      <span class="grow" id="clone-note"></span>
+    </div>`;
+  const active = box.querySelector("#team-active");
+  const note = box.querySelector("#team-active-note");
+  active.onchange = async () => {
+    if (!activeTeam) return;
+    active.disabled = true;
+    try {
+      await api(`/api/teams/${activeTeam}/active`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: active.checked }),
+      });
+      note.textContent = active.checked
+        ? "On. It can run again."
+        : "Off. It will not run until you turn it back on.";
+      if (typeof refreshTeams === "function") refreshTeams();
+    } catch (e) { active.checked = !active.checked; note.textContent = e.message; }
+    finally { active.disabled = false; }
+  };
+  const btn = box.querySelector("#btn-clone-team");
+  const cnote = box.querySelector("#clone-note");
+  btn.onclick = async () => {
+    const name = box.querySelector("#clone-name").value.trim();
+    if (!activeTeam) return;
+    if (!name) { cnote.textContent = "Give the copy a name."; return; }
+    btn.disabled = true; cnote.textContent = "Copying…";
+    try {
+      const r = await api(`/api/teams/${activeTeam}/clone`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const out = await r.json();
+      cnote.textContent = out.created
+        ? `Created ${name}. Pick it from the team list.`
+        : "Could not copy: " + ((out.issues || []).map(i => i.message).join("; ") || "unknown problem");
+      if (out.created && typeof refreshTeams === "function") refreshTeams();
+    } catch (e) { cnote.textContent = e.message || "Could not copy the team."; }
+    finally { btn.disabled = false; }
+  };
+  return box;
+}
+
+async function refreshTeams() {
+  try {
+    const t = await (await api("/api/teams")).json();
+    fillTeams(t.teams || []);
+  } catch (e) { /* the list stays as it was */ }
+}
+
+async function syncTeamLife() {
+  const active = document.getElementById("team-active");
+  if (!active || !activeTeam) return;
+  try {
+    const t = await (await api(`/api/teams/${activeTeam}`)).json();
+    active.checked = t.active !== 0;
+  } catch (e) { /* leave it as it was */ }
+}
 
 function buildGeneralPane() {
   const pane = document.createElement("div");
@@ -39,6 +113,7 @@ function buildGeneralPane() {
   const p = document.createElement("p");
   p.textContent = "Download this team's setup as a file, or remove the team and its history.";
   pane.append(p);
+  pane.append(buildTeamLife());
   ["btn-export", "btn-del-team"].forEach(id => {
     const b = document.getElementById(id);
     if (b) pane.append(b);
@@ -72,7 +147,7 @@ function initDrawer() {
     pane.removeAttribute("aria-label");
     body.append(pane);
   });
-  generalTab.onclick = () => showPanel(general);
+  generalTab.onclick = () => { showPanel(general); syncTeamLife(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");
   if (gear) gear.onclick = toggleDrawer;

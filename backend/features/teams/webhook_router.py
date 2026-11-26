@@ -117,6 +117,8 @@ async def trigger_webhook(team_id: str, request: Request,
     except Exception:
         pass
 
+    if team.get("active") == 0:
+        raise HTTPException(409, "This team is switched off.")
     message = override or team.get("webhook_message") or ""
     if not message:
         message = ((team.get("spec") or {}).get("main_agent") or {}).get("goal", "")

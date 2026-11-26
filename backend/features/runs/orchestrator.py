@@ -219,11 +219,14 @@ class LocalOrchestrator:
         return str(built["team_dir"])
 
     def _direct_reports(self, spec: TeamSpec, manager: str = "") -> List:
-        by_name = {a.name: a for a in spec.sub_agents}
+        # Deactivated agents are invisible here, so they are never offered
+        # work. If a manager is switched off, its reports are no longer
+        # "managed" by anyone and answer to the supervisor directly.
+        by_name = {a.name: a for a in spec.sub_agents if a.active}
         if manager:
             return [by_name[n] for n in by_name[manager].manages if n in by_name]
-        managed = {n for a in spec.sub_agents for n in a.manages}
-        return [a for a in spec.sub_agents if a.name not in managed]
+        managed = {n for a in by_name.values() for n in a.manages}
+        return [a for a in by_name.values() if a.name not in managed]
 
     def _supervisor_system(self, spec: TeamSpec, manager: str = "",
                            role_prompt: str = "", goal: str = "") -> str:

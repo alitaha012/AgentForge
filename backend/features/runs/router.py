@@ -37,6 +37,8 @@ def run_team(team_id: str, body: RunIn,
     team = teams_repo.get_team(team_id, user["id"])
     if not team:
         raise HTTPException(404, "unknown team")
+    if not teams_repo.is_active(team):
+        raise HTTPException(409, "This team is switched off. Turn it on to run it.")
     spec = TeamSpec.model_validate(team["spec"])
     history = repository.recent_turns(
         team_id, user["id"], int_env("AGENTFORGE_CHAT_HISTORY", 6))
@@ -60,6 +62,8 @@ def replay_run(run_id: str, body: ReplayIn,
     team = teams_repo.get_team(old["team_id"], user["id"])
     if not team:
         raise HTTPException(404, "That run's team no longer exists.")
+    if not teams_repo.is_active(team):
+        raise HTTPException(409, "That team is switched off. Turn it on to run it.")
     message = (body.message if body.message is not None
                else old["message"] or "").strip()
     if not message:

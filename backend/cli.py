@@ -1,0 +1,616 @@
+"""AgentForge command line.
+
+A thin client over the same HTTP API the web page uses, so everything it can
+do is checked by the same sign-in, ownership and approval rules. It needs no
+extra packages (Click already ships with uvicorn) and talks to a running
+server:
+
+    python -m backend.cli login
+    python -m backend.cli teams list
+    python -m backend.cli run my_team "Brief me on today"
+    python -m backend.cli approvals list
+    python -m backend.cli runs watch <run-id>
+
+The server defaults to http://127.0.0.1:8000; change it with --server or the
+AGENTFORGE_URL variable. The session is kept in ~/.agentforge/session.json
+(override the folder with AGENTFORGE_HOME).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from http.cookies import SimpleCookie
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import click
+
+COOKIE = "agentforge_session"
+DEFAULT_URL = "http://127.0.0.1:8000"
+
+
+# ---- saved sign-in ------------------------------------------------------------
+
+def _state_file() -> Path:
+    home = os.environ.get("AGENTFORGE_HOME")
+    return (Path(home) if home else Path.home() / ".agentforge") / "session.json"
+
+
+def _load_state() -> Dict[str, str]:
+    try:
+        return json.loads(_state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(server: str, token: str) -> None:
+    f = _state_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"server": server, "token": token}), encoding="utf-8")
+    try:
+        os.chmod(f, 0o600)
+    except OSError:
+        pass
+
+
+def _clear_state() -> None:
+    try:
+        _state_file().unlink()
+    except OSError:
+        pass
+
+
+# ---- HTTP -----------------------------------------------------------------------
+
+class Api:
+    def __init__(self, server: str, token: str = "") -> None:
+        self.server = server.rstrip("/")
+        self.token = token
+
+    def _req(self, method: str, path: str, body: Optional[dict], timeout: float):
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(self.server + path, data=data, method=method)
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        if self.token:
+            req.add_header("Cookie", f"{COOKIE}={self.token}")
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                payload = json.loads(e.read().decode("utf-8") or "{}")
+                detail = payload.get("detail", "") if isinstance(payload, dict) else ""
+                if isinstance(detail, list):
+                    detail = "; ".join(str(d.get("msg", d)) for d in detail)
+            except Exception:
+                pass
+            if e.code == 401:
+                raise click.ClickException(
+                    "Not signed in. Run: python -m backend.cli login")
+            raise click.ClickException(f"{e.code}: {detail or e.reason}")
+        except urllib.error.URLError as e:
+            raise click.ClickException(
+                f"Cannot reach the server at {self.server} ({e.reason}). "
+                f"Is uvicorn running? Use --server to point elsewhere.")
+
+    def call(self, method: str, path: str, body: Optional[dict] = None,
+             timeout: float = 60) -> Any:
+        with self._req(method, path, body, timeout) as r:
+            raw = r.read().decode("utf-8")
+            try:
+                return json.loads(raw) if raw else {}
+            except ValueError:
+                return {"raw": raw}
+
+    def login(self, user: str, password: str) -> str:
+        with self._req("POST", "/api/auth/login",
+                       {"username": user, "password": password}, 30) as r:
+            for header in r.headers.get_all("Set-Cookie") or []:
+                jar = SimpleCookie()
+                jar.load(header)
+                if COOKIE in jar:
+                    return jar[COOKIE].value
+        raise click.ClickException("The server did not return a session.")
+
+    def stream(self, path: str, body: dict):
+        """Server-sent events as dicts, until the server ends the stream."""
+        with self._req("POST", path, body, 3600) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("data:"):
+                    try:
+                        yield json.loads(line[5:].strip())
+                    except ValueError:
+                        continue
+
+
+def _api(ctx: click.Context, need_login: bool = True) -> Api:
+    obj = ctx.obj
+    state = _load_state()
+    token = os.environ.get("AGENTFORGE_SESSION") or (
+        state.get("token", "") if state.get("server") == obj["server"] else "")
+    if need_login and not token:
+        raise click.ClickException(
+            "Not signed in. Run: python -m backend.cli login")
+    return Api(obj["server"], token)
+
+
+def _show(ctx: click.Context, data: Any, human) -> None:
+    if ctx.obj["json"]:
+        click.echo(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        human(data)
+
+
+def _table(rows: List[List[str]], head: List[str]) -> None:
+    if not rows:
+        click.echo("(none)")
+        return
+    cols = list(zip(*([head] + rows)))
+    widths = [max(len(str(c)) for c in col) for col in cols]
+    for i, row in enumerate([head] + rows):
+        click.echo("  ".join(str(c).ljust(w) for c, w in zip(row, widths)).rstrip())
+        if i == 0:
+            click.echo("  ".join("-" * w for w in widths))
+
+
+def _stamp(ts: Any) -> str:
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts)))
+    except (TypeError, ValueError):
+        return ""
+
+
+def _team_id(api: Api, ref: str) -> str:
+    """Accept a team id, an id prefix, or the team's name."""
+    teams = api.call("GET", "/api/teams").get("teams", [])
+    exact = [t for t in teams if t["id"] == ref]
+    if exact:
+        return exact[0]["id"]
+    named = [t for t in teams if t["name"].lower() == ref.lower()]
+    pre = [t for t in teams if t["id"].startswith(ref)]
+    found = named or pre
+    if len(found) == 1:
+        return found[0]["id"]
+    if not found:
+        raise click.ClickException(f"No team matches '{ref}'. Try: teams list")
+    raise click.ClickException(
+        f"'{ref}' matches {len(found)} teams; use the id: "
+        + ", ".join(f"{t['name']} ({t['id'][:8]})" for t in found))
+
+
+# ---- commands ---------------------------------------------------------------------
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.option("--server", envvar="AGENTFORGE_URL", default=DEFAULT_URL,
+              show_default=True, help="Address of the AgentForge server.")
+@click.option("--json", "as_json", is_flag=True,
+              help="Print raw JSON instead of tables.")
+@click.pass_context
+def cli(ctx: click.Context, server: str, as_json: bool) -> None:
+    """Monitor and control your AgentForge teams from the terminal."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    ctx.obj = {"server": server.rstrip("/"), "json": as_json}
+
+
+@cli.command()
+@click.option("--user", prompt=True)
+@click.option("--password", prompt=True, hide_input=True)
+@click.pass_context
+def login(ctx: click.Context, user: str, password: str) -> None:
+    """Sign in and remember the session."""
+    api = _api(ctx, need_login=False)
+    token = api.login(user, password)
+    _save_state(api.server, token)
+    click.echo(f"Signed in as {user.strip()} on {api.server}")
+
+
+@cli.command()
+@click.pass_context
+def logout(ctx: click.Context) -> None:
+    """Sign out and forget the saved session."""
+    try:
+        _api(ctx).call("POST", "/api/auth/logout")
+    except click.ClickException:
+        pass
+    _clear_state()
+    click.echo("Signed out.")
+
+
+@cli.command()
+@click.pass_context
+def whoami(ctx: click.Context) -> None:
+    """Show who you are signed in as."""
+    me = _api(ctx).call("GET", "/api/auth/me")
+    _show(ctx, me, lambda d: click.echo(
+        f"{d['username']} on {ctx.obj['server']}" if d.get("signed_in")
+        else "Not signed in."))
+
+
+@cli.command()
+@click.pass_context
+def status(ctx: click.Context) -> None:
+    """Show the server's runtime and model status."""
+    data = _api(ctx).call("GET", "/api/status")
+    _show(ctx, data, lambda d: [click.echo(f"{k}: {v}") for k, v in d.items()
+                                if not isinstance(v, (dict, list))])
+
+
+# -- teams ---
+
+@cli.group()
+def teams() -> None:
+    """List, switch, clone and delete teams (companies)."""
+
+
+@teams.command("list")
+@click.pass_context
+def teams_list(ctx: click.Context) -> None:
+    api = _api(ctx)
+    data = api.call("GET", "/api/teams")
+
+    def human(d):
+        _table([[t["id"][:8], t["name"],
+                 "on" if t.get("active", 1) else "OFF", _stamp(t.get("created"))]
+                for t in d.get("teams", [])],
+               ["id", "name", "state", "created"])
+    _show(ctx, data, human)
+
+
+@teams.command("on")
+@click.argument("team")
+@click.pass_context
+def teams_on(ctx: click.Context, team: str) -> None:
+    """Switch a team on."""
+    api = _api(ctx)
+    api.call("PATCH", f"/api/teams/{_team_id(api, team)}/active", {"active": True})
+    click.echo(f"{team} is on.")
+
+
+@teams.command("off")
+@click.argument("team")
+@click.pass_context
+def teams_off(ctx: click.Context, team: str) -> None:
+    """Switch a team off: no manual runs, schedule or webhook until it is on."""
+    api = _api(ctx)
+    api.call("PATCH", f"/api/teams/{_team_id(api, team)}/active", {"active": False})
+    click.echo(f"{team} is off.")
+
+
+@teams.command("clone")
+@click.argument("team")
+@click.argument("new_name")
+@click.pass_context
+def teams_clone(ctx: click.Context, team: str, new_name: str) -> None:
+    """Copy a team's setup under a new name (no files, memory or history)."""
+    api = _api(ctx)
+    out = api.call("POST", f"/api/teams/{_team_id(api, team)}/clone",
+                   {"name": new_name})
+    if not out.get("created"):
+        msgs = "; ".join(i.get("message", "") for i in out.get("issues", [])
+                         if i.get("level") == "error")
+        raise click.ClickException(f"Could not clone: {msgs or out}")
+    _show(ctx, out, lambda d: click.echo(
+        f"Created {new_name} ({d['team_id'][:8]})"))
+
+
+@teams.command("delete")
+@click.argument("team")
+@click.option("--yes", is_flag=True, help="Do not ask first.")
+@click.pass_context
+def teams_delete(ctx: click.Context, team: str, yes: bool) -> None:
+    """Delete a team with its runs, memory and files. This cannot be undone."""
+    api = _api(ctx)
+    tid = _team_id(api, team)
+    if not yes:
+        click.confirm(f"Delete '{team}' and everything in it?", abort=True)
+    out = api.call("DELETE", f"/api/teams/{tid}")
+    click.echo(f"Deleted {out.get('deleted', team)}.")
+
+
+# -- agents ---
+
+@cli.group()
+def agents() -> None:
+    """List, edit, clone and switch agents inside a team."""
+
+
+def _agent_rows(spec: Dict[str, Any]) -> List[List[str]]:
+    rows = []
+    main = spec.get("main_agent", {})
+    rows.append([main.get("name", "supervisor"), "supervisor", "on", "", ""])
+    for a in spec.get("sub_agents", []):
+        rows.append([a["name"], a.get("role", "")[:48],
+                     "on" if a.get("active", True) else "OFF",
+                     a.get("model") or a.get("model_tier", ""),
+                     ", ".join(a.get("manages", []))])
+    return rows
+
+
+@agents.command("list")
+@click.argument("team")
+@click.pass_context
+def agents_list(ctx: click.Context, team: str) -> None:
+    api = _api(ctx)
+    detail = api.call("GET", f"/api/teams/{_team_id(api, team)}")
+    _show(ctx, detail.get("spec", {}), lambda s: _table(
+        _agent_rows(s), ["agent", "role", "state", "model", "leads"]))
+
+
+def _patch_agent(ctx, team, agent, body, done):
+    api = _api(ctx)
+    api.call("PATCH", f"/api/teams/{_team_id(api, team)}/agents/{agent}", body)
+    click.echo(done)
+
+
+@agents.command("on")
+@click.argument("team")
+@click.argument("agent")
+@click.pass_context
+def agents_on(ctx, team, agent):
+    """Let an agent take work again."""
+    _patch_agent(ctx, team, agent, {"active": True}, f"{agent} is on.")
+
+
+@agents.command("off")
+@click.argument("team")
+@click.argument("agent")
+@click.pass_context
+def agents_off(ctx, team, agent):
+    """Stop giving an agent work, keeping its settings and files."""
+    _patch_agent(ctx, team, agent, {"active": False}, f"{agent} is off.")
+
+
+@agents.command("clone")
+@click.argument("team")
+@click.argument("agent")
+@click.option("--name", default="", help="Name for the copy.")
+@click.pass_context
+def agents_clone(ctx, team, agent, name):
+    """Add a copy of an agent to the same team."""
+    api = _api(ctx)
+    out = api.call("POST",
+                   f"/api/teams/{_team_id(api, team)}/agents/{agent}/clone",
+                   {"name": name})
+    click.echo(f"Cloned {agent} as {out.get('cloned')}.")
+
+
+@agents.command("edit")
+@click.argument("team")
+@click.argument("agent")
+@click.option("--role")
+@click.option("--prompt", "system_prompt", help="New system prompt.")
+@click.option("--nickname")
+@click.option("--personality")
+@click.option("--model")
+@click.option("--provider")
+@click.option("--tier", "model_tier", type=click.Choice(["cheap", "capable"]))
+@click.option("--reasoning")
+@click.option("--toolsets", help="Comma-separated list; replaces the current one.")
+@click.option("--skills", help="Comma-separated list; replaces the current one.")
+@click.pass_context
+def agents_edit(ctx, team, agent, toolsets, skills, **fields):
+    """Change an agent's role, prompt, model or tools."""
+    body = {k: v for k, v in fields.items() if v is not None}
+    if toolsets is not None:
+        body["toolsets"] = [t.strip() for t in toolsets.split(",") if t.strip()]
+    if skills is not None:
+        body["skills"] = [t.strip() for t in skills.split(",") if t.strip()]
+    if not body:
+        raise click.ClickException("Nothing to change. See: agents edit --help")
+    _patch_agent(ctx, team, agent, body, f"Updated {agent}.")
+
+
+@agents.command("delete")
+@click.argument("team")
+@click.argument("agent")
+@click.option("--yes", is_flag=True)
+@click.pass_context
+def agents_delete(ctx, team, agent, yes):
+    """Remove an agent for good (use 'off' to just pause it)."""
+    api = _api(ctx)
+    tid = _team_id(api, team)
+    if not yes:
+        click.confirm(f"Delete agent '{agent}'?", abort=True)
+    api.call("DELETE", f"/api/teams/{tid}/agents/{agent}")
+    click.echo(f"Deleted {agent}.")
+
+
+# -- runs ---
+
+def _print_event(ev: Dict[str, Any]) -> None:
+    kind, agent, text = ev.get("kind", ""), ev.get("agent", ""), ev.get("text", "")
+    if kind in ("run_started", "approval_waiting"):
+        return
+    who = f" {agent}" if agent else ""
+    if kind == "delegate":
+        click.echo(f"[delegate]{who} -> {ev.get('to', '')}: {text[:200]}")
+    elif kind == "final":
+        click.echo(f"\n[final]{who}\n{text}")
+    elif kind == "thinking":
+        click.echo(f"[thinking]{who} {text}")
+    else:
+        click.echo(f"[{kind}]{who} {text[:300]}".rstrip())
+
+
+@cli.command()
+@click.argument("team")
+@click.argument("message")
+@click.option("--yes", "-y", is_flag=True,
+              help="Approve every approval request automatically.")
+@click.pass_context
+def run(ctx: click.Context, team: str, message: str, yes: bool) -> None:
+    """Run a team on a request and stream what happens."""
+    api = _api(ctx)
+    tid = _team_id(api, team)
+    run_id = ""
+    try:
+        for ev in api.stream(f"/api/teams/{tid}/run", {"message": message}):
+            if ev.get("kind") == "run_started":
+                run_id = ev.get("run_id", "")
+                if not ctx.obj["json"]:
+                    click.echo(f"run {run_id}")
+            if ctx.obj["json"]:
+                click.echo(json.dumps(ev, ensure_ascii=False))
+            else:
+                _print_event(ev)
+            if ev.get("kind") == "approval_requested":
+                aid = ev.get("approval_id", "")
+                ok = yes or (sys.stdin.isatty() and click.confirm(
+                    f"  {ev.get('agent')} wants to run. Approve?", default=False))
+                if yes or sys.stdin.isatty():
+                    api.call("POST", f"/api/approvals/{aid}/decide",
+                             {"approve": bool(ok)})
+                    click.echo("  approved" if ok else "  rejected")
+                else:
+                    click.echo(f"  waiting for approval {aid}: "
+                               f"python -m backend.cli approvals approve {aid}")
+    except KeyboardInterrupt:
+        if run_id:
+            try:
+                api.call("POST", f"/api/runs/{run_id}/cancel")
+                click.echo("\nCancelled.")
+            except click.ClickException:
+                pass
+        raise SystemExit(130)
+
+
+@cli.group()
+def runs() -> None:
+    """Look at, follow and cancel runs."""
+
+
+@runs.command("list")
+@click.pass_context
+def runs_list(ctx: click.Context) -> None:
+    data = _api(ctx).call("GET", "/api/runs")
+
+    def human(d):
+        _table([[r["id"][:8], (r.get("team_name") or "")[:20],
+                 r.get("status", ""), _stamp(r.get("created")),
+                 str(r.get("agent_calls", 0)),
+                 f"${r.get('estimated_cost_usd') or 0:.3f}",
+                 (r.get("message") or "")[:40]]
+                for r in d.get("runs", [])],
+               ["id", "team", "status", "started", "calls", "cost", "request"])
+    _show(ctx, data, human)
+
+
+def _run_id(api: Api, ref: str) -> str:
+    runs_ = api.call("GET", "/api/runs").get("runs", [])
+    hit = [r for r in runs_ if r["id"] == ref] or \
+          [r for r in runs_ if r["id"].startswith(ref)]
+    if len(hit) == 1:
+        return hit[0]["id"]
+    raise click.ClickException(
+        f"No single run matches '{ref}'. Try: runs list")
+
+
+@runs.command("trace")
+@click.argument("run_id")
+@click.pass_context
+def runs_trace(ctx: click.Context, run_id: str) -> None:
+    """Print everything that happened in a run."""
+    api = _api(ctx)
+    data = api.call("GET", f"/api/runs/{_run_id(api, run_id)}/trace")
+
+    def human(d):
+        for row in d.get("trace", []):
+            _print_event({"kind": row["kind"], "agent": row["agent"],
+                          "text": row["detail"]})
+    _show(ctx, data, human)
+
+
+@runs.command("watch")
+@click.argument("run_id")
+@click.option("--every", default=2.0, show_default=True, help="Seconds between checks.")
+@click.pass_context
+def runs_watch(ctx: click.Context, run_id: str, every: float) -> None:
+    """Follow a run live until it finishes."""
+    api = _api(ctx)
+    rid = _run_id(api, run_id)
+    seen = 0
+    try:
+        while True:
+            rows = api.call("GET", f"/api/runs/{rid}/trace").get("trace", [])
+            for row in rows[seen:]:
+                _print_event({"kind": row["kind"], "agent": row["agent"],
+                              "text": row["detail"]})
+            seen = len(rows)
+            current = next((r for r in api.call("GET", "/api/runs").get("runs", [])
+                            if r["id"] == rid), {})
+            if current.get("status") != "running":
+                click.echo(f"\nRun {current.get('status', 'finished')}.")
+                return
+            time.sleep(every)
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+
+
+@runs.command("cancel")
+@click.argument("run_id")
+@click.pass_context
+def runs_cancel(ctx: click.Context, run_id: str) -> None:
+    """Stop a running run."""
+    api = _api(ctx)
+    out = api.call("POST", f"/api/runs/{_run_id(api, run_id)}/cancel")
+    click.echo("Cancelled." if out.get("ok") else out.get("detail", "Not running."))
+
+
+# -- approvals ---
+
+@cli.group()
+def approvals() -> None:
+    """Decide on actions that are waiting for a person."""
+
+
+@approvals.command("list")
+@click.pass_context
+def approvals_list(ctx: click.Context) -> None:
+    data = _api(ctx).call("GET", "/api/approvals/pending")
+
+    def human(d):
+        _table([[a["id"], a.get("agent", ""), (a.get("instruction") or "")[:60]]
+                for a in d.get("approvals", [])], ["id", "agent", "wants to"])
+    _show(ctx, data, human)
+
+
+def _decide(ctx, aid: str, approve: bool, note: str) -> None:
+    out = _api(ctx).call("POST", f"/api/approvals/{aid}/decide",
+                         {"approve": approve, "note": note})
+    click.echo(out.get("status", "done"))
+
+
+@approvals.command("approve")
+@click.argument("approval_id")
+@click.option("--note", default="")
+@click.pass_context
+def approvals_approve(ctx, approval_id, note):
+    """Let the waiting action go ahead."""
+    _decide(ctx, approval_id, True, note)
+
+
+@approvals.command("reject")
+@click.argument("approval_id")
+@click.option("--note", default="")
+@click.pass_context
+def approvals_reject(ctx, approval_id, note):
+    """Stop the waiting action."""
+    _decide(ctx, approval_id, False, note)
+
+
+def main() -> None:
+    cli(prog_name="agentforge")
+
+
+if __name__ == "__main__":
+    main()

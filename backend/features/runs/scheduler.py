@@ -87,6 +87,8 @@ def fire_team(row: Dict[str, Any], message: str, note: str,
     # imports it (e.g. a test that only wants due_teams()).
     from . import service
 
+    if row.get("active") == 0:
+        return None
     try:
         spec = TeamSpec.model_validate(row["spec"])
         owner = auth_repo.get_user(row["user_id"])
