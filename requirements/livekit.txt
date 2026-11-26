@@ -1,0 +1,8 @@
+# Voice worker for a team (scripts/livekit_worker.py). Not needed by the app.
+livekit-agents>=1.0
+livekit-plugins-silero>=1.0
+livekit-plugins-openai>=1.0
+# Optional, only if LIVEKIT_STT=deepgram / LIVEKIT_TTS=elevenlabs:
+livekit-plugins-deepgram>=1.0
+livekit-plugins-elevenlabs>=1.0
+python-dotenv>=1.0

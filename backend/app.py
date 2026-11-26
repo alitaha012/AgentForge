@@ -14,6 +14,7 @@ from .features.interview.router import router as interview_router
 from .features.mcp.router import router as mcp_router
 from .features.models.router import router as models_router
 from .features.channels.router import router as channels_router
+from .features.channels.livekit_router import router as livekit_router
 from .features.channels import telegram as telegram_channel
 from .features.memory.router import router as memory_router
 from .features.knowledge.router import router as knowledge_router
@@ -74,7 +75,7 @@ def create_app() -> FastAPI:
     for r in (auth_router, system_router, admin_router, interview_router,
               teams_router, agents_router, webhook_router, runs_router,
               workspace_router, voice_router, mcp_router, memory_router,
-              knowledge_router, audit_router, models_router, channels_router):
+              knowledge_router, audit_router, models_router, channels_router, livekit_router):
         app.include_router(r)
 
     if FRONTEND_DIR.is_dir():

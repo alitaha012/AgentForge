@@ -1,0 +1,57 @@
+# Dify and LiveKit
+
+Both work with a team through its **webhook token** (Team settings → Triggers → make a token) or through your own session. The worker and Dify never see your password.
+
+## Dify calls a team
+
+A team becomes a tool in any Dify chatflow or agent.
+
+1. In AgentForge, open the team's Triggers tab and make a webhook token. Copy it once; it is not shown again.
+2. Get the tool description: `agentforge dify schema TEAM > team-tool.json` (or `GET /api/teams/{id}/webhook/dify-tool` while signed in).
+3. In Dify: **Tools → Custom → Create custom tool**, paste the file. Under authorization choose **API Key → Bearer** and paste the token.
+4. Use the tool `ask_team` in a workflow or give it to a Dify agent.
+
+The tool sends `{"message": "..."}` and waits up to 55 seconds for the answer (`wait`, 1–110, can be raised in the call). If the team is still working, `finished` is `false` and `run_id` can be followed with `GET /api/teams/{id}/webhook/runs/{run_id}`.
+
+Dify must be able to reach AgentForge. If Dify runs in Docker and AgentForge runs on your machine, use `http://host.docker.internal:8000` as the server address in the schema.
+
+## A team calls a Dify app
+
+A Dify app becomes a connector tool named `mcp__<name>__ask`.
+
+```
+agentforge dify app faq --url http://localhost/v1 --key app-xxxxxxxx
+```
+
+Or in Connectors tick **This is a Dify app** and fill in the address and app key. Then switch the `ask` tool on and give it to an agent, like any connector tool. It starts off because an app can change things.
+
+- Works with chat, chatflow, completion and workflow apps. Agent apps only stream and are not supported yet.
+- For a workflow, pass named inputs as `{"query": "...", "inputs": {"month": "May"}}`; with no `inputs` the query is sent as the input `query`.
+- Each question is stateless (no Dify conversation id is kept).
+- A Dify on your own machine needs `AGENTFORGE_MCP_ALLOW_PRIVATE=1` in the server's environment, as for any local tool server.
+
+## Talk to a team by voice (LiveKit)
+
+```
+LiveKit server  <-->  browser / playground (you)
+      ^
+      +--- scripts/livekit_worker.py  --asks-->  AgentForge team
+```
+
+1. Run a LiveKit server (for example `livekit-server --dev`, key `devkey`, secret `secret`).
+2. Give AgentForge the same server details, then restart it:
+   `LIVEKIT_URL=ws://localhost:7880`, `LIVEKIT_API_KEY=devkey`, `LIVEKIT_API_SECRET=secret`.
+3. Install the worker's packages: `pip install -r requirements/livekit.txt`.
+4. Start the worker with one provider key (OpenAI by default for both listening and speaking):
+
+   ```
+   set AGENTFORGE_TEAM_ID=<team id>
+   set AGENTFORGE_TOKEN=<the team's webhook token>
+   set OPENAI_API_KEY=sk-...
+   python scripts/livekit_worker.py dev
+   ```
+   For Arabic set `LIVEKIT_LANGUAGE=ar`. For Deepgram listening or ElevenLabs speaking set `LIVEKIT_STT=deepgram` / `LIVEKIT_TTS=elevenlabs` and their keys (`DEEPGRAM_API_KEY`, `ELEVEN_API_KEY`); `LIVEKIT_VOICE` picks the voice.
+5. Make a join token: `agentforge livekit token TEAM` (valid 15 minutes). Join the printed room from any LiveKit client, for example the LiveKit Agents Playground using its manual connection (server URL + token).
+6. Speak. The worker says it is working, asks the team, and reads back a short version of the answer. Long answers are cut at a sentence and point to the dashboard.
+
+One worker serves one team. Rooms for other teams, and rooms not made by AgentForge, are ignored.

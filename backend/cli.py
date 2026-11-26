@@ -956,6 +956,28 @@ def dify_app(ctx: click.Context, name: str, url: str, key: str) -> None:
 
 
 
+# -- livekit ---
+
+@cli.group()
+def livekit() -> None:
+    """Talk to a team by voice through LiveKit."""
+
+
+@livekit.command("token")
+@click.argument("team")
+@click.pass_context
+def livekit_token(ctx: click.Context, team: str) -> None:
+    """A join token for a fresh room (valid 15 minutes). Join it from the
+    LiveKit playground or any LiveKit client while the worker is running."""
+    api = _api(ctx)
+    d = api.call("POST", f"/api/teams/{_team_id(api, team)}/livekit/token")
+
+    def human(x):
+        click.echo(f"Server: {x['url']}\nRoom:   {x['room']}\nToken:  {x['token']}")
+    _show(ctx, d, human)
+
+
+
 # -- audit ---
 
 @cli.command()

@@ -4691,6 +4691,140 @@ def test_knowledge_base():
            DB.execute("SELECT COUNT(*) c FROM kb_chunks WHERE team_id=?", (tid,)).fetchone()["c"], n_before > 0), (0, 0, True))
 
 
+def test_livekit():
+    section("23h. LiveKit voice")
+    import base64
+    import hashlib
+    import hmac
+    import importlib.util
+    import json as _json
+    import threading
+    import time as _time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.channels import livekit as lk
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, TeamSpec
+    import backend.app as app_module
+
+    def unb64(s):
+        return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+    tok = lk.mint("devkey", "s" * 40, "user-1", "agentforge-t1-abc", name="Ali", now=1000)
+    head, body, sig = tok.split(".")
+    claims = _json.loads(unb64(body))
+    check("a token is signed with the secret",
+          hmac.compare_digest(unb64(sig), hmac.new(("s" * 40).encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()), True)
+    check("it names the key, the person and the room",
+          (claims["iss"], claims["sub"], claims["video"]["room"], claims["video"]["roomJoin"]),
+          ("devkey", "user-1", "agentforge-t1-abc", True))
+    check("it lasts fifteen minutes", claims["exp"] - claims["nbf"], 900)
+    try:
+        from livekit import api as lkapi
+        got = lkapi.TokenVerifier("devkey", "s" * 40).verify(lk.mint("devkey", "s" * 40, "u", "r"))
+        check("LiveKit's own library accepts it", (got.identity, got.video.room), ("u", "r"))
+    except ImportError:
+        pass
+    check("room names carry the team", lk.team_of_room(lk.room_name("team-9")), "team-9")
+    check("a room that is not ours has no team", (lk.team_of_room("lobby"), lk.team_of_room("agentforge-")), ("", ""))
+
+    client = TestClient(app_module.app)
+    owner = f"lk-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": owner, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(owner)["id"]
+    spec = TeamSpec(team_name="voice test", main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
+    tid = teams_repo.save_team("lk-sess", spec.model_dump(by_alias=True), "local", "", uid)
+    saved = {k: os.environ.pop(k, None) for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")}
+    try:
+        check("it says when LiveKit is not set up", client.get(f"/api/teams/{tid}/livekit").json(), {"configured": False, "url": ""})
+        check("no token without a server", client.post(f"/api/teams/{tid}/livekit/token").status_code, 503)
+        os.environ.update({"LIVEKIT_URL": "ws://localhost:7880", "LIVEKIT_API_KEY": "devkey", "LIVEKIT_API_SECRET": "s" * 40})
+        r = client.post(f"/api/teams/{tid}/livekit/token")
+        d = r.json()
+        c = _json.loads(unb64(d["token"].split(".")[1]))
+        check("the owner gets a token for a room of this team",
+              (r.status_code, d["url"], lk.team_of_room(d["room"]), c["video"]["room"] == d["room"]), (200, "ws://localhost:7880", tid, True), r.text)
+        check("every call makes a new room", client.post(f"/api/teams/{tid}/livekit/token").json()["room"] != d["room"], True)
+        check("the secret is never returned", "s" * 40 in r.text, False)
+        other = TestClient(app_module.app)
+        other.post("/api/auth/signup", json={"username": f"lk-x-{_time.time_ns()}", "password": "another-strong-pw-1"})
+        check("another user gets nothing", (other.post(f"/api/teams/{tid}/livekit/token").status_code, other.get(f"/api/teams/{tid}/livekit").status_code), (404, 404))
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    # --- the worker's own helpers (standard library only)
+    path = Path(__file__).resolve().parent.parent / "scripts" / "livekit_worker.py"
+    spec_ = importlib.util.spec_from_file_location("livekit_worker", path)
+    w = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(w)
+    check("the worker and the server agree on room names", w.team_of_room(lk.room_name("t-7")), "t-7")
+    sp = w.speakable("## Sales\n- **Total**: 42 [see](http://x.y/z)\n```\ncode\n```\nDone. https://a.b/c")
+    check("speech has no markdown, links or code", sp, "Sales Total: 42 see Done.")
+    long_text = "First point. " * 200
+    cut = w.speakable(long_text)
+    check("a long answer is cut at a sentence and points to the dashboard",
+          (len(cut) < 800, cut.endswith("The full answer is in the dashboard."), "First point. The full" in cut or "First point." in cut), (True, True, True))
+    check("an empty answer is said plainly", "nothing to say" in w.speakable("  "), True)
+
+    class Msg:
+        def __init__(self, role, text):
+            self.type, self.role, self.text_content = "message", role, text
+    ctx_ = type("Ctx", (), {"items": [Msg("user", " first "), Msg("assistant", "hi"), Msg("user", " What were sales? ")]})()
+    check("the last thing the person said is found", w.last_user_text(ctx_), "What were sales?")
+    check("no user turn gives nothing", w.last_user_text(type("C", (), {"items": [Msg("assistant", "hi")]})()), "")
+    check("an unfinished run is not read out as an answer", "still working" in w.answer_for_speech({"finished": False}), True)
+    check("a failed run is not read out as an answer", "could not finish" in w.answer_for_speech({"finished": True, "status": "failed", "answer": "x"}), True)
+    check("a finished run is spoken", w.answer_for_speech({"finished": True, "status": "done", "answer": "All **good**."}), "All good.")
+
+    seen = {}
+
+    class Ask(BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            seen["body"] = _json.loads(self.rfile.read(n))
+            seen["auth"] = self.headers.get("Authorization")
+            code = {"/api/teams/ok/webhook/ask": 200, "/api/teams/off/webhook/ask": 409,
+                    "/api/teams/bad/webhook/ask": 404}.get(self.path, 500)
+            raw = _json.dumps({"finished": True, "status": "done", "answer": "fine"} if code == 200 else {}).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Ask)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        res = w.ask_team(base, "ok", "secret-token", "hello", wait=5)
+        check("the worker asks with the team's token", (res["answer"], seen["auth"], seen["body"]), ("fine", "Bearer secret-token", {"message": "hello", "wait": 5}))
+        for team_id, word in (("off", "switched off"), ("bad", "wrong"), ("boom", "error (500)")):
+            try:
+                w.ask_team(base, team_id, "t", "x", wait=5)
+                got = ""
+            except w.AskError as e:
+                got = str(e)
+            check(f"a refusal is explained aloud ({team_id})", word in got, True, got)
+    finally:
+        srv.shutdown()
+    try:
+        w.ask_team("http://127.0.0.1:9", "ok", "t", "x", wait=1)
+        got = ""
+    except w.AskError as e:
+        got = str(e)
+    check("an unreachable AgentForge is explained", "could not reach" in got, True)
+    check("the worker needs a team and a token", _raises(lambda: w.load_config({}), SystemExit), True)
+    check("it refuses an unknown voice provider", _raises(lambda: w.load_config({"AGENTFORGE_TEAM_ID": "t", "AGENTFORGE_TOKEN": "x", "LIVEKIT_TTS": "robot"}), SystemExit), True)
+    cfg_ = w.load_config({"AGENTFORGE_TEAM_ID": "t", "AGENTFORGE_TOKEN": "x"})
+    check("the defaults need one provider key", (cfg_["stt"], cfg_["tts"], cfg_["language"], cfg_["url"]), ("openai", "openai", "en", "http://localhost:8000"))
+
+
 def test_dify():
     section("23g. Dify, both ways")
     import json as _json
@@ -6473,6 +6607,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the CLI refuses a junk Telegram token", af("telegram", "connect", tname, "--token", "junk").exit_code != 0, True)
     check("the CLI prints a Dify tool schema", '"ask_team"' in af("dify", "schema", tname).output, True)
     check("the CLI cannot add a Dify app without a key", af("dify", "app", "faq", "--url", "http://localhost/v1").exit_code != 0, True)
+    check("the CLI says LiveKit is not set up", af("livekit", "token", tname).exit_code != 0, True)
     check("the CLI cannot pair without a bot", af("telegram", "pair", tname).exit_code != 0, True)
     res = af("logout")
     check("logout forgets the session",
@@ -6819,6 +6954,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_scheduled_tests()
     test_mcp_connectors()
     test_dify()
+    test_livekit()
     test_replay_compare_memory()
     test_knowledge_base()
     test_run_limits()
