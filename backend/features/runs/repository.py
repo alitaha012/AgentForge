@@ -13,11 +13,13 @@ def start_run(team_id: str, message: str, user_id: str = "",
     "auto" for a schedule or webhook; only manual turns count as part of the
     conversation the team can look back on."""
     rid = nid()
-    DB.execute("INSERT INTO runs (id,team_id,message,answer,created,finished,"
-               "user_id,status,agent_calls,source) VALUES (?,?,?,?,?,?,?,?,?,?)",
-               (rid, team_id, message, None, time.time(), None, user_id,
-                "running", 0, source))
-    DB.commit()
+    with LOCK:
+        DB.execute("INSERT INTO runs (id,team_id,message,answer,created,"
+                   "finished,user_id,status,agent_calls,source) "
+                   "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   (rid, team_id, message, None, time.time(), None, user_id,
+                    "running", 0, source))
+        DB.commit()
     return rid
 
 
@@ -47,9 +49,10 @@ def recent_turns(team_id: str, user_id: str, limit: int = 6,
 def finish_run(run_id: str, answer: str, status: str = "") -> None:
     if not status:
         status = "done" if answer else "failed"
-    DB.execute("UPDATE runs SET answer=?, finished=?, status=? WHERE id=?",
-               (answer, time.time(), status, run_id))
-    DB.commit()
+    with LOCK:
+        DB.execute("UPDATE runs SET answer=?, finished=?, status=? WHERE id=?",
+                   (answer, time.time(), status, run_id))
+        DB.commit()
 
 
 def bump_run_agents(run_id: str) -> None:
@@ -144,13 +147,14 @@ def get_step(run_id: str, agent: str, instruction: str) -> Optional[str]:
 def copy_steps(from_run: str, to_run: str) -> int:
     rows = DB.execute("SELECT step_key,agent,instruction,result FROM run_steps "
                       "WHERE run_id=?", (from_run,)).fetchall()
-    for r in rows:
-        DB.execute("INSERT OR REPLACE INTO run_steps "
-                   "(run_id,step_key,agent,instruction,result,created) "
-                   "VALUES (?,?,?,?,?,?)",
-                   (to_run, r["step_key"], r["agent"], r["instruction"],
-                    r["result"], time.time()))
-    DB.commit()
+    with LOCK:
+        for r in rows:
+            DB.execute("INSERT OR REPLACE INTO run_steps "
+                       "(run_id,step_key,agent,instruction,result,created) "
+                       "VALUES (?,?,?,?,?,?)",
+                       (to_run, r["step_key"], r["agent"], r["instruction"],
+                        r["result"], time.time()))
+        DB.commit()
     return len(rows)
 
 

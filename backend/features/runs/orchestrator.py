@@ -21,6 +21,7 @@ from . import approvals
 from . import repository as store
 from ...config import int_env
 from ..tools.registry import REGISTRY
+from ..mcp import service as connectors
 from ..teams.schema import TeamSpec
 
 
@@ -196,6 +197,9 @@ class Orchestrator(Protocol):
 
 
 _TOOL_CALL = re.compile(r"TOOL\s*:\s*(\w+)\s*\(\s*(.*?)\s*\)", re.S)
+# A connector tool takes a JSON object, which can itself contain ")", so it
+# is read up to the last ")" rather than the first.
+_CONNECTOR_CALL = re.compile(r"TOOL\s*:\s*(mcp__\w+)\s*\(\s*(.*)\s*\)", re.S)
 _DELEGATE = re.compile(
     r"DELEGATE\s*:\s*(\w+)\s*\|\s*(.+?)"
     r"(?=\n\s*(?:DELEGATE|FINAL|PLAN)\s*:|\Z)",
@@ -325,10 +329,17 @@ class LocalOrchestrator:
             "report it and say what is unclear, never a reason to leave it out."
         )
 
-    def _worker_system(self, spec: TeamSpec, agent) -> str:
-        tools = "\n".join(
-            f"- {t}: {REGISTRY.get(t).description}" for t in agent.tools if REGISTRY.get(t)
-        ) or "- none"
+    def _worker_system(self, spec: TeamSpec, agent, owner: str = "shared") -> str:
+        uid = connectors.user_id_for(owner)
+        lines = []
+        for t in agent.tools:
+            if connectors.is_connector_tool(t):
+                d = connectors.describe(uid, t)
+                if d:
+                    lines.append(f"- {t}: {d}")
+            elif REGISTRY.get(t):
+                lines.append(f"- {t}: {REGISTRY.get(t).description}")
+        tools = "\n".join(lines) or "- none"
         return (
             f"You are a sub-agent in team '{spec.team_name}'.\n"
             f"ROLE: {agent.role}\n\n{agent.system_prompt}\n\n"
@@ -542,12 +553,16 @@ class LocalOrchestrator:
                 store.save_step(getattr(self, "run_id", ""), agent.name,
                                 instruction, result)
             return result
-        if getattr(self.runtime, "supports_native_tools", False):
+        # An agent granted connector tools runs through the tool loop below
+        # on every runtime: the native runtime executes its own toolsets and
+        # knows nothing of connectors.
+        has_connector = any(connectors.is_connector_tool(t) for t in agent.tools)
+        if getattr(self.runtime, "supports_native_tools", False) and not has_connector:
             result = yield from self._run_worker_native(spec, agent,
                                                         instruction, owner)
         else:
             result = yield from self._run_worker_registry(spec, agent,
-                                                          instruction)
+                                                          instruction, owner)
         if result and not isinstance(result, Failed):
             store.save_step(getattr(self, "run_id", ""), agent.name,
                             instruction, result)
@@ -611,7 +626,7 @@ class LocalOrchestrator:
                          f"reached; answering directly instead of delegating")
             return (yield from self._run_worker_native(spec, manager, instruction, owner)
                     if getattr(self.runtime, "supports_native_tools", False)
-                    else self._run_worker_registry(spec, manager, instruction))
+                    else self._run_worker_registry(spec, manager, instruction, owner))
 
         reports = {a.name: a for a in self._direct_reports(spec, manager.name)}
         yield _event("manages", manager.name, ", ".join(reports))
@@ -769,16 +784,18 @@ class LocalOrchestrator:
         yield _event("agent_result", agent.name, out)
         return out
 
-    def _run_worker_registry(self, spec: TeamSpec, agent, instruction: str):
+    def _run_worker_registry(self, spec: TeamSpec, agent, instruction: str,
+                             owner: str = "shared"):
+        uid = connectors.user_id_for(owner)
         convo = [
-            {"role": "system", "content": self._worker_system(spec, agent)},
+            {"role": "system", "content": self._worker_system(spec, agent, owner)},
             {"role": "user", "content": instruction},
         ]
         last = ""
         for _ in range(4):
             reply = self.runtime.chat(convo, temperature=0.3,
                                       run_id=getattr(self, "run_id", ""))
-            call = _TOOL_CALL.search(reply)
+            call = _CONNECTOR_CALL.search(reply) or _TOOL_CALL.search(reply)
             if not call:
                 yield _event("agent_result", agent.name, reply.strip())
                 return reply.strip()
@@ -787,7 +804,10 @@ class LocalOrchestrator:
                 out = f"[{tool} is not in your allowed tools: {', '.join(agent.tools)}]"
             else:
                 yield _event("tool_call", agent.name, f"{tool}({arg[:120]})", tool=tool)
-                out = REGISTRY.call(tool, arg, run_id=getattr(self, "run_id", ""))
+                if connectors.is_connector_tool(tool):
+                    out = connectors.call(uid, tool, arg)
+                else:
+                    out = REGISTRY.call(tool, arg, run_id=getattr(self, "run_id", ""))
                 yield _event("tool_result", agent.name, out[:400], tool=tool)
             convo.append({"role": "assistant", "content": reply})
             convo.append({"role": "user", "content": f"Tool result:\n{out[:4000]}"})

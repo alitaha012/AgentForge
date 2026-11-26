@@ -200,6 +200,7 @@
       <button class="ghost" id="btn-webhook">Webhook</button>
       <button class="ghost" id="btn-approvals">Approvals</button>
       <button class="ghost" id="btn-tests">Tests</button>
+      <button class="ghost" id="btn-connectors">Connectors</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
     </div>
@@ -316,6 +317,28 @@
   <div id="ver-list"></div>
 </div>
 
+<div class="pop" id="connectors-pop" hidden role="menu" aria-label="Connectors"
+     style="max-height:75vh;overflow:auto;min-width:360px">
+  <div class="label">Tool servers your agents can use. Switch on only what a team needs.</div>
+  <div id="cn-list"></div>
+  <span id="cn-note" class="label" role="status"></span>
+  <div class="sep"></div>
+  <div class="label">Connect a server</div>
+  <input id="cn-name" type="text" maxlength="24" placeholder="Short name, e.g. docs"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
+  <input id="cn-url" type="url" maxlength="2000" placeholder="https://example.com/mcp"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
+  <input id="cn-header" type="text" maxlength="40" placeholder="Header for the key (optional), e.g. Authorization"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
+  <input id="cn-secret" type="password" maxlength="2000" autocomplete="off"
+         placeholder="Key or token (optional, e.g. Bearer abc…)"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
+  <button class="row" id="cn-add" type="button">Connect</button>
+  <div class="sep"></div>
+  <div class="label">Who can use them in this team</div>
+  <div id="cn-grants"></div>
+</div>
+
 <div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">
   <div class="who">
     <b id="acct-name">—</b>
@@ -384,6 +407,7 @@
 <script src="/static/js/features/live.js"></script>
 <script src="/static/js/features/workspace.js"></script>
 <script src="/static/js/features/teams.js"></script>
+<script src="/static/js/features/connectors.js"></script>
 <script src="/static/js/features/agents.js"></script>
 <script src="/static/js/features/trace.js"></script>
 <script src="/static/js/features/interview.js"></script>

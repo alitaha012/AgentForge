@@ -3738,6 +3738,229 @@ def test_scheduled_tests():
         teams_repo.delete_team(tid, uid)
 
 
+def test_mcp_connectors():
+    section("23l. MCP tool connectors")
+    import inspect
+    import json as _json
+    import threading
+    import time as _time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.mcp import client as mclient
+    from backend.features.mcp import repository as mrepo
+    from backend.features.mcp import service as msvc
+    from backend.features.runs import orchestrator as orch
+    from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec, validate_spec
+    from backend.features.tools.registry import REGISTRY
+    import backend.app as app_module
+
+    # --- a tiny MCP server
+    state = {"sse": False, "need_auth": "Bearer s3cret", "calls": [], "fail_call": False}
+    TOOLS = [
+        {"name": "search docs", "description": "Look things up", "annotations": {"readOnlyHint": True},
+         "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
+        {"name": "delete_all", "description": "Dangerous", "inputSchema": {"type": "object"}},
+    ]
+
+    class Mcp(BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            msg = _json.loads(self.rfile.read(n))
+            if state["need_auth"] and self.headers.get("Authorization") != state["need_auth"]:
+                self.send_response(401); self.end_headers(); return
+            if "id" not in msg:
+                self.send_response(202); self.end_headers(); return
+            m = msg["method"]
+            if m == "initialize":
+                res = {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "fake"}}
+            elif m == "tools/list":
+                res = {"tools": TOOLS}
+            elif m == "tools/call":
+                state["calls"].append(msg["params"])
+                if state["fail_call"]:
+                    body = _json.dumps({"jsonrpc": "2.0", "id": msg["id"],
+                                        "error": {"code": -1, "message": "boom"}}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers(); self.wfile.write(body); return
+                res = {"content": [{"type": "text", "text": "found: " + _json.dumps(msg["params"]["arguments"])}]}
+            else:
+                res = {}
+            body = _json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": res}).encode()
+            self.send_response(200)
+            self.send_header("Mcp-Session-Id", "sess-1")
+            if state["sse"]:
+                body = b"event: message\ndata: " + body + b"\n\n"
+                self.send_header("Content-Type", "text/event-stream")
+            else:
+                self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Mcp)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/mcp"
+    prev = os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
+    client = TestClient(app_module.app)
+    name = f"mcp-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    try:
+        # --- address checks
+        for bad in ("", "ftp://x/y", "http://user:pw@example.com/x", "file:///etc/passwd", "http:///x"):
+            check(f"unsafe address refused: {bad!r}", bool(mclient.check_url(bad)), True)
+        r = client.post("/api/mcp/servers", json={"name": "fake", "url": url})
+        check("a local address is saved but never contacted",
+              (r.status_code, "private or internal" in r.json()["last_error"], r.json()["tools"], len(state["calls"])),
+              (201, True, [], 0), r.text)
+        client.delete(f"/api/mcp/servers/{r.json()['id']}")
+
+        os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = "1"
+        # --- validation
+        check("a missing name is refused",
+              client.post("/api/mcp/servers", json={"name": "", "url": url}).status_code, 400)
+        check("a bad header name is refused",
+              client.post("/api/mcp/servers", json={"name": "x", "url": url, "header_name": "Host", "header_value": "a"}).status_code, 400)
+        check("a credential without a header is refused",
+              client.post("/api/mcp/servers", json={"name": "x", "url": url, "header_value": "a"}).status_code, 400)
+        check("a credential with a line break is refused",
+              client.post("/api/mcp/servers", json={"name": "x", "url": url, "header_name": "Authorization", "header_value": "a\nb"}).status_code, 400)
+
+        # --- wrong credential: stored, with the reason
+        r = client.post("/api/mcp/servers", json={"name": "fake", "url": url,
+                                                  "header_name": "Authorization", "header_value": "Bearer wrong"})
+        check("a refused credential still saves, with the reason",
+              (r.status_code, "refused the credentials" in r.json()["last_error"], r.json()["tools"]), (201, True, []), r.text)
+        sid = r.json()["id"]
+        check("a duplicate name is refused",
+              client.post("/api/mcp/servers", json={"name": "fake", "url": url}).status_code, 400)
+        r = client.patch(f"/api/mcp/servers/{sid}", json={"url": url, "header_name": "Authorization",
+                                                          "header_value": "Bearer s3cret"})
+        v = r.json()
+        check("fixing the credential discovers the tools",
+              (r.status_code, v["last_error"], [t["name"] for t in v["tools"]]), (200, "", ["search docs", "delete_all"]), r.text)
+        check("only read-only tools start enabled", {t["key"]: t["enabled"] for t in v["tools"]},
+              {"search_docs": True, "delete_all": False})
+        check("tool names are model-safe", [t["full_name"] for t in v["tools"]],
+              ["mcp__fake__search_docs", "mcp__fake__delete_all"])
+        check("the credential is never shown",
+              ("s3cret" in _json.dumps(client.get("/api/mcp/servers").json()), v["has_credential"]), (False, True))
+        r = client.patch(f"/api/mcp/servers/{sid}", json={"url": url, "header_name": "Authorization"})
+        check("editing without a value keeps the credential", (r.status_code, r.json()["last_error"]), (200, ""), r.text)
+
+        # --- other users see nothing
+        other = TestClient(app_module.app)
+        other.post("/api/auth/signup", json={"username": f"mcp-x-{_time.time_ns()}", "password": "another-strong-pw-1"})
+        check("another user sees no connectors", other.get("/api/mcp/servers").json()["servers"], [])
+        check("another user can't change or delete one",
+              (other.post(f"/api/mcp/servers/{sid}/refresh").status_code, other.delete(f"/api/mcp/servers/{sid}").status_code), (404, 404))
+
+        # --- choosing tools
+        r = client.put(f"/api/mcp/servers/{sid}/tools", json={"enabled": ["nope"]})
+        check("an unknown tool can't be enabled", r.status_code, 400)
+        r = client.put(f"/api/mcp/servers/{sid}/tools", json={"enabled": ["delete_all"]})
+        check("the owner can switch tools",
+              {t["key"]: t["enabled"] for t in r.json()["tools"]}, {"search_docs": False, "delete_all": True})
+        client.put(f"/api/mcp/servers/{sid}/tools", json={"enabled": ["search_docs"]})
+        client.post(f"/api/mcp/servers/{sid}/refresh")
+        check("refreshing keeps the owner's choices",
+              {t["key"]: t["enabled"] for t in client.get("/api/mcp/servers").json()["servers"][0]["tools"]},
+              {"search_docs": True, "delete_all": False})
+
+        # --- calling
+        check("a connector name is recognised", (msvc.is_connector_tool("mcp__fake__x"), msvc.is_connector_tool("web_search")), (True, False))
+        out = msvc.call(uid, "mcp__fake__search_docs", '{"q": "a)b"}')
+        check("a call reaches the server with its arguments",
+              (state["calls"][-1], "found:" in out), ({"name": "search docs", "arguments": {"q": "a)b"}}, True))
+        check("output is fenced as data", out.startswith("(This is output from the external tool server 'fake'"), True)
+        check("a tool that is switched off can't run", "not available" in msvc.call(uid, "mcp__fake__delete_all", "{}"), True)
+        check("an unknown connector can't run", "not available" in msvc.call(uid, "mcp__nope__x", "{}"), True)
+        check("another user's call can't use it", "not available" in msvc.call("someone-else", "mcp__fake__search_docs", '{"q":"x"}'), True)
+        check("a non-JSON argument is explained", "JSON object" in msvc.call(uid, "mcp__fake__search_docs", "just words"), True)
+        check("a JSON list is refused", "JSON object" in msvc.call(uid, "mcp__fake__search_docs", "[1]"), True)
+        state["fail_call"] = True
+        check("a server error becomes a message", "boom" in msvc.call(uid, "mcp__fake__search_docs", '{"q":"x"}'), True)
+        state["fail_call"] = False
+        state["sse"] = True
+        check("an event-stream reply works too", "found:" in msvc.call(uid, "mcp__fake__search_docs", '{"q":"sse"}'), True)
+        state["sse"] = False
+        check("the model is told how to call it",
+              'Argument: a JSON object {"q": <string>}' in msvc.describe(uid, "mcp__fake__search_docs"), True)
+
+        # --- giving tools to a team's agents
+        from backend.features.teams import repository as _trepo
+        gspec = TeamSpec(team_name="grant team", main_agent=MainAgent(goal="g", system_prompt="p" * 40),
+                         sub_agents=[SubAgent(name="finder", role="finds", system_prompt="s" * 40, tools=["calculator"])])
+        gtid = _trepo.save_team("mcp-sess", gspec.model_dump(by_alias=True), "local", "", uid)
+        gb = f"/api/mcp/teams/{gtid}/grants"
+        r = client.get(gb)
+        check("grants list what can be given", (r.status_code, r.json()["available"], r.json()["agents"]),
+              (200, ["mcp__fake__search_docs"], {"finder": []}), r.text)
+        r = client.put(gb, json={"agents": {"finder": ["mcp__fake__search_docs"]}})
+        check("a tool can be given to an agent", (r.status_code, r.json()["agents"]), (200, {"finder": ["mcp__fake__search_docs"]}), r.text)
+        check("the agent's own tools are kept",
+              _trepo.get_team(gtid)["spec"]["sub_agents"][0]["tools"], ["calculator", "mcp__fake__search_docs"])
+        check("a switched-off tool can't be given",
+              client.put(gb, json={"agents": {"finder": ["mcp__fake__delete_all"]}}).status_code, 400)
+        check("only connector tools can be given here",
+              client.put(gb, json={"agents": {"finder": ["calculator"]}}).status_code, 400)
+        check("an unknown agent is refused",
+              client.put(gb, json={"agents": {"ghost": []}}).status_code, 400)
+        r = client.put(gb, json={"agents": {"finder": []}})
+        check("a tool can be taken back", (r.json()["agents"], _trepo.get_team(gtid)["spec"]["sub_agents"][0]["tools"]),
+              ({"finder": []}, ["calculator"]))
+        check("another user can't read or change grants",
+              (other.get(gb).status_code, other.put(gb, json={"agents": {}}).status_code), (404, 404))
+        client.put(gb, json={"agents": {"finder": ["mcp__fake__search_docs"]}})
+        _trepo.delete_team(gtid, uid)
+
+        # --- agents use it
+        spec = TeamSpec(team_name="mcp team", main_agent=MainAgent(goal="g", system_prompt="p" * 40),
+                        sub_agents=[SubAgent(name="finder", role="finds", system_prompt="s" * 40,
+                                             tools=["mcp__fake__search_docs"])])
+        check("a team may list connector tools", [i.message for i in validate_spec(spec, REGISTRY) if i.level == "error"], [])
+        replies = iter(['TOOL: mcp__fake__search_docs({"q": "x)y"})', "All done: it found the thing."])
+        seen = []
+
+        class Rt:
+            def chat(self, convo, **kw):
+                seen.append(convo)
+                return next(replies)
+
+        events = []
+        gen = orch.LocalOrchestrator(Rt())._run_worker_registry(spec, spec.sub_agents[0], "find it", name)
+        try:
+            while True:
+                events.append(next(gen))
+        except StopIteration as stop:
+            final = stop.value
+        check("the agent called the tool and answered", final, "All done: it found the thing.")
+        check("the call and its result are in the trace",
+              [(e.get("tool"), e["kind"]) for e in events if e.get("tool")],
+              [("mcp__fake__search_docs", "tool_call"), ("mcp__fake__search_docs", "tool_result")])
+        check("the tool result reached the model",
+              "found:" in seen[1][-1]["content"] and "x)y" in seen[1][-1]["content"], True)
+        check("the system prompt lists the connector tool",
+              "mcp__fake__search_docs" in seen[0][0]["content"], True)
+        check("an agent with connector tools skips the native runtime",
+              "has_connector" in inspect.getsource(orch.LocalOrchestrator._run_worker), True)
+
+        # --- cleanup
+        check("a connector can be deleted", client.delete(f"/api/mcp/servers/{sid}").status_code, 200)
+        check("a deleted connector can't be called", "not available" in msvc.call(uid, "mcp__fake__search_docs", "{}"), True)
+    finally:
+        srv.shutdown()
+        if prev is None:
+            os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
+        else:
+            os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = prev
+        mrepo.delete_for_user(uid)
+
+
 def test_interview_progress():
     section("21. Interview progress")
     from backend.features.interview.architect import (
@@ -5009,6 +5232,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_team_chat()
     test_team_tests()
     test_scheduled_tests()
+    test_mcp_connectors()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

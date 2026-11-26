@@ -10,13 +10,14 @@ from ...core.db import DB, LOCK, nid
 def save_team(sid: str, spec: Dict[str, Any], runtime: str, runtime_ref: str,
               user_id: str) -> str:
     tid = nid()
-    DB.execute(
-        "INSERT INTO teams (id,session_id,name,spec,runtime,runtime_ref,created,user_id)"
-        " VALUES (?,?,?,?,?,?,?,?)",
-        (tid, sid, spec.get("team_name", "team"),
-         json.dumps(spec, ensure_ascii=False), runtime, runtime_ref, time.time(),
-         user_id))
-    DB.commit()
+    with LOCK:
+        DB.execute(
+            "INSERT INTO teams (id,session_id,name,spec,runtime,runtime_ref,"
+            "created,user_id) VALUES (?,?,?,?,?,?,?,?)",
+            (tid, sid, spec.get("team_name", "team"),
+             json.dumps(spec, ensure_ascii=False), runtime, runtime_ref,
+             time.time(), user_id))
+        DB.commit()
     return tid
 
 
@@ -81,9 +82,10 @@ def update_team_spec(tid: str, spec: Dict[str, Any], note: str = "") -> None:
                 snapshot_version(tid, before, note or "before an edit")
         except ValueError:
             pass
-    DB.execute("UPDATE teams SET spec=? WHERE id=?",
-               (json.dumps(spec, ensure_ascii=False), tid))
-    DB.commit()
+    with LOCK:
+        DB.execute("UPDATE teams SET spec=? WHERE id=?",
+                   (json.dumps(spec, ensure_ascii=False), tid))
+        DB.commit()
 
 
 def restore_version(tid: str, version: int) -> Optional[Dict[str, Any]]:

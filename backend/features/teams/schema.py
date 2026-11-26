@@ -237,7 +237,9 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
     known_skills = set(getattr(registry, "skill_names", lambda: [])())
     for a in spec.sub_agents:
         for t in a.tools:
-            if t not in known:
+            # Connector tools belong to whoever owns the team, so they are
+            # checked against that owner's connectors when a run starts.
+            if t not in known and not t.startswith("mcp__"):
                 issues.append(
                     ValidationIssue(
                         level="error", message=f"{a.name} requests unknown tool '{t}'"

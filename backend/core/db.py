@@ -72,6 +72,15 @@ CREATE TABLE IF NOT EXISTS test_runs (
   started REAL, finished REAL, summary TEXT, results TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_testruns_team ON test_runs(team_id, started);
+-- External tool servers (MCP) a user has connected. `tools` is the list the
+-- server reported the last time it was refreshed, each with an enabled flag.
+CREATE TABLE IF NOT EXISTS mcp_servers (
+  id TEXT PRIMARY KEY, user_id TEXT, name TEXT, url TEXT,
+  header_name TEXT DEFAULT '', header_value TEXT DEFAULT '',
+  tools TEXT DEFAULT '[]', refreshed REAL DEFAULT 0,
+  last_error TEXT DEFAULT '', created REAL
+);
+CREATE INDEX IF NOT EXISTS ix_mcp_user ON mcp_servers(user_id);
 -- Failed sign-in attempts, kept per bucket (a username, or an address).
 -- On disk rather than in memory so a restart is not a way to clear a
 -- lockout, and so the admin can see that one happened at all.
