@@ -129,6 +129,13 @@ def _read_notes(_: str, run_id: str = "") -> str:
     return json.dumps(notes, ensure_ascii=False) if notes else "no notes yet"
 
 
+def _search_knowledge(arg: str, run_id: str = "") -> str:
+    # Imported here: the knowledge package reads runs, and runs import this
+    # registry, so a top-level import would go round in a circle.
+    from ..knowledge import service
+    return service.search_tool(arg, run_id)
+
+
 class ToolRegistry:
     def __init__(self) -> None:
         self._cat: Dict[str, list] | None = None
@@ -141,6 +148,11 @@ class ToolRegistry:
             Tool("save_note", "Persist a key=value note for other agents in the team.", [],
                  _save_note),
             Tool("read_notes", "Read all notes saved by the team.", [], _read_notes),
+            Tool("search_knowledge",
+                 "Search the documents the owner added to this team (its knowledge "
+                 "base) for passages that answer a question. Argument: a few "
+                 "keywords. Results name their source document; cite it.", [],
+                 _search_knowledge),
         ]:
             self._tools[t.name] = t
 

@@ -20,6 +20,7 @@ from ...config import int_env
 from ..tools.registry import REGISTRY
 from ..mcp import service as connectors
 from ..memory import repository as memory
+from ..knowledge import service as knowledge
 from ..teams.schema import TeamSpec
 
 
@@ -387,6 +388,9 @@ class LocalOrchestrator:
         mem = memory.prompt(team_id)
         if mem:
             here += "\n\n" + mem
+        kb_line = knowledge.prompt_line(team_id)
+        if kb_line:
+            here += "\n\n" + kb_line
         convo: List[Dict[str, str]] = [
             {"role": "system", "content": self._supervisor_system(spec)
                                           + "\n\n" + here},
@@ -566,7 +570,10 @@ class LocalOrchestrator:
         # An agent granted connector tools runs through the tool loop below
         # on every runtime: the native runtime executes its own toolsets and
         # knows nothing of connectors.
-        has_connector = any(connectors.is_connector_tool(t) for t in agent.tools)
+        # The knowledge search is a registry tool too, so it takes this path
+        # for the same reason.
+        has_connector = any(connectors.is_connector_tool(t)
+                            or t == "search_knowledge" for t in agent.tools)
         if getattr(self.runtime, "supports_native_tools", False) and not has_connector:
             result = yield from self._run_worker_native(spec, agent,
                                                         instruction, owner)

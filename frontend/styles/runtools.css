@@ -50,3 +50,19 @@
 }
 
 .ev.memory_saved { border-left-color:var(--accent); color:var(--muted); font-style:italic; }
+
+/* Team knowledge base */
+.kb-doc { display:flex; align-items:center; gap:var(--s2, 8px); padding:6px 0;
+          border-bottom:1px solid var(--rule); }
+.kb-doc .kb-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.kb-doc .kb-title { font-size:13px; overflow-wrap:anywhere; }
+.kb-doc .kb-meta { font-size:11.5px; color:var(--faint); }
+.kb-doc .kb-warn { font-size:11.5px; color:var(--pending, #9a6a12); cursor:help; }
+.kb-doc button { font-size:12px; padding:3px 9px; }
+#knowledge-pop textarea, #knowledge-pop input[type=text], #knowledge-pop input[type=url],
+#knowledge-pop input[type=search] { width:100%; box-sizing:border-box; margin:0 0 4px; }
+#knowledge-pop input[type=file] { max-width:100%; margin:0 0 6px; font-size:12px; }
+#kb-count { display:block; margin-top:6px; }
+.kb-hint { color:var(--pending, #9a6a12); }
+.kb-hit { padding:8px 0; border-bottom:1px solid var(--rule); font-size:13px; }
+.kb-hit-text { margin-top:3px; color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -53,6 +53,20 @@ CREATE TABLE IF NOT EXISTS team_memory (
   run_id TEXT, created REAL
 );
 CREATE INDEX IF NOT EXISTS ix_memory_team ON team_memory(team_id, created);
+-- Team knowledge base: documents the owner gave a team, cut into passages the
+-- team's agents can search. The search index itself (kb_fts) is created by
+-- features/knowledge/repository.py, because not every SQLite build has FTS5.
+CREATE TABLE IF NOT EXISTS kb_docs (
+  id TEXT PRIMARY KEY, team_id TEXT, title TEXT, source TEXT, kind TEXT,
+  bytes INTEGER, chunks INTEGER, warnings TEXT, created REAL
+);
+CREATE INDEX IF NOT EXISTS ix_kbdocs_team ON kb_docs(team_id);
+CREATE TABLE IF NOT EXISTS kb_chunks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id TEXT, team_id TEXT,
+  ord INTEGER, section TEXT, text TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_kbchunks_doc ON kb_chunks(doc_id);
+CREATE INDEX IF NOT EXISTS ix_kbchunks_team ON kb_chunks(team_id);
 -- Human approval gate: a run that reaches an agent marked "needs approval"
 -- writes a pending row here and waits for the owner to decide. On disk so a
 -- decision made from another tab or device is seen by the waiting run.

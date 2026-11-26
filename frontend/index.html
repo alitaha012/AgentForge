@@ -206,6 +206,7 @@
       <button class="ghost" id="btn-approvals">Approvals</button>
       <button class="ghost" id="btn-tests">Tests</button>
       <button class="ghost" id="btn-connectors">Connectors</button>
+      <button class="ghost" id="btn-knowledge">Knowledge</button>
       <button class="ghost" id="btn-memory">Memory</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
@@ -354,6 +355,32 @@
   <div id="cn-grants"></div>
 </div>
 
+<div class="pop" id="knowledge-pop" hidden role="menu" aria-label="Knowledge"
+     style="max-height:75vh;overflow:auto;min-width:360px">
+  <div class="label">Documents this team's agents can search: handbooks, policies, price lists, web pages.</div>
+  <div id="kb-list"></div>
+  <span id="kb-count" class="label"></span>
+  <div class="sep"></div>
+  <div class="label">Add a file</div>
+  <input id="kb-file" type="file" multiple>
+  <div class="label">Or paste text</div>
+  <input id="kb-title" type="text" maxlength="200" placeholder="Title">
+  <textarea id="kb-text" rows="4" placeholder="Paste text here"></textarea>
+  <button class="row" id="kb-add-text" type="button">Add text</button>
+  <div class="label">Or add a web page</div>
+  <input id="kb-url" type="url" maxlength="2000" placeholder="https://example.com/faq">
+  <button class="row" id="kb-add-url" type="button">Add page</button>
+  <span id="kb-note" class="label" role="status"></span>
+  <div class="sep"></div>
+  <div class="label">Who can search them</div>
+  <div id="kb-agents"></div>
+  <div class="sep"></div>
+  <div class="label">Try a search</div>
+  <input id="kb-q" type="search" maxlength="200" placeholder="e.g. refund policy">
+  <button class="row" id="kb-search" type="button">Search</button>
+  <div id="kb-results"></div>
+</div>
+
 <div class="pop" id="memory-pop" hidden role="menu" aria-label="Memory"
      style="max-height:75vh;overflow:auto;min-width:360px">
   <div class="label">Notes this team keeps between runs. Its supervisor reads them at the start of every run.</div>
@@ -437,6 +464,7 @@
 <script src="/static/js/features/workspace.js"></script>
 <script src="/static/js/features/teams.js"></script>
 <script src="/static/js/features/connectors.js"></script>
+<script src="/static/js/features/knowledge.js"></script>
 <script src="/static/js/features/memory.js"></script>
 <script src="/static/js/features/agents.js"></script>
 <script src="/static/js/features/trace.js"></script>
