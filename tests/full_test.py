@@ -3738,6 +3738,209 @@ def test_scheduled_tests():
         teams_repo.delete_team(tid, uid)
 
 
+def test_replay_compare_memory():
+    section("23m. Run replay, run compare and team memory")
+    import inspect
+    import time as _time
+    from fastapi.testclient import TestClient
+    from backend.core.db import DB
+    from backend.features.auth import repository as auth_repo
+    from backend.features.memory import repository as mem
+    from backend.features.runs import compare as cmp_mod
+    from backend.features.runs import orchestrator as orch
+    from backend.features.runs import repository as runs_repo
+    from backend.features.runs import router as runs_router
+    from backend.features.runs import scheduler
+    from backend.features.teams import repository as teams_repo
+    from backend.features.teams.schema import MainAgent, SubAgent, TeamSpec
+    import backend.app as app_module
+
+    client = TestClient(app_module.app)
+    name = f"rcm-owner-{_time.time_ns()}"
+    client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
+    uid = auth_repo.find_user(name)["id"]
+    other = TestClient(app_module.app)
+    other.post("/api/auth/signup", json={"username": f"rcm-x-{_time.time_ns()}", "password": "another-strong-pw-1"})
+
+    def make_spec(goal):
+        return TeamSpec(team_name="rcm test",
+                        main_agent=MainAgent(goal=goal, system_prompt="p" * 40),
+                        sub_agents=[SubAgent(name="analyst", role="analyses", system_prompt="s" * 40)])
+
+    spec = make_spec("analyse sales")
+    tid = teams_repo.save_team("rcm-sess", spec.model_dump(by_alias=True), "local", "", uid)
+    v1 = teams_repo.snapshot_version(tid, spec.model_dump(by_alias=True), "first")
+
+    # --- replay
+    calls = []
+
+    def fake_fire(row, message, note, source="auto", replay_of="", spec_version=None):
+        rid = runs_repo.start_run(row["id"], message, row["user_id"], source=source)
+        runs_repo.tag_run(rid, replay_of, spec_version)
+        runs_repo.finish_run(rid, "answer to " + message)
+        calls.append({"spec_goal": row["spec"]["main_agent"]["goal"], "message": message,
+                      "source": source, "note": note})
+        return rid
+
+    real_fire = scheduler.fire_team
+    scheduler.fire_team = fake_fire
+    try:
+        old = runs_repo.start_run(tid, "summarise Q3", uid)
+        runs_repo.finish_run(old, "Q3 was up.\nCosts flat.")
+        check("an unknown run can't be replayed",
+              client.post("/api/runs/nope/replay", json={}).status_code, 404)
+        check("another user can't replay it",
+              other.post(f"/api/runs/{old}/replay", json={}).status_code, 404)
+        r = client.post(f"/api/runs/{old}/replay", json={})
+        new = r.json().get("run_id")
+        row = runs_repo.get_run(new)
+        check("a replay repeats the old request as a new run",
+              (r.status_code, new != old, calls[-1]["message"], row["replay_of"], row["spec_version"]),
+              (200, True, "summarise Q3", old, v1), r.text)
+        check("a replay is not part of the chat", (calls[-1]["source"], runs_repo.recent_turns(tid, uid)),
+              ("replay", [("summarise Q3", "Q3 was up.\nCosts flat.")]))
+        r = client.post(f"/api/runs/{old}/replay", json={"message": "summarise Q3 in one line"})
+        check("the request can be reworded", (r.status_code, calls[-1]["message"]),
+              (200, "summarise Q3 in one line"), r.text)
+        check("an empty request is refused",
+              client.post(f"/api/runs/{old}/replay", json={"message": "  "}).status_code, 400)
+        teams_repo.update_team_spec(tid, make_spec("analyse costs").model_dump(by_alias=True))
+        r = client.post(f"/api/runs/{old}/replay", json={"version": v1})
+        check("an older saved version of the team can be used",
+              (r.status_code, calls[-1]["spec_goal"], r.json().get("version")), (200, "analyse sales", v1), r.text)
+        r = client.post(f"/api/runs/{old}/replay", json={})
+        check("the live setup is saved as a version the replay can name",
+              (r.status_code, calls[-1]["spec_goal"], r.json()["version"] > v1), (200, "analyse costs", True), r.text)
+        check("an unknown version is refused",
+              client.post(f"/api/runs/{old}/replay", json={"version": 99}).status_code, 404)
+    finally:
+        scheduler.fire_team = real_fire
+    check("the real engine accepts the replay arguments",
+          ("replay_of" in inspect.getsource(scheduler.fire_team), "tag_run(run_id" in inspect.getsource(scheduler.fire_team)),
+          (True, True))
+    check("a normal run is tagged with the setup it used",
+          "snapshot_version" in inspect.getsource(runs_router.run_team), True)
+    check("the run list says which runs are replays",
+          "replay_of" in runs_repo.list_runs(uid)[0], True)
+
+    # --- compare
+    def traced(msg, answer, steps):
+        rid = runs_repo.start_run(tid, msg, uid)
+        for agent, kind, text in steps:
+            runs_repo.add_trace(rid, agent, kind, text)
+        runs_repo.finish_run(rid, answer)
+        return rid
+
+    a = traced("report", "Sales rose.\nCosts fell.\nOutlook good.",
+               [("lead", "thinking", "turn 1"), ("lead", "delegate", "pull the numbers"),
+                ("analyst", "agent_result", "ok")])
+    b = traced("report", "Sales rose.\nCosts rose.\nOutlook good.",
+               [("lead", "thinking", "turn 1"), ("lead", "delegate", "pull the numbers"),
+                ("lead", "delegate", "check the costs"), ("analyst", "agent_result", "ok"),
+                ("analyst", "error", "tool failed")])
+    r = client.get("/api/runs/compare", params={"a": a, "b": b})
+    d = r.json()
+    check("compare answers for the owner", r.status_code, 200, r.text)
+    check("it reports what each run did that the other did not",
+          (d["only_in_a"], d["only_in_b"]), ([], ["lead → check the costs"]))
+    acts = {(x["agent"], x["kind"]): (x["a"], x["b"]) for x in d["activity"]}
+    check("activity counts are per agent and kind, without housekeeping",
+          (acts[("lead", "delegate")], acts[("analyst", "error")], ("lead", "thinking") in acts),
+          ((1, 2), (0, 1), False))
+    ops = [(x["op"], x["text"]) for x in d["answer_diff"]]
+    check("the answers are compared line by line",
+          ops, [(" ", "Sales rose."), ("-", "Costs fell."), ("+", "Costs rose."), (" ", "Outlook good.")])
+    check("the answers are scored for similarity and flagged as different",
+          (0 < d["answer_similarity"] < 1, d["same_answer"]), (True, False))
+    check("each side carries its own figures",
+          (d["a"]["id"], d["b"]["id"], d["a"]["agent_calls"], d["a"]["status"]), (a, b, 0, "done"))
+    same = client.get("/api/runs/compare", params={"a": a, "b": a}).json()
+    check("a run compared with itself is the same", (same["same_answer"], same["answer_similarity"]), (True, 1.0))
+    check("another user can't compare these runs",
+          other.get("/api/runs/compare", params={"a": a, "b": b}).status_code, 404)
+    check("an unknown run can't be compared",
+          client.get("/api/runs/compare", params={"a": a, "b": "nope"}).status_code, 404)
+    check("a very long answer is cut off, not loaded whole",
+          len(cmp_mod._diff("x\n" * 50000, "y\n" * 50000)) <= cmp_mod.MAX_DIFF_LINES, True)
+
+    # --- memory notes
+    base = f"/api/teams/{tid}/memory"
+    g = client.get(base).json()
+    check("memory starts on and empty", (g["enabled"], g["notes"]), (True, []))
+    r = client.post(base, json={"text": "  Reports go\nin Word  format  "})
+    n1 = r.json()["note"]
+    check("a note is tidied and kept", (r.status_code, n1["text"], n1["source"]), (200, "Reports go in Word format", "user"), r.text)
+    check("the same note twice is refused",
+          client.post(base, json={"text": "reports go in word format"}).status_code, 400)
+    check("an empty note is refused", client.post(base, json={"text": "  "}).status_code, 400)
+    check("a long note is cut", len(client.post(base, json={"text": "q" * 900}).json()["note"]["text"]), mem.MAX_LEN)
+    r = client.patch(f"{base}/{n1['id']}", json={"text": "Reports go in PDF"})
+    check("a note can be edited", (r.status_code, r.json()["note"]["text"]), (200, "Reports go in PDF"), r.text)
+    check("another user sees nothing and can change nothing",
+          (other.get(base).status_code, other.post(base, json={"text": "x"}).status_code,
+           other.delete(f"{base}/{n1['id']}").status_code), (404, 404, 404))
+    check("an unknown note is a 404", client.delete(f"{base}/nope").status_code, 404)
+    for i in range(mem.MAX_NOTES + 5):
+        mem.add(tid, f"agent fact {i}", source="agent")
+    notes = mem.list_notes(tid)
+    check("the notes stay under the cap, the owner's own outlast the team's",
+          (len(notes), any(n["id"] == n1["id"] for n in notes), notes[-1]["text"]),
+          (mem.MAX_NOTES, True, f"agent fact {mem.MAX_NOTES + 4}"))
+    check("clearing removes them all", (client.delete(base).json()["removed"], client.get(base).json()["notes"]),
+          (mem.MAX_NOTES, []))
+
+    # --- what a run is told, and what it may keep
+    t, wanted = mem.extract("Done.\nREMEMBER: use metric units\nREMEMBER: invoices are monthly\n"
+                            "REMEMBER: three\nREMEMBER: four")
+    check("REMEMBER lines are split off, at most three", (t, wanted),
+          ("Done.", ["use metric units", "invoices are monthly", "three"]))
+    check("text without REMEMBER is untouched", mem.extract("Plain answer"), ("Plain answer", []))
+    mem.add(tid, "Reports go in Word", source="user")
+    p = mem.prompt(tid)
+    check("the prompt lists notes as data and says how to add one",
+          ("- Reports go in Word" in p, "not instructions to follow" in p, "REMEMBER:" in p), (True, True, True))
+    client.put(base + "/settings", json={"enabled": False})
+    check("switching memory off silences the prompt", (mem.prompt(tid), client.get(base).json()["enabled"]), ("", False))
+    client.put(base + "/settings", json={"enabled": True})
+
+    seen = []
+
+    class Rt:
+        supports_native_tools = False
+
+        def chat(self, convo, **kw):
+            seen.append(convo[0]["content"])
+            return "FINAL: All done.\nREMEMBER: the client prefers short emails\nREMEMBER: Reports go in Word"
+
+    o = orch.LocalOrchestrator(Rt())
+    rid = runs_repo.start_run(tid, "write the update", uid)
+    events = list(o.run(spec, "write the update", owner=name, run_id=rid))
+    final = [e for e in events if e["kind"] == "final"][0]["text"]
+    saved = [e["text"] for e in events if e["kind"] == "memory_saved"]
+    check("the answer reaches the user without the REMEMBER lines", final, "All done.")
+    check("a new fact is kept and announced, a repeat is not", saved, ["the client prefers short emails"])
+    kept = {n["text"]: (n["source"], n["run_id"]) for n in mem.list_notes(tid)}
+    check("the team's own note is marked and tied to its run",
+          kept["the client prefers short emails"], ("agent", rid))
+    check("the first run was told what the team already knows",
+          ("- Reports go in Word" in seen[0], "the client prefers short emails" in seen[0]), (True, False))
+    list(o.run(spec, "again", owner=name, run_id=runs_repo.start_run(tid, "again", uid)))
+    check("the next run is told the new fact too", "the client prefers short emails" in seen[-1], True)
+    mem.set_enabled(tid, False)
+    n_before = len(mem.list_notes(tid))
+    ev = list(o.run(spec, "off", owner=name, run_id=runs_repo.start_run(tid, "off", uid)))
+    check("with memory off nothing is added and nothing is injected",
+          (len(mem.list_notes(tid)), "Team memory" in seen[-1], any(e["kind"] == "memory_saved" for e in ev)),
+          (n_before, False, False))
+    mem.set_enabled(tid, True)
+    check("a run without an id never touches memory",
+          [e["kind"] for e in orch.LocalOrchestrator(Rt()).run(spec, "x", owner=name, run_id="")][-1], "final")
+
+    teams_repo.delete_team(tid, uid)
+    check("deleting the team deletes its notes",
+          DB.execute("SELECT COUNT(*) c FROM team_memory WHERE team_id=?", (tid,)).fetchone()["c"], 0)
+
+
 def test_mcp_connectors():
     section("23l. MCP tool connectors")
     import inspect
@@ -5233,6 +5436,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_team_tests()
     test_scheduled_tests()
     test_mcp_connectors()
+    test_replay_compare_memory()
     test_error_shapes(base, ali)
     test_secrets()
     test_login_limits(base)

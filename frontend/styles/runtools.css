@@ -1,0 +1,52 @@
+/* Team memory notes, and the replay / compare tools on the run dashboard. */
+
+.mem-note { display:flex; align-items:center; gap:var(--s2, 8px); padding:6px 0;
+            border-bottom:1px solid var(--rule); }
+.mem-note .mem-text { flex:1; min-width:0; overflow-wrap:anywhere; font-size:13px; }
+.mem-note .mem-src { font-size:11px; color:var(--faint); }
+.mem-note input[type=text] { flex:1; min-width:0; }
+.mem-note button { font-size:12px; padding:3px 9px; }
+.mem-add { display:flex; gap:var(--s2, 8px); margin-top:var(--s2, 8px); }
+.mem-add input { flex:1; min-width:0; }
+#mem-count { display:block; margin-top:6px; }
+
+.cmp-bar { display:flex; align-items:center; gap:10px; margin:8px 0; font-size:13px;
+           color:var(--muted); }
+.cmp-bar[hidden] { display:none; }
+.cmp-pick { cursor:pointer; }
+
+.dash-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
+/* The run panel holds comparisons and the replay form as well as a trace. */
+.dash-trace { max-height:min(70vh, 640px); }
+
+.dash-actions button, .dash-replay button, .cmp-bar button { font-size:12px; padding:4px 11px;
+  border-radius:var(--radius-sm, 5px); border:1px solid var(--rule-strong);
+  background:none; color:var(--ink); cursor:pointer; }
+.dash-actions button:hover:not(:disabled), .dash-replay button:hover:not(:disabled),
+.cmp-bar button:hover:not(:disabled) { background:var(--sunk); }
+.dash-replay label { font-size:12px; color:var(--muted); }
+.dash-replay select { width:100%; box-sizing:border-box; }
+.dash-actions button:disabled, .dash-replay button:disabled { color:var(--faint); cursor:default; }
+.dash-replay { display:grid; gap:8px; margin-bottom:12px; }
+.dash-replay textarea { width:100%; box-sizing:border-box; min-height:64px; resize:vertical; }
+.dash-replay[hidden] { display:none; }
+
+.cmp-panel table { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+.cmp-panel th, .cmp-panel td { text-align:left; padding:4px 8px; vertical-align:top;
+                               border-bottom:1px solid var(--rule); }
+.cmp-panel td.num { font-variant-numeric:tabular-nums; }
+.cmp-panel .cmp-changed { background:var(--sunk); }
+.cmp-panel .cmp-verdict { margin:6px 0; color:var(--muted); }
+.cmp-panel .cmp-list { margin:4px 0 8px; padding-left:18px; font-size:13px; }
+.cmp-diff { font-family:var(--mono, ui-monospace, monospace); font-size:12.5px;
+            white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
+.cmp-diff div { padding:1px 8px; border-left:3px solid transparent; }
+.cmp-diff .add { background:color-mix(in srgb, var(--ok, #2f7d4f) 14%, transparent);
+                 border-left-color:var(--ok, #2f7d4f); }
+.cmp-diff .del { background:color-mix(in srgb, var(--fault, #b3412e) 14%, transparent);
+                 border-left-color:var(--fault, #b3412e); }
+@media (prefers-reduced-motion: no-preference) {
+  .dash-replay { transition:opacity var(--dur-quick, .12s) var(--ease, ease); }
+}
+
+.ev.memory_saved { border-left-color:var(--accent); color:var(--muted); font-style:italic; }

@@ -17,6 +17,8 @@ const DRAWER_PANES = [
     sub: "Check it still does its job" },
   { pop: "connectors-pop", tab: "btn-connectors", label: "Connectors",
     sub: "Tool servers its agents can use" },
+  { pop: "memory-pop",     tab: "btn-memory",     label: "Memory",
+    sub: "What this team keeps between runs" },
   { pop: "general-pane",   tab: "tab-general",    label: "Team",
     sub: "Export or delete this team" },
 ];

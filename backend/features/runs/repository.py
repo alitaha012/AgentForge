@@ -23,6 +23,20 @@ def start_run(team_id: str, message: str, user_id: str = "",
     return rid
 
 
+def tag_run(run_id: str, replay_of: str = "",
+            spec_version: Optional[int] = None) -> None:
+    """Note on the run row which earlier run it repeats and which saved
+    version of the team's setup it ran with, so two runs can be compared."""
+    with LOCK:
+        if replay_of:
+            DB.execute("UPDATE runs SET replay_of=? WHERE id=?",
+                       (replay_of, run_id))
+        if spec_version is not None:
+            DB.execute("UPDATE runs SET spec_version=? WHERE id=?",
+                       (spec_version, run_id))
+        DB.commit()
+
+
 def recent_turns(team_id: str, user_id: str, limit: int = 6,
                  budget: int = 6000) -> List[tuple]:
     """The last few finished chat turns with this team, oldest first, as
@@ -104,7 +118,7 @@ def list_runs(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
         "SELECT r.id, r.team_id, t.name AS team_name, r.message, r.status,"
         " r.created, r.finished, r.agent_calls, r.input_tokens,"
         " r.output_tokens, r.cache_read_tokens, r.estimated_cost_usd,"
-        " r.cost_status"
+        " r.cost_status, r.replay_of, r.spec_version"
         " FROM runs r LEFT JOIN teams t ON t.id = r.team_id"
         " WHERE r.user_id=? ORDER BY r.created DESC LIMIT ?",
         (user_id, limit)).fetchall()

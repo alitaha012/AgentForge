@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS run_steps (
   PRIMARY KEY (run_id, step_key)
 );
 CREATE INDEX IF NOT EXISTS ix_steps_run ON run_steps(run_id);
+-- Short notes a team keeps between runs: things the owner told it to
+-- remember, and lasting facts the supervisor chose to keep. Plain text, one
+-- row per note, so the owner can read, fix or delete each one.
+CREATE TABLE IF NOT EXISTS team_memory (
+  id TEXT PRIMARY KEY, team_id TEXT, text TEXT, source TEXT,
+  run_id TEXT, created REAL
+);
+CREATE INDEX IF NOT EXISTS ix_memory_team ON team_memory(team_id, created);
 -- Human approval gate: a run that reaches an agent marked "needs approval"
 -- writes a pending row here and waits for the owner to decide. On disk so a
 -- decision made from another tab or device is seen by the waiting run.
@@ -102,6 +110,9 @@ _MIGRATIONS = [
     "ALTER TABLE teams ADD COLUMN delivery_last TEXT DEFAULT ''",
     "ALTER TABLE teams ADD COLUMN approval_agents TEXT DEFAULT ''",
     "ALTER TABLE runs ADD COLUMN source TEXT DEFAULT 'manual'",
+    "ALTER TABLE runs ADD COLUMN replay_of TEXT",
+    "ALTER TABLE runs ADD COLUMN spec_version INTEGER",
+    "ALTER TABLE teams ADD COLUMN memory_enabled INTEGER DEFAULT 1",
     "ALTER TABLE teams ADD COLUMN tests_schedule TEXT DEFAULT ''",
     "ALTER TABLE teams ADD COLUMN tests_last_run REAL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0",

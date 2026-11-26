@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/static/styles/editor.css">
   <link rel="stylesheet" href="/static/styles/activity.css">
   <link rel="stylesheet" href="/static/styles/drawer.css">
+  <link rel="stylesheet" href="/static/styles/runtools.css">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -205,6 +206,7 @@
       <button class="ghost" id="btn-approvals">Approvals</button>
       <button class="ghost" id="btn-tests">Tests</button>
       <button class="ghost" id="btn-connectors">Connectors</button>
+      <button class="ghost" id="btn-memory">Memory</button>
       <button class="ghost" id="btn-export">Download spec</button>
       <button class="danger" id="btn-del-team">Delete team</button>
     </div>
@@ -352,6 +354,20 @@
   <div id="cn-grants"></div>
 </div>
 
+<div class="pop" id="memory-pop" hidden role="menu" aria-label="Memory"
+     style="max-height:75vh;overflow:auto;min-width:360px">
+  <div class="label">Notes this team keeps between runs. Its supervisor reads them at the start of every run.</div>
+  <label class="ptt"><input type="checkbox" id="mem-on" checked> Let this team remember things</label>
+  <div id="mem-list"></div>
+  <span id="mem-count" class="label"></span>
+  <div class="mem-add">
+    <input id="mem-new" type="text" maxlength="300" placeholder="Something to remember, e.g. reports go in Word">
+    <button class="row" id="mem-add" type="button">Add</button>
+  </div>
+  <button class="ghost" id="mem-clear" type="button" hidden>Clear all notes</button>
+  <span id="mem-note" class="label" role="status"></span>
+</div>
+
 <div class="pop" id="acct-menu" hidden role="menu" aria-label="Account">
   <div class="who">
     <b id="acct-name">—</b>
@@ -421,6 +437,7 @@
 <script src="/static/js/features/workspace.js"></script>
 <script src="/static/js/features/teams.js"></script>
 <script src="/static/js/features/connectors.js"></script>
+<script src="/static/js/features/memory.js"></script>
 <script src="/static/js/features/agents.js"></script>
 <script src="/static/js/features/trace.js"></script>
 <script src="/static/js/features/interview.js"></script>

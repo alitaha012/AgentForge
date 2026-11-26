@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -11,13 +11,18 @@ from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from ...config import int_env
 from ...runtimes.hermes import cancel_process
-from . import approvals, repository, service
+from . import approvals, compare, repository, scheduler, service
 
 router = APIRouter(tags=["runs"])
 
 
 class RunIn(BaseModel):
     message: str
+
+
+class ReplayIn(BaseModel):
+    message: Optional[str] = None
+    version: Optional[int] = None
 
 
 class DecisionIn(BaseModel):
@@ -36,8 +41,57 @@ def run_team(team_id: str, body: RunIn,
     history = repository.recent_turns(
         team_id, user["id"], int_env("AGENTFORGE_CHAT_HISTORY", 6))
     run_id = repository.start_run(team_id, body.message, user["id"])
+    repository.tag_run(run_id, spec_version=teams_repo.snapshot_version(
+        team_id, team["spec"], "before a run"))
     return service.stream_run(spec, body.message, user, run_id, team["name"],
                               history=history)
+
+
+@router.post("/api/runs/{run_id}/replay")
+def replay_run(run_id: str, body: ReplayIn,
+               user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Run an earlier request again as a new run, optionally with the request
+    reworded or with an older saved version of the team. Starts in the
+    background and returns the new run's id; nothing is carried over from
+    the old run, so the two can be compared fairly."""
+    old = repository.get_run(run_id, user["id"])
+    if not old:
+        raise HTTPException(404, "unknown run")
+    team = teams_repo.get_team(old["team_id"], user["id"])
+    if not team:
+        raise HTTPException(404, "That run's team no longer exists.")
+    message = (body.message if body.message is not None
+               else old["message"] or "").strip()
+    if not message:
+        raise HTTPException(400, "There is nothing to run.")
+    version = body.version
+    if version is not None:
+        saved = teams_repo.get_version(team["id"], version)
+        if not saved:
+            raise HTTPException(404, "unknown version")
+        team = {**team, "spec": saved["spec"]}
+    else:
+        version = teams_repo.snapshot_version(team["id"], team["spec"],
+                                              "before a replay")
+    try:
+        TeamSpec.model_validate(team["spec"])
+    except Exception:
+        raise HTTPException(400, "That version of the team can no longer run.")
+    new_id = scheduler.fire_team(
+        team, message, note=f"replay of {run_id}", source="replay",
+        replay_of=run_id, spec_version=version)
+    if not new_id:
+        raise HTTPException(500, "Could not start the replay.")
+    return {"run_id": new_id, "replay_of": run_id, "version": version}
+
+
+@router.get("/api/runs/compare")
+def compare_runs(a: str, b: str,
+                 user: dict = Depends(current_user)) -> Dict[str, Any]:
+    for rid in (a, b):
+        if repository.run_owner(rid) != user["id"]:
+            raise HTTPException(404, "No such run.")
+    return compare.compare(a, b)
 
 
 @router.post("/api/runs/{run_id}/resume")

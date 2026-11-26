@@ -53,7 +53,8 @@ async def _drain(response) -> None:
 
 
 def fire_team(row: Dict[str, Any], message: str, note: str,
-              source: str = "auto") -> Optional[str]:
+              source: str = "auto", replay_of: str = "",
+              spec_version: Optional[int] = None) -> Optional[str]:
     """Fire one team right now, outside any request/response cycle -- the
     shared engine behind both the scheduler and the webhook trigger. Reuses
     the exact same pipeline a manual run from the dashboard goes through
@@ -94,6 +95,7 @@ def fire_team(row: Dict[str, Any], message: str, note: str,
         user = {"id": row["user_id"], "username": owner["username"]}
         run_id = repository.start_run(row["id"], message, row["user_id"],
                                        source=source)
+        repository.tag_run(run_id, replay_of, spec_version)
     except Exception:
         return None
 

@@ -19,6 +19,7 @@ from . import repository as store
 from ...config import int_env
 from ..tools.registry import REGISTRY
 from ..mcp import service as connectors
+from ..memory import repository as memory
 from ..teams.schema import TeamSpec
 
 
@@ -379,6 +380,13 @@ class LocalOrchestrator:
                       "source material, and do not rely on them as evidence.")
             here += "\n" + note
             yield _event("stale_files", sup.name, note, files=leftovers)
+        team_id = ""
+        if run_id:
+            run_row = store.get_run(run_id)
+            team_id = (run_row or {}).get("team_id") or ""
+        mem = memory.prompt(team_id)
+        if mem:
+            here += "\n\n" + mem
         convo: List[Dict[str, str]] = [
             {"role": "system", "content": self._supervisor_system(spec)
                                           + "\n\n" + here},
@@ -459,6 +467,11 @@ class LocalOrchestrator:
                 continue
 
             answer = final.group(1).strip() if final else reply.strip()
+            if mem:
+                answer, wanted = memory.extract(answer)
+                for text in wanted:
+                    if memory.add(team_id, text, source="agent", run_id=run_id):
+                        yield _event("memory_saved", sup.name, text)
             yield _event("final", sup.name, answer)
             return
 

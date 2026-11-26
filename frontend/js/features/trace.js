@@ -42,6 +42,7 @@ const KIND_WORD = {
   plan: "plan", parallel: "in parallel",
   files_produced: "files from this run",
   approval_requested: "needs your OK", approval_decided: "approval",
+  memory_saved: "kept for next time",
 };
 
 function renderFilters() {

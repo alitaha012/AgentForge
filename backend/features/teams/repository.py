@@ -128,7 +128,7 @@ def delete_team(tid: str, user_id: Optional[str] = None) -> Optional[Dict[str, i
                                 (rid,)).rowcount or 0
         for rid in runs:
             DB.execute("DELETE FROM approvals WHERE run_id=?", (rid,))
-        for table in ("team_versions", "test_cases", "test_runs"):
+        for table in ("team_versions", "test_cases", "test_runs", "team_memory"):
             DB.execute(f"DELETE FROM {table} WHERE team_id=?", (tid,))
         DB.execute("DELETE FROM runs WHERE team_id=?", (tid,))
         DB.execute("DELETE FROM teams WHERE id=?", (tid,))
