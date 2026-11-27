@@ -89,7 +89,12 @@ def get(team_id: str) -> Optional[Dict[str, Any]]:
 def token_in_use(token: str, except_team: str = "") -> bool:
     row = DB.execute("SELECT team_id FROM telegram_link WHERE token=? AND team_id<>?",
                      (token, except_team)).fetchone()
-    return bool(row)
+    if row:
+        return True
+    try:  # the account-level builder bot may not exist in a bare test database
+        return bool(DB.execute("SELECT 1 FROM builder_bot WHERE token=?", (token,)).fetchone())
+    except Exception:
+        return False
 
 
 def save_token(team_id: str, token: str, bot: str) -> None:

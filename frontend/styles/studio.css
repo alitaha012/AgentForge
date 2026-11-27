@@ -390,7 +390,7 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .telegram-pane .row input { flex: 1 1 12rem; min-width: 0; }
 .telegram-pane .hint, .telegram-pane p { margin: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
 .telegram-pane .hint { color: var(--muted); }
-.telegram-pane[hidden], #tg-connect[hidden], #tg-linked[hidden], #wa-connect[hidden], #wa-linked[hidden] { display: none; }
+.telegram-pane[hidden], #tg-connect[hidden], #tg-linked[hidden], #wa-connect[hidden], #wa-linked[hidden], #bb-connect[hidden], #bb-linked[hidden] { display: none; }
 .telegram-pane code { overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--t-xs); }
 #tg-linked { display: flex; flex-direction: column; gap: var(--s3); }
 

@@ -25,6 +25,8 @@ const DRAWER_PANES = [
     sub: "What this team keeps between runs" },
   { pop: "telegram-pane",  tab: "tab-telegram",   label: "Telegram",
     sub: "Give tasks to this team from a Telegram chat" },
+  { pop: "builderbot-pane", tab: "tab-builderbot", label: "Builder bot",
+    sub: "Chat with a Telegram bot to build and run teams (works for your whole account)" },
   { pop: "whatsapp-pane",  tab: "tab-whatsapp",   label: "WhatsApp",
     sub: "Give tasks to this team from a WhatsApp chat" },
   { pop: "models-pane",    tab: "tab-models",     label: "Models",
@@ -442,6 +444,90 @@ async function syncWhatsApp() {
   catch (e) { const n = document.getElementById("wa-note"); if (n) n.textContent = e.message; }
 }
 
+function buildBuilderBotPane() {
+  const pane = document.createElement("div");
+  pane.id = "builderbot-pane";
+  pane.className = "pane telegram-pane";
+  pane.hidden = true;
+  pane.innerHTML = `
+    <div id="bb-connect">
+      <p class="hint">Chat with a Telegram bot to describe a team, build it and run it. Create a separate bot with @BotFather (not a team's bot) and paste its token here.</p>
+      <div class="row">
+        <input type="password" id="bb-token" placeholder="Bot token" autocomplete="off" />
+        <button type="button" class="ghost" id="bb-save">Connect</button>
+      </div>
+    </div>
+    <div id="bb-linked" hidden>
+      <p id="bb-state"></p>
+      <ul class="share-list" id="bb-chats"></ul>
+      <p class="hint" id="bb-code" role="status"></p>
+      <div class="row">
+        <button type="button" class="ghost" id="bb-pair">Link a chat</button>
+        <button type="button" class="ghost" id="bb-toggle"></button>
+        <button type="button" class="ghost" id="bb-drop">Disconnect</button>
+      </div>
+    </div>
+    <p class="hint" id="bb-note" role="status"></p>`;
+  const note = pane.querySelector("#bb-note");
+  const go = async (path, opt = {}) => {
+    note.textContent = "";
+    try {
+      const r = await api(`/api/builder-bot${path}`, opt);
+      return await r.json();
+    } catch (e) { note.textContent = e.message || "That did not work."; return null; }
+  };
+  const json = body => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  pane.querySelector("#bb-save").onclick = async () => {
+    const token = pane.querySelector("#bb-token").value.trim();
+    if (!token) { note.textContent = "Paste the bot token first."; return; }
+    const d = await go("", { method: "PUT", ...json({ token }) });
+    if (d) { pane.querySelector("#bb-token").value = ""; renderBuilderBot(d); }
+  };
+  pane.querySelector("#bb-pair").onclick = async () => {
+    const d = await go("/pair", { method: "POST" });
+    if (d) pane.querySelector("#bb-code").textContent =
+      `Open @${d.bot} in Telegram and send: /start ${d.code}  (works once, for ${Math.round(d.expires_in / 60)} minutes)`;
+  };
+  pane.querySelector("#bb-toggle").onclick = async e => {
+    const d = await go(e.target.dataset.on === "1" ? "/disable" : "/enable", { method: "POST" });
+    if (d) renderBuilderBot(d);
+  };
+  pane.querySelector("#bb-drop").onclick = async () => {
+    const d = await go("", { method: "DELETE" });
+    if (d) { pane.querySelector("#bb-code").textContent = ""; renderBuilderBot(d); }
+  };
+  pane.querySelector("#bb-chats").onclick = async e => {
+    const id = e.target.dataset && e.target.dataset.chat;
+    if (!id) return;
+    const d = await go(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (d) renderBuilderBot(d);
+  };
+  return pane;
+}
+
+function renderBuilderBot(d) {
+  const $ = id => document.getElementById(id);
+  if (!$("bb-connect")) return;
+  $("bb-connect").hidden = !!d.configured;
+  $("bb-linked").hidden = !d.configured;
+  if (!d.configured) return;
+  $("bb-state").textContent = `Bot @${d.bot} is ${d.enabled ? "listening" : "off"}.`
+    + (d.error ? ` Last problem: ${d.error}` : "");
+  $("bb-chats").innerHTML = d.chats.length
+    ? d.chats.map(c => `<li>${esc(c.name)}
+        <button type="button" class="ghost" data-chat="${esc(String(c.id))}">Unlink</button></li>`).join("")
+    : `<li class="hint">No chat is linked yet.</li>`;
+  const t = $("bb-toggle");
+  t.textContent = d.enabled ? "Turn off" : "Turn on";
+  t.dataset.on = d.enabled ? "1" : "0";
+}
+
+async function syncBuilderBot() {
+  if (!document.getElementById("bb-connect")) return;
+  try { renderBuilderBot(await (await api("/api/builder-bot")).json()); }
+  catch (e) { const n = document.getElementById("bb-note"); if (n) n.textContent = e.message; }
+}
+
 function buildGeneralPane() {
   const pane = document.createElement("div");
   pane.id = "general-pane";
@@ -478,12 +564,17 @@ function initDrawer() {
   const telegramTab = document.createElement("button");
   telegramTab.id = "tab-telegram";
   telegramTab.type = "button";
+  const builderbot = buildBuilderBotPane();
+  const builderbotTab = document.createElement("button");
+  builderbotTab.id = "tab-builderbot";
+  builderbotTab.type = "button";
   const whatsapp = buildWhatsAppPane();
   const whatsappTab = document.createElement("button");
   whatsappTab.id = "tab-whatsapp";
   whatsappTab.type = "button";
   const extra = { "org-pane": [orgTab, org], "models-pane": [modelsTab, models],
                   "telegram-pane": [telegramTab, telegram],
+                  "builderbot-pane": [builderbotTab, builderbot],
                   "whatsapp-pane": [whatsappTab, whatsapp] };
   const generalTab = document.createElement("button");
   generalTab.id = "tab-general";
@@ -510,6 +601,7 @@ function initDrawer() {
   orgTab.onclick = () => { showPanel(org); syncOrg(); };
   modelsTab.onclick = () => { showPanel(models); syncModels(); };
   telegramTab.onclick = () => { showPanel(telegram); syncTelegram(); };
+  builderbotTab.onclick = () => { showPanel(builderbot); syncBuilderBot(); };
   whatsappTab.onclick = () => { showPanel(whatsapp); syncWhatsApp(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");

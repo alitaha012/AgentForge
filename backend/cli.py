@@ -1002,6 +1002,75 @@ def whatsapp_disconnect(ctx: click.Context, team: str) -> None:
     click.echo("Disconnected.")
 
 
+# -- builder bot (build and run teams from Telegram) ---
+
+@cli.group("builder-bot")
+def builder_bot() -> None:
+    """Build and run teams by chatting with a Telegram bot (one per account)."""
+
+
+@builder_bot.command("status")
+@click.pass_context
+def builder_bot_status(ctx: click.Context) -> None:
+    """Whether a bot is connected, and which chats are linked."""
+    api = _api(ctx)
+    data = api.call("GET", "/api/builder-bot")
+
+    def human(d):
+        if not d["configured"]:
+            click.echo("No bot connected. Use: builder-bot connect --token ...")
+            return
+        click.echo(f"Bot @{d['bot']} - {'on' if d['enabled'] else 'off'}"
+                   + (f" - last error: {d['error']}" if d["error"] else ""))
+        _table([[c["id"], c["name"]] for c in d["chats"]], ["chat", "name"])
+        if d["pairing"]:
+            click.echo("A pairing code is waiting to be used.")
+    _show(ctx, data, human)
+
+
+@builder_bot.command("connect")
+@click.option("--token", required=True, help="Bot token from @BotFather.")
+@click.pass_context
+def builder_bot_connect(ctx: click.Context, token: str) -> None:
+    """Connect a bot (it must not be a team's bot)."""
+    d = _api(ctx).call("PUT", "/api/builder-bot", {"token": token})
+    click.echo(f"Connected @{d['bot']}. Next: builder-bot pair")
+
+
+@builder_bot.command("pair")
+@click.pass_context
+def builder_bot_pair(ctx: click.Context) -> None:
+    """Make a one-time code; send '/start CODE' to the bot to link a chat."""
+    d = _api(ctx).call("POST", "/api/builder-bot/pair")
+    click.echo(f"Open @{d['bot']} in Telegram and send:  /start {d['code']}")
+    click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
+
+
+@builder_bot.command("unlink")
+@click.argument("chat", type=int)
+@click.pass_context
+def builder_bot_unlink(ctx: click.Context, chat: int) -> None:
+    """Remove one linked chat."""
+    _api(ctx).call("DELETE", f"/api/builder-bot/chats/{chat}")
+    click.echo("Unlinked.")
+
+
+@builder_bot.command("off")
+@click.pass_context
+def builder_bot_off(ctx: click.Context) -> None:
+    """Stop listening, keeping the bot and its linked chats."""
+    _api(ctx).call("POST", "/api/builder-bot/disable")
+    click.echo("The builder bot is off.")
+
+
+@builder_bot.command("disconnect")
+@click.pass_context
+def builder_bot_disconnect(ctx: click.Context) -> None:
+    """Forget the bot token and every linked chat."""
+    _api(ctx).call("DELETE", "/api/builder-bot")
+    click.echo("Disconnected.")
+
+
 
 # -- dify ---
 

@@ -82,3 +82,24 @@ Limits: text only (voice notes and images get a plain reply). WhatsApp only
 allows free-form replies within 24 hours of the person's last message, which a
 normal run stays well inside. The automated tests use a fake Meta, so try it with your own number
 before relying on it.
+
+## Build and run teams from Telegram (the builder bot)
+
+The Telegram bot above belongs to one team. This one belongs to your account
+and does what the web Build page does: you chat, it asks the interview
+questions, drafts the team, and creates it.
+
+1. Make a *separate* bot with @BotFather (a bot can only be used for one thing).
+2. Settings > Builder bot, or `agentforge builder-bot connect --token ...`.
+3. Link your chat: "Link a chat" (or `agentforge builder-bot pair`), then send
+   `/start CODE` to the bot. The code works once, for 15 minutes.
+4. Talk to it. Commands: `/spec` shows the draft, `/build` creates the team,
+   `/new` starts another, `/teams` lists your teams, `/run NAME TASK` gives a
+   team a task and sends the answer back, `/stop` unlinks the chat.
+
+It uses the same interview, checks and permissions as the web builder, so a
+team made here is an ordinary team (its toolsets are limited by your account's
+allowed toolsets). Only linked chats can use it; viewers of a shared team can
+see it but not `/run` it. Each linked chat keeps its own conversation. Text
+only: files and voice notes are not read yet, so attach files in the web
+builder.

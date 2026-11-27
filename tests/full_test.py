@@ -2640,6 +2640,181 @@ def test_whatsapp():
 
 
 
+def test_builder_bot():
+    section("23h. Telegram builder bot")
+    import sqlite3
+    from fastapi import HTTPException
+    from backend.features.channels import builder_bot as bb, telegram as tg
+    from backend.features.auth import repository as accounts
+    from backend.features.interview import repository as iv_repo, router as iv
+    from backend.features.runs import repository as runs_repo, scheduler
+    from backend.features.teams import repository as teams_repo
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.executescript("""CREATE TABLE builder_bot (
+      user_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,
+      chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
+      last_error TEXT DEFAULT '', updated REAL);
+    CREATE TABLE telegram_link (
+      team_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,
+      chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
+      last_error TEXT DEFAULT '', updated REAL);""")
+    TOKEN = "1234567890:" + "B" * 35
+    sent, fired, queue, chats_in, confirms = [], [], [], [], []
+    runs = {"r1": {"finished": 1, "status": "done", "answer": "Report ready."}}
+    teams = [{"id": "t1", "name": "Acme Ops", "role": "owner", "active": 1},
+             {"id": "t2", "name": "Viewer Co", "role": "viewer", "active": 1}]
+    spec = {"team_name": "Acme Ops", "main_agent": {"goal": "Run the weekly brief"},
+            "sub_agents": [{"name": "writer", "role": "Writes the brief"}]}
+    state = {"ready": False, "spec": None, "created": True, "chat_error": None}
+    sessions = {}
+
+    def fake(token, method, params=None, timeout=30):
+        if method == "getMe":
+            return {"username": "builder_bot"}
+        if method == "sendMessage":
+            sent.append((params["chat_id"], params["text"]))
+            return {}
+        if method == "getUpdates":
+            if queue and queue[0] == "boom":
+                raise tg.TelegramError("Telegram is down")
+            return [u for u in queue if u["update_id"] >= params["offset"]]
+        return {}
+
+    def fake_chat(body, user):
+        chats_in.append((body.session_id, body.message, user["id"]))
+        if state["chat_error"]:
+            raise HTTPException(503, state["chat_error"])
+        out = {"reply": "Who reads it?\n<progress>{\"filled\":{}}</progress>", "issues": [],
+               "spec": state["spec"], "ready": state["ready"]}
+        return out
+
+    def fake_confirm(sid, body, user):
+        confirms.append(sid)
+        if state["created"]:
+            return {"created": True, "team_id": "t9"}
+        return {"created": False, "issues": [{"level": "error", "message": "no agents"}]}
+
+    def fire(team, message, note, source="auto", **kw):
+        fired.append((team["id"], message, note, source))
+        return "r1"
+
+    def new_session(uid):
+        sid = "s%d" % (len(sessions) + 1)
+        sessions[sid] = uid
+        return sid
+
+    def upd(i, chat, text, kind="private"):
+        return {"update_id": i, "message": {"chat": {"id": chat, "type": kind, "first_name": "Sam"},
+                                            "from": {"first_name": "Sam"}, "text": text}}
+
+    real = (bb.DB, tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, teams_repo.list_teams,
+            teams_repo.get_team, accounts.get_user, iv_repo.create_session, iv_repo.session_owner,
+            iv_repo.latest_spec, iv.chat, iv.confirm)
+    bb.DB = tg.DB = mem
+    tg.transport, scheduler.fire_team = fake, fire
+    runs_repo.get_run = lambda rid, user_id=None: runs.get(rid)
+    teams_repo.list_teams = lambda uid=None: teams
+    teams_repo.get_team = lambda tid, user_id=None: next((t for t in teams if t["id"] == tid), None)
+    accounts.get_user = lambda uid: {"id": uid, "username": "ali"}
+    iv_repo.create_session = new_session
+    iv_repo.session_owner = lambda sid: sessions.get(sid)
+    iv_repo.latest_spec = lambda sid: {"spec": state["spec"]} if state["spec"] else None
+    iv.chat, iv.confirm = fake_chat, fake_confirm
+    try:
+        check("nothing is stored before connecting", bb.info("u1")["configured"], False)
+        bb.save_token("u1", TOKEN, "builder_bot")
+        i = bb.info("u1")
+        check("a connected bot is listed", (i["configured"], i["enabled"], i["bot"]), (True, True, "builder_bot"))
+        check("the token is never shown", TOKEN in str(i), False)
+        check("one bot cannot serve two accounts", (bb.token_in_use(TOKEN, "u2"), bb.token_in_use(TOKEN, "u1")), (True, False))
+        check("a team's bot check also sees the builder bot", tg.token_in_use(TOKEN), True)
+
+        link = lambda: bb.get("u1")
+        H = lambda i, chat, text, **kw: bb.handle_update(link(), upd(i, chat, text), **kw)
+        check("a stranger is turned away", H(1, 77, "build me a team"), "private")
+        check("and told the bot is private", "private" in sent[-1][1], True)
+        check("nothing reached the interview for a stranger", chats_in, [])
+        check("a guessed code does not work", H(2, 77, "/start 00000000"), "bad-code")
+        code = bb.new_pair_code("u1")
+        check("the code is stored hashed", code in str(dict(mem.execute("SELECT * FROM builder_bot").fetchone())), False)
+        check("the right code links the chat", H(3, 77, "/start " + code.lower()), "paired")
+        check("the chat is listed", bb.info("u1")["chats"], [{"id": 77, "name": "Sam"}])
+        check("a code works only once", H(4, 88, "/start " + code), "bad-code")
+        check("a group chat is ignored", bb.handle_update(link(), upd(5, 99, "hi", kind="group")), "ignored")
+
+        check("plain text goes to the interview", H(6, 77, "I want a weekly brief team"), "chat")
+        check("it is the same conversation owner", (chats_in[-1][1], chats_in[-1][2]), ("I want a weekly brief team", "u1"))
+        check("the progress block is hidden from the chat", ("progress" in sent[-1][1], sent[-1][1].startswith("Who reads it?")), (False, True))
+        sid1 = chats_in[-1][0]
+        H(7, 77, "the leadership team")
+        check("the next message continues the same session", chats_in[-1][0], sid1)
+        check("/spec before a draft says so", H(8, 77, "/spec"), "no-spec")
+        check("/build before a draft says so", H(9, 77, "/build"), "no-spec")
+
+        state.update(spec=spec, ready=True)
+        H(10, 77, "go ahead")
+        check("a drafted team is shown with how to build it", ("Acme Ops" in sent[-1][1], "/build" in sent[-1][1], "writer" in sent[-1][1]), (True, True, True))
+        check("/spec shows the draft", H(11, 77, "/spec"), "spec")
+        state["created"] = False
+        check("a team with errors is not built", H(12, 77, "/build"), "build-failed")
+        check("and the reason is given", "no agents" in sent[-1][1], True)
+        state["created"] = True
+        check("/build creates the team", H(13, 77, "/build"), "built")
+        check("it used the same session", confirms[-1], sid1)
+        check("and says how to run it", "/run Acme Ops" in sent[-1][1], True)
+        H(14, 77, "another idea")
+        check("after a build the next message starts a new session", chats_in[-1][0] != sid1, True)
+        state["chat_error"] = "model is down"
+        check("an interview failure is reported", H(15, 77, "hello"), "chat-failed")
+        check("and says why", "model is down" in sent[-1][1], True)
+        state["chat_error"] = None
+        check("/new forgets the conversation", H(16, 77, "/new"), "new")
+        H(17, 77, "fresh")
+        check("and the next message gets a new session", len({c[0] for c in chats_in}), 3)
+
+        check("/teams lists the teams", (H(18, 77, "/teams"), "Acme Ops" in sent[-1][1]), ("teams", True))
+        n = len(sent)
+        check("/run starts a team", H(19, 77, "/run acme ops Summarise today", wait=True), "run")
+        check("the run got the task", fired, [("t1", "Summarise today", "started from the Telegram builder bot", "manual")])
+        check("the chat gets the answer", sent[-1][1], "Report ready.")
+        check("/run without a task explains", H(20, 77, "/run Acme Ops"), "run-failed")
+        check("/run for an unknown team explains", H(21, 77, "/run Nope do it"), "run-failed")
+        check("a viewer cannot run a team", H(22, 77, "/run Viewer Co do it"), "run-failed")
+        check("nothing else was run", len(fired), 1)
+        check("help works", H(23, 77, "/help"), "help")
+        check("an unknown command is handled", H(24, 77, "/dance"), "help")
+        check("a sticker gets a plain reply", bb.handle_update(link(), {"update_id": 25, "message": {"chat": {"id": 77, "type": "private"}}}), "unsupported")
+
+        queue[:] = [upd(30, 77, "/help"), upd(31, 77, "/help")]
+        check("polling handles each new message", bb.poll_once("u1"), 2)
+        check("and remembers where it got to", link()["offset"], 32)
+        check("nothing is handled twice", bb.poll_once("u1"), 0)
+        queue[:] = ["boom"]
+        check("an outage is reported", _raises(lambda: bb.poll_once("u1"), tg.TelegramError), True)
+        check("and kept for the owner", "down" in bb.info("u1")["error"], True)
+        queue[:] = []
+        bb.poll_once("u1")
+        check("the problem clears once it works", bb.info("u1")["error"], "")
+        bb.set_enabled("u1", False)
+        queue[:] = [upd(40, 77, "/help")]
+        check("a switched-off bot is not polled", bb.poll_once("u1"), 0)
+        bb.set_enabled("u1", True)
+
+        check("/stop unlinks the chat", H(50, 77, "/stop"), "unlinked")
+        check("and the chat is turned away afterwards", H(51, 77, "hi"), "private")
+        check("the owner can unlink too", (bb.unlink_chat("u1", 1), bb.unlink_chat("u1", 77)), (False, False))
+        bb.save_token("u1", TOKEN, "builder_bot")
+        check("a new token starts clean", (bb.info("u1")["chats"], bb.get("u1")["offset"]), ([], 0))
+        bb.remove("u1")
+        check("disconnecting forgets everything", bb.get("u1"), None)
+    finally:
+        (bb.DB, tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, teams_repo.list_teams,
+         teams_repo.get_team, accounts.get_user, iv_repo.create_session, iv_repo.session_owner,
+         iv_repo.latest_spec, iv.chat, iv.confirm) = real
+
+
+
 def _raises(fn, exc=Exception):
     try:
         fn()
@@ -6887,8 +7062,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("turning on a bot that is not there is refused", ali.call(f"/api/teams/{team_id}/telegram/enable", method="POST")[1], 400)
 
 
-    section("5c2. Audit log and company roles")
-    ev = ali.call("/api/audit?limit=200")[0].get("events", [])
     section("5c7. WhatsApp")
     w0, code = ali.call(f"/api/teams/{team_id}/whatsapp")
     check("a team starts with no number", (code, w0["configured"], w0["numbers"]), (200, False, []))
@@ -6900,6 +7073,18 @@ def run_all(base: str, tmp: Path, args) -> None:
 
     acts = {e["action"] for e in ev}
     check("changes are recorded", len(ev) > 0, True)
+    section("5c8. Telegram builder bot")
+    b0, code = ali.call("/api/builder-bot")
+    check("an account starts with no builder bot", (code, b0["configured"], b0["chats"]), (200, False, []))
+    check("a junk token is refused", ali.call("/api/builder-bot", method="PUT", body={"token": "junk"})[1], 400)
+    check("pairing needs a bot first", ali.call("/api/builder-bot/pair", method="POST")[1], 400)
+    check("turning on a bot that is not there is refused", ali.call("/api/builder-bot/enable", method="POST")[1], 400)
+    check("it needs a sign-in", Client(base).call("/api/builder-bot")[1], 401)
+    check("accounts do not share a builder bot", stranger.call("/api/builder-bot")[0]["configured"], False)
+
+
+    section("5c2. Audit log and company roles")
+    ev = ali.call("/api/audit?limit=200")[0].get("events", [])
     check("a run start is recorded", "run.start" in acts, True, str(sorted(acts)))
     check("an agent edit is recorded", "agent.edit" in acts, True)
     check("an agent clone is recorded", "agent.clone" in acts, True)
@@ -7094,6 +7279,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_cancellation_api()
     test_usage_tracking_api()
     test_whatsapp()
+    test_builder_bot()
     test_notes_scoping_api()
     test_scheduled_runs_api()
     test_webhook_api()
