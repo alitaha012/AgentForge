@@ -2651,6 +2651,8 @@ def test_builder_bot():
     from backend.features.teams import repository as teams_repo
     mem = sqlite3.connect(":memory:", check_same_thread=False)
     mem.row_factory = sqlite3.Row
+    import json as _j, re
+    _json_loads = _j.loads
     mem.executescript("""CREATE TABLE builder_bot (
       user_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,
       chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
@@ -2669,11 +2671,23 @@ def test_builder_bot():
     state = {"ready": False, "spec": None, "created": True, "chat_error": None}
     sessions = {}
 
+    NEWTOKEN = "9876543210:" + "N" * 35
+    can_create = {"on": False}
+    extra_calls = []
+
     def fake(token, method, params=None, timeout=30):
         if method == "getMe":
-            return {"username": "builder_bot"}
+            if token == NEWTOKEN:
+                return {"username": "acme_ops_bot"}
+            return {"username": "builder_bot", "can_manage_bots": can_create["on"]}
         if method == "sendMessage":
             sent.append((params["chat_id"], params["text"]))
+            return {}
+        if method == "getManagedBotToken":
+            extra_calls.append((method, params))
+            return NEWTOKEN
+        if method in ("setMyCommands", "setMyDescription"):
+            extra_calls.append((method, token))
             return {}
         if method == "getUpdates":
             if queue and queue[0] == "boom":
@@ -2692,7 +2706,7 @@ def test_builder_bot():
     def fake_confirm(sid, body, user):
         confirms.append(sid)
         if state["created"]:
-            return {"created": True, "team_id": "t9"}
+            return {"created": True, "team_id": "t1"}
         return {"created": False, "issues": [{"level": "error", "message": "no agents"}]}
 
     def fire(team, message, note, source="auto", **kw):
@@ -2763,6 +2777,33 @@ def test_builder_bot():
         check("/build creates the team", H(13, 77, "/build"), "built")
         check("it used the same session", confirms[-1], sid1)
         check("and says how to run it", "/run Acme Ops" in sent[-1][1], True)
+        check("and offers its own bot", "Telegram bot just for this team" in sent[-1][1], True)
+
+        check("yes without Bot Management Mode explains the setup", H(60, 77, "Yes"), "bot-needs-setup")
+        check("and names the bot to set up", ("@builder_bot" in sent[-1][1], "BotFather" in sent[-1][1]), (True, True))
+        can_create["on"] = True
+        check("/bot offers a creation link", H(61, 77, "/bot Acme Ops"), "bot-link")
+        check("the link names the manager bot and a suggested username",
+              bool(re.search(r"https://t\.me/newbot/builder_bot/acme_ops_[0-9a-f]{4}_bot\?name=Acme\+Ops", sent[-1][1])), True)
+        check("a username fits Telegram's rules", bool(re.fullmatch(r"[a-z0-9_]{5,32}", bb._username_for("Acme Ops!! " * 5))), True)
+        check("only the owner may give a bot", H(62, 77, "/bot Viewer Co"), "bot-failed")
+        check("an unknown team is explained", H(63, 77, "/bot Nope"), "bot-failed")
+        check("a bot made by someone else is ignored", bb.handle_update(link(), {"update_id": 64, "managed_bot": {"user": {"id": 999}, "bot": {"id": 5, "username": "x_bot"}}}), "bot-ignored")
+        check("nothing was fetched for them", extra_calls, [])
+        check("the owner's confirmation connects the bot",
+              bb.handle_update(link(), {"update_id": 65, "managed_bot": {"user": {"id": 77}, "bot": {"id": 555, "username": "acme_ops_bot"}}}), "bot-created")
+        check("the token was asked for the new bot", extra_calls[0], ("getManagedBotToken", {"user_id": 555}))
+        check("the bot got commands and a description", [c[0] for c in extra_calls[1:]], ["setMyCommands", "setMyDescription"])
+        row = dict(mem.execute("SELECT * FROM telegram_link WHERE team_id='t1'").fetchone())
+        check("the team now has that bot", (row["token"], row["bot"], row["enabled"]), (NEWTOKEN, "acme_ops_bot", 1))
+        check("the owner's chat is already linked to it", _json_loads(row["chats"]), [{"id": 77, "name": "Sam"}])
+        check("the owner is told the bot's name", "@acme_ops_bot" in sent[-1][1], True)
+        check("the token is never sent to the chat", any(NEWTOKEN in t for _, t in sent), False)
+        check("the offer is used up", bb.handle_update(link(), {"update_id": 66, "managed_bot": {"user": {"id": 77}, "bot": {"id": 556, "username": "again_bot"}}}), "bot-ignored")
+        H(67, 77, "/bot Acme Ops")
+        check("a plain no declines the offer", H(68, 77, "No"), "bot-declined")
+        check("and says how to ask later", "/bot Acme Ops" in sent[-1][1], True)
+        can_create["on"] = False
         H(14, 77, "another idea")
         check("after a build the next message starts a new session", chats_in[-1][0] != sid1, True)
         state["chat_error"] = "model is down"
@@ -7071,8 +7112,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the webhook is not open to a guess", Client(base).call(f"/api/whatsapp/{team_id}/webhook", method="POST", body={})[1], 404)
 
 
-    acts = {e["action"] for e in ev}
-    check("changes are recorded", len(ev) > 0, True)
     section("5c8. Telegram builder bot")
     b0, code = ali.call("/api/builder-bot")
     check("an account starts with no builder bot", (code, b0["configured"], b0["chats"]), (200, False, []))
@@ -7085,6 +7124,8 @@ def run_all(base: str, tmp: Path, args) -> None:
 
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
+    acts = {e["action"] for e in ev}
+    check("changes are recorded", len(ev) > 0, True)
     check("a run start is recorded", "run.start" in acts, True, str(sorted(acts)))
     check("an agent edit is recorded", "agent.edit" in acts, True)
     check("an agent clone is recorded", "agent.clone" in acts, True)
@@ -7276,10 +7317,10 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_memory_scopes()
     test_model_selection()
     test_telegram()
-    test_cancellation_api()
-    test_usage_tracking_api()
     test_whatsapp()
     test_builder_bot()
+    test_cancellation_api()
+    test_usage_tracking_api()
     test_notes_scoping_api()
     test_scheduled_runs_api()
     test_webhook_api()

@@ -451,7 +451,7 @@ function buildBuilderBotPane() {
   pane.hidden = true;
   pane.innerHTML = `
     <div id="bb-connect">
-      <p class="hint">Chat with a Telegram bot to describe a team, build it and run it. Create a separate bot with @BotFather (not a team's bot) and paste its token here.</p>
+      <p class="hint">Chat with a Telegram bot to describe a team, build it and run it. Create a separate bot with @BotFather (not a team's bot) and paste its token here. To let it make a bot for each new team, also switch on Bot Management Mode for it in @BotFather.</p>
       <div class="row">
         <input type="password" id="bb-token" placeholder="Bot token" autocomplete="off" />
         <button type="button" class="ghost" id="bb-save">Connect</button>

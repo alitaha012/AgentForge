@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import urllib.parse
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -35,6 +36,9 @@ PAIR_TTL_S = 15 * 60
 MAX_CHATS = 5
 MAX_TASK_CHARS = 4000
 _PROGRESS = re.compile(r"<progress>.*?</progress>", re.S)
+OFFER_TTL_S = 30 * 60
+_YES = {"yes", "y", "yeah", "yep", "ok", "okay", "sure", "please", "create", "do it", "نعم", "اي", "ايوا", "أيوة", "اه"}
+_NO = {"no", "n", "nope", "not now", "later", "skip", "لا", "لاحقا", "مش هلق"}
 
 _THREADS: Dict[str, threading.Thread] = {}
 _TLOCK = threading.Lock()
@@ -146,14 +150,18 @@ def _typing(link: Dict[str, Any], chat_id: int) -> None:
         pass
 
 
-def _set_session(user_id: str, chat_id: int, session: Optional[str]) -> None:
+def _set_chat(user_id: str, chat_id: int, **fields: Any) -> None:
     link = get(user_id)
     if not link:
         return
     for c in link["chats"]:
         if c["id"] == chat_id:
-            c["session"] = session
+            c.update(fields)
     _write_chats(user_id, link["chats"])
+
+
+def _set_session(user_id: str, chat_id: int, session: Optional[str]) -> None:
+    _set_chat(user_id, chat_id, session=session)
 
 
 def _session_for(user: dict, link: Dict[str, Any], chat: dict) -> str:
@@ -194,7 +202,87 @@ HELP = ("I help you build and run agent teams.\n"
         "/new    start over with another team\n"
         "/teams  list your teams\n"
         "/run NAME TASK  give a team a task\n"
+        "/bot NAME  give a team its own Telegram bot\n"
         "/stop   unlink this chat")
+
+
+# ---- giving a team its own bot (Telegram "managed bots") --------------------
+
+def _username_for(team_name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", (team_name or "").lower()).strip("_")[:18] or "team"
+    return f"{slug}_{secrets.token_hex(2)}_bot"
+
+
+def _can_create_bots(link: Dict[str, Any]) -> bool:
+    try:
+        me = tg._call(link["token"], "getMe", timeout=15) or {}
+    except tg.TelegramError:
+        return False
+    return bool(me.get("can_manage_bots"))
+
+
+def _offer_bot(link, user, chat_id, team_id: str, team_name: str) -> str:
+    """Ask the owner to confirm creating a bot for this team (one tap)."""
+    manager = link.get("bot") or ""
+    if not _can_create_bots(link):
+        _say(link, chat_id, "I can create a Telegram bot for this team, but first turn on "
+             f"Bot Management Mode for @{manager} in @BotFather. Then send /bot {team_name}.")
+        _set_chat(user["id"], chat_id, offer=None)
+        return "bot-needs-setup"
+    username = _username_for(team_name)
+    url = (f"https://t.me/newbot/{manager}/{username}?"
+           + urllib.parse.urlencode({"name": (team_name or "Team")[:64]}))
+    _set_chat(user["id"], chat_id, offer={"team_id": team_id, "team": team_name,
+                                          "expires": time.time() + OFFER_TTL_S})
+    _say(link, chat_id, f"Tap to create the bot for {team_name}, then confirm in Telegram "
+         f"(you can change its name there):\n{url}\n\n"
+         "I will connect it to the team and tell you when it is ready.")
+    return "bot-link"
+
+
+def _pending_offer(chat: dict) -> Optional[dict]:
+    o = chat.get("offer")
+    return o if o and (o.get("expires") or 0) > time.time() else None
+
+
+def _managed(link: Dict[str, Any], mb: Dict[str, Any]) -> str:
+    """Telegram says a bot was created for us to manage."""
+    from ..teams import repository as teams_repo
+    owner_tg = (mb.get("user") or {}).get("id")
+    new = mb.get("bot") or {}
+    chat = next((c for c in link["chats"] if c["id"] == owner_tg), None)
+    offer = _pending_offer(chat) if chat else None
+    if not offer or not new.get("id"):
+        return "bot-ignored"        # not something this account asked for
+    user_id = link["user_id"]
+    team = teams_repo.get_team(offer["team_id"], user_id)
+    if not team or team.get("role", "owner") != "owner":
+        _say(link, owner_tg, "That team is gone, so I did not connect the new bot.")
+        _set_chat(user_id, owner_tg, offer=None)
+        return "bot-failed"
+    try:
+        token = tg._call(link["token"], "getManagedBotToken", {"user_id": new["id"]}, timeout=20)
+        username = tg.verify_token(token)
+    except tg.TelegramError as e:
+        _say(link, owner_tg, f"The bot was created but I could not take it over: {e}")
+        return "bot-failed"
+    if tg.token_in_use(token, offer["team_id"]):
+        _say(link, owner_tg, "That bot is already used by something else.")
+        return "bot-failed"
+    tg.save_token(offer["team_id"], token, username)
+    tg._write_chats(offer["team_id"], [{"id": owner_tg, "name": chat.get("name") or str(owner_tg)}])
+    for method, params in (
+            ("setMyCommands", {"commands": [{"command": "status", "description": "Last run of this team"},
+                                            {"command": "stop", "description": "Unlink this chat"}]}),
+            ("setMyDescription", {"description": f"Give tasks to {offer['team']}. Send a message and the team gets to work."})):
+        try:
+            tg._call(token, method, params, timeout=15)
+        except tg.TelegramError:
+            pass
+    _set_chat(user_id, owner_tg, offer=None)
+    _say(link, owner_tg, f"Ready: @{username} is now {offer['team']}'s bot, and this chat is linked to it. "
+         "Open it and send a task.")
+    return "bot-created"
 
 
 # ---- one incoming message ------------------------------------------------
@@ -204,6 +292,8 @@ def handle_update(link: Dict[str, Any], update: Dict[str, Any], wait: bool = Fal
     unlinked, new, spec, no-spec, built, build-failed, teams, run, run-failed,
     chat, chat-failed, unsupported."""
     from ..auth import repository as accounts
+    if update.get("managed_bot"):
+        return _managed(link, update["managed_bot"])
     msg = update.get("message") or update.get("edited_message") or {}
     chat_obj = msg.get("chat") or {}
     chat_id = chat_obj.get("id")
@@ -248,7 +338,7 @@ def handle_update(link: Dict[str, Any], update: Dict[str, Any], wait: bool = Fal
         _say(link, chat_id, "Unlinked. Send /start with a new code to link again.")
         return "unlinked"
     if cmd == "/new":
-        _set_session(user_id, chat_id, None)
+        _set_chat(user_id, chat_id, session=None, offer=None)
         _say(link, chat_id, "Fresh start. What should the new team do?")
         return "new"
     if cmd == "/teams":
@@ -260,6 +350,23 @@ def handle_update(link: Dict[str, Any], update: Dict[str, Any], wait: bool = Fal
         return "teams"
     if cmd == "/run":
         return _run(link, user, chat_id, text, wait)
+    if cmd == "/bot":
+        from ..teams import repository as teams_repo
+        t = _find_team(user_id, text[4:].strip())
+        if not t:
+            _say(link, chat_id, "Say it like this: /bot TEAMNAME. /teams lists your teams.")
+            return "bot-failed"
+        if t.get("role") != "owner":
+            _say(link, chat_id, "Only a team's owner can give it a bot.")
+            return "bot-failed"
+        return _offer_bot(link, user, chat_id, t["id"], t["name"])
+    offer = _pending_offer(chat)
+    if offer and low.strip(" .!") in _YES:
+        return _offer_bot(link, user, chat_id, offer["team_id"], offer["team"])
+    if offer and low.strip(" .!") in _NO:
+        _set_chat(user_id, chat_id, offer=None)
+        _say(link, chat_id, f"Okay. Send /bot {offer['team']} any time to give it a bot.")
+        return "bot-declined"
     if cmd in ("/spec", "/build"):
         from ..interview import repository as iv_repo
         sid = chat.get("session")
@@ -325,9 +432,11 @@ def _build(link, user, chat_id, sid) -> str:
     from ..interview import repository as iv_repo
     spec = (iv_repo.latest_spec(sid) or {}).get("spec") or {}
     name = spec.get("team_name") or "The team"
-    _set_session(user["id"], chat_id, None)
-    _say(link, chat_id, f"Created {name}. Send /run {name} followed by a task to try it, "
-         "or tell me about another team.")
+    _set_chat(user["id"], chat_id, session=None, offer={
+        "team_id": out.get("team_id"), "team": name, "expires": time.time() + OFFER_TTL_S})
+    _say(link, chat_id, f"Created {name}. Send /run {name} followed by a task to try it.\n\n"
+         "Do you also want a Telegram bot just for this team, so you can give it tasks from its own chat? "
+         "Reply yes or no.")
     return "built"
 
 
@@ -373,7 +482,7 @@ def poll_once(user_id: str, wait_s: int = 0, wait: bool = False) -> int:
     try:
         updates = tg._call(link["token"], "getUpdates",
                            {"offset": link.get("offset") or 0, "timeout": wait_s,
-                            "allowed_updates": ["message"]}, timeout=wait_s + 15) or []
+                            "allowed_updates": ["message", "managed_bot"]}, timeout=wait_s + 15) or []
     except tg.TelegramError as e:
         _set(user_id, last_error=str(e)[:200])
         raise

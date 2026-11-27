@@ -103,3 +103,17 @@ allowed toolsets). Only linked chats can use it; viewers of a shared team can
 see it but not `/run` it. Each linked chat keeps its own conversation. Text
 only: files and voice notes are not read yet, so attach files in the web
 builder.
+
+### A bot for each new team
+
+After `/build` the bot asks whether you want a Telegram bot just for the new
+team (you can also send `/bot TEAMNAME` for an existing team). Say yes and it
+sends a link; tap it and confirm "Create" once in Telegram (Telegram always
+asks the owner to confirm). The builder bot then receives the new bot's token
+from Telegram, connects it to the team, links your chat to it, and tells you
+its name. From then on you give that team tasks in the new bot's own chat.
+
+This uses Telegram's managed bots (Bot API 9.6, April 2026). One-time setup:
+in @BotFather switch on **Bot Management Mode** for the builder bot. If it is
+off, the bot tells you so. Telegram limits how many bots one person can own;
+if you hit it, the creation screen says so. Tokens are never sent to the chat.
