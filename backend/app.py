@@ -15,7 +15,6 @@ from .features.mcp.router import router as mcp_router
 from .features.models.router import router as models_router
 from .features.channels.router import router as channels_router
 from .features.channels.livekit_router import router as livekit_router
-from .features.channels.router_whatsapp import router as whatsapp_hook_router, mgmt as whatsapp_router
 from .features.channels import telegram as telegram_channel
 from .features.channels import builder_bot as builder_bot_channel
 from .features.channels.builder_router import router as builder_bot_router
@@ -80,7 +79,7 @@ def create_app() -> FastAPI:
               teams_router, agents_router, webhook_router, runs_router,
               workspace_router, voice_router, mcp_router, memory_router,
               knowledge_router, audit_router, models_router, channels_router, livekit_router,
-              whatsapp_hook_router, whatsapp_router, builder_bot_router):
+              builder_bot_router):
         app.include_router(r)
 
     if FRONTEND_DIR.is_dir():

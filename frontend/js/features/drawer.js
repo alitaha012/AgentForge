@@ -27,8 +27,6 @@ const DRAWER_PANES = [
     sub: "Give tasks to this team from a Telegram chat" },
   { pop: "builderbot-pane", tab: "tab-builderbot", label: "Builder bot",
     sub: "Chat with a Telegram bot to build and run teams (works for your whole account)" },
-  { pop: "whatsapp-pane",  tab: "tab-whatsapp",   label: "WhatsApp",
-    sub: "Give tasks to this team from a WhatsApp chat" },
   { pop: "models-pane",    tab: "tab-models",     label: "Models",
     sub: "Which model each agent runs on, and what it costs" },
   { pop: "org-pane",       tab: "tab-org",        label: "Org chart",
@@ -361,98 +359,6 @@ async function syncTelegram() {
   catch (e) { const n = document.getElementById("tg-note"); if (n) n.textContent = e.message; }
 }
 
-function buildWhatsAppPane() {
-  const pane = document.createElement("div");
-  pane.id = "whatsapp-pane";
-  pane.className = "pane telegram-pane";
-  pane.hidden = true;
-  pane.innerHTML = `
-    <div id="wa-connect">
-      <p class="hint">Use a WhatsApp Business number from the Meta developer console. Paste its phone number id, access token and app secret.</p>
-      <div class="row"><input type="text" id="wa-phone" placeholder="Phone number id" autocomplete="off" /></div>
-      <div class="row"><input type="password" id="wa-token" placeholder="Access token" autocomplete="off" /></div>
-      <div class="row">
-        <input type="password" id="wa-secret" placeholder="App secret" autocomplete="off" />
-        <button type="button" class="ghost" id="wa-save">Connect</button>
-      </div>
-    </div>
-    <div id="wa-linked" hidden>
-      <p id="wa-state"></p>
-      <p class="hint">In Meta's console set the webhook to this address, with this verify token, and subscribe to messages.</p>
-      <p id="wa-hook"></p>
-      <ul class="share-list" id="wa-numbers"></ul>
-      <p class="hint" id="wa-code" role="status"></p>
-      <div class="row">
-        <button type="button" class="ghost" id="wa-pair">Link a phone</button>
-        <button type="button" class="ghost" id="wa-toggle"></button>
-        <button type="button" class="ghost" id="wa-drop">Disconnect</button>
-      </div>
-    </div>
-    <p class="hint" id="wa-note" role="status"></p>`;
-  const note = pane.querySelector("#wa-note");
-  const go = async (path, opt = {}) => {
-    if (!activeTeam) return null;
-    note.textContent = "";
-    try {
-      const r = await api(`/api/teams/${activeTeam}/whatsapp${path}`, opt);
-      return await r.json();
-    } catch (e) { note.textContent = e.message || "That did not work."; return null; }
-  };
-  const json = body => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  pane.querySelector("#wa-save").onclick = async () => {
-    const phone_id = pane.querySelector("#wa-phone").value.trim();
-    const token = pane.querySelector("#wa-token").value.trim();
-    const app_secret = pane.querySelector("#wa-secret").value.trim();
-    if (!phone_id || !token || !app_secret) { note.textContent = "Fill in all three fields first."; return; }
-    const d = await go("", { method: "PUT", ...json({ phone_id, token, app_secret }) });
-    if (d) { for (const id of ["wa-phone", "wa-token", "wa-secret"]) pane.querySelector("#" + id).value = ""; renderWhatsApp(d); }
-  };
-  pane.querySelector("#wa-pair").onclick = async () => {
-    const d = await go("/pair", { method: "POST" });
-    if (d) pane.querySelector("#wa-code").textContent =
-      `From the phone to link, message ${d.number} and send: link ${d.code}  (works once, for ${Math.round(d.expires_in / 60)} minutes)`;
-  };
-  pane.querySelector("#wa-toggle").onclick = async e => {
-    const d = await go(e.target.dataset.on === "1" ? "/disable" : "/enable", { method: "POST" });
-    if (d) renderWhatsApp(d);
-  };
-  pane.querySelector("#wa-drop").onclick = async () => {
-    const d = await go("", { method: "DELETE" });
-    if (d) { pane.querySelector("#wa-code").textContent = ""; renderWhatsApp(d); }
-  };
-  pane.querySelector("#wa-numbers").onclick = async e => {
-    const id = e.target.dataset && e.target.dataset.number;
-    if (!id) return;
-    const d = await go(`/numbers/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (d) renderWhatsApp(d);
-  };
-  return pane;
-}
-
-function renderWhatsApp(d) {
-  const $ = id => document.getElementById(id);
-  if (!$("wa-connect")) return;
-  $("wa-connect").hidden = !!d.configured;
-  $("wa-linked").hidden = !d.configured;
-  if (!d.configured) return;
-  $("wa-state").textContent = `${d.number} is ${d.enabled ? "answering" : "off"}.`
-    + (d.error ? ` Last problem: ${d.error}` : "");
-  $("wa-hook").innerHTML = `Webhook: <code>${esc(d.webhook_url)}</code><br>Verify token: <code>${esc(d.verify_token)}</code>`;
-  $("wa-numbers").innerHTML = d.numbers.length
-    ? d.numbers.map(n => `<li>${esc(n.name)}
-        <button type="button" class="ghost" data-number="${esc(String(n.id))}">Unlink</button></li>`).join("")
-    : `<li class="hint">No phone is linked yet.</li>`;
-  const t = $("wa-toggle");
-  t.textContent = d.enabled ? "Turn off" : "Turn on";
-  t.dataset.on = d.enabled ? "1" : "0";
-}
-
-async function syncWhatsApp() {
-  if (!activeTeam || !document.getElementById("wa-connect")) return;
-  try { renderWhatsApp(await (await api(`/api/teams/${activeTeam}/whatsapp`)).json()); }
-  catch (e) { const n = document.getElementById("wa-note"); if (n) n.textContent = e.message; }
-}
-
 function buildBuilderBotPane() {
   const pane = document.createElement("div");
   pane.id = "builderbot-pane";
@@ -577,14 +483,9 @@ function initDrawer() {
   const builderbotTab = document.createElement("button");
   builderbotTab.id = "tab-builderbot";
   builderbotTab.type = "button";
-  const whatsapp = buildWhatsAppPane();
-  const whatsappTab = document.createElement("button");
-  whatsappTab.id = "tab-whatsapp";
-  whatsappTab.type = "button";
   const extra = { "org-pane": [orgTab, org], "models-pane": [modelsTab, models],
                   "telegram-pane": [telegramTab, telegram],
-                  "builderbot-pane": [builderbotTab, builderbot],
-                  "whatsapp-pane": [whatsappTab, whatsapp] };
+                  "builderbot-pane": [builderbotTab, builderbot] };
   const generalTab = document.createElement("button");
   generalTab.id = "tab-general";
   generalTab.type = "button";
@@ -611,7 +512,6 @@ function initDrawer() {
   modelsTab.onclick = () => { showPanel(models); syncModels(); };
   telegramTab.onclick = () => { showPanel(telegram); syncTelegram(); };
   builderbotTab.onclick = () => { showPanel(builderbot); syncBuilderBot(); };
-  whatsappTab.onclick = () => { showPanel(whatsapp); syncWhatsApp(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");
   if (gear) gear.onclick = toggleDrawer;

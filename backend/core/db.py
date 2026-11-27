@@ -41,12 +41,6 @@ CREATE TABLE IF NOT EXISTS telegram_link (
   chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
   last_error TEXT DEFAULT '', updated REAL
 );
--- One WhatsApp number per team (Meta Cloud API): credentials, linked numbers.
-CREATE TABLE IF NOT EXISTS whatsapp_link (
-  team_id TEXT PRIMARY KEY, phone_id TEXT NOT NULL, token TEXT NOT NULL, app_secret TEXT NOT NULL,
-  verify_token TEXT NOT NULL, display TEXT, enabled INTEGER DEFAULT 1, numbers TEXT DEFAULT '[]',
-  seen TEXT DEFAULT '[]', pair_hash TEXT, pair_expires REAL, last_error TEXT DEFAULT '', updated REAL
-);
 -- One Telegram "builder" bot per account: chat to build and run teams.
 CREATE TABLE IF NOT EXISTS builder_bot (
   user_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,
