@@ -1178,6 +1178,26 @@ def dify_app(ctx: click.Context, name: str, url: str, key: str) -> None:
                    "(switch it on, then give it to an agent).")
 
 
+@dify.command("kb")
+@click.argument("name")
+@click.option("--url", required=True, help="Dify API address, e.g. http://localhost/v1")
+@click.option("--dataset", required=True, help="The knowledge base id (a UUID).")
+@click.option("--key", required=True, help="A Dify knowledge-base API key (not an app key).")
+@click.pass_context
+def dify_kb(ctx: click.Context, name: str, url: str, dataset: str, key: str) -> None:
+    """Connect a Dify knowledge base; agents get a `search` tool that returns
+    the best matching passages with their document names."""
+    api = _api(ctx)
+    d = api.call("POST", "/api/mcp/servers",
+                 {"name": name, "url": url, "kind": "dify_kb",
+                  "dataset_id": dataset, "header_value": key})
+    if d.get("last_error"):
+        click.echo(f"Saved, but: {d['last_error']}")
+    else:
+        click.echo(f"Connected {d['name']}. Tool: {d['tools'][0]['full_name']} "
+                   "(give it to an agent in Team settings > Connectors).")
+
+
 
 # -- livekit ---
 

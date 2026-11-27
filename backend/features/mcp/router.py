@@ -13,6 +13,7 @@ from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from . import repository as repo
 from . import dify as dify_app
+from . import dify_kb
 from . import service
 from .client import McpError, check_url
 
@@ -34,13 +35,15 @@ class ServerIn(BaseModel):
     header_value: Optional[str] = Field(None, max_length=2000)
     # "mcp" for a tool server, "dify" for a Dify app (url = its API address,
     # header_value = the app key).
-    kind: str = Field("mcp", pattern="^(mcp|dify)$")
+    kind: str = Field("mcp", pattern="^(mcp|dify|dify_kb)$")
+    # For a Dify knowledge base: its id (url = the API address).
+    dataset_id: str = Field("", max_length=64)
 
 
 def _dify_key(body: "ServerIn") -> "ServerIn":
     """For a Dify app the key travels as Authorization: Bearer <key>; accept
     the bare key as Dify shows it."""
-    if body.kind == "dify":
+    if body.kind in ("dify", "dify_kb"):
         body.header_name = "Authorization"
         v = (body.header_value or "").strip()
         if v and not v.lower().startswith("bearer "):
@@ -64,6 +67,20 @@ def _check(url: str, header_name: str, header_value: Optional[str]) -> None:
     if header_value and not header_name:
         raise HTTPException(400, "Say which header carries the credential "
                                  "(usually Authorization).")
+
+
+def _kb_address(body: "ServerIn") -> "ServerIn":
+    """A knowledge base is stored as <api address>/datasets/<id>."""
+    if body.kind != "dify_kb":
+        return body
+    if body.dataset_id:
+        try:
+            body.url = dify_kb.compose_url(body.url, body.dataset_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    elif not dify_kb.has_dataset(body.url):
+        raise HTTPException(400, "Give the knowledge base id.")
+    return body
 
 
 def _own(sid: str, user: dict) -> Dict[str, Any]:
@@ -101,6 +118,9 @@ def add_server(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, 
     body = _dify_key(body)
     if body.kind == "dify" and not body.header_value:
         raise HTTPException(400, "Paste the Dify app key.")
+    if body.kind == "dify_kb" and not body.header_value:
+        raise HTTPException(400, "Paste the Dify knowledge-base key.")
+    body = _kb_address(body)
     name = repo.slug(body.name or "")
     if not repo.NAME_RE.match(name):
         raise HTTPException(400, "Give it a short name using letters, numbers "
@@ -121,7 +141,7 @@ def edit_server(sid: str, body: ServerIn,
                 user: dict = Depends(current_user)) -> Dict[str, Any]:
     cur = _own(sid, user)
     body.kind = cur["kind"]
-    body = _dify_key(body)
+    body = _kb_address(_dify_key(body))
     _check(body.url, body.header_name, body.header_value)
     repo.update(sid, body.url.strip(), body.header_name, body.header_value)
     service.refresh(repo.get_server(user["id"], sid))

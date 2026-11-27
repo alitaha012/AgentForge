@@ -34,6 +34,22 @@ What it does:
 - Failures are explained: wrong key type, an unpublished app, a wrong address, an unreachable Dify.
 - A Dify on your own machine or network needs `AGENTFORGE_MCP_ALLOW_PRIVATE=1` in AgentForge's environment, as for any local tool server. If AgentForge itself runs in Docker, use `http://host.docker.internal/v1`.
 
+## A team searches a Dify knowledge base
+
+If your documents already live in a Dify knowledge base (with its chunking, embeddings and reranking), agents can search it directly instead of re-uploading the files.
+
+1. In Dify open the knowledge base and turn on its **API access**. Make a **knowledge-base API key** (this is a different key from an app key). Copy the knowledge base's id from its address or its API page.
+2. Connect it: `agentforge dify kb docs --url http://localhost/v1 --dataset <id> --key <key>`, or in Connectors tick **This is a Dify knowledge base** and fill in the id.
+3. The connector gives one tool, `mcp__docs__search`. It only reads, so it starts switched on; give it to the agents that should use it (Team settings, Connectors).
+
+An agent calls it with `{"query": "..."}` (up to 250 characters) and optionally `top_k` (1 to 10, default 4). It gets back numbered passages, each with its **document name and score**, so the agent can say where an answer came from. AgentForge sends no search settings, so the knowledge base's own configuration in Dify (search method, reranking, score threshold) decides what is returned. Results are handed to the agent as data, never as instructions.
+
+If the check fails the connector says why: a wrong key type, an unknown id, API access switched off, or an index still being built.
+
+### Dify app over MCP, or the Dify app connector?
+
+Dify can also publish an app as an MCP server (the app's Access Point tab). AgentForge's MCP connectors can talk to it. Use the **Dify app connector** above when you need the app's named inputs, conversation ids, streaming and plain-language errors; try the MCP route when you want one protocol for everything. Only the Dify app connector has been tested here.
+
 ## Talk to a team by voice (LiveKit)
 
 ```

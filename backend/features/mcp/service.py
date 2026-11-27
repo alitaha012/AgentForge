@@ -15,7 +15,7 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..auth import repository as auth_repo
-from . import dify
+from . import dify, dify_kb
 from . import repository as repo
 from .client import McpError, Session
 
@@ -44,6 +44,8 @@ def refresh(server: Dict[str, Any]) -> str:
     try:
         if server.get("kind") == "dify":
             tools = dify.refresh_tools(server)
+        elif server.get("kind") == "dify_kb":
+            tools = dify_kb.refresh_tools(server)
         else:
             with Session(server["url"], _headers(server)) as s:
                 tools = s.list_tools()
@@ -127,6 +129,8 @@ def call(user_id: str, name: str, arg: str) -> str:
     try:
         if server.get("kind") == "dify":
             text = dify.call(server, args)
+        elif server.get("kind") == "dify_kb":
+            text = dify_kb.call(server, args)
         else:
             with Session(server["url"], _headers(server)) as s:
                 text = s.call_tool(tool["name"], args)

@@ -11,7 +11,7 @@ function check(what, got, want) {
 
 const html = `<!doctype html><button id="btn-connectors"></button>
 <div id="connectors-pop" hidden><div id="cn-list"></div><span id="cn-note"></span>
-<input id="cn-name"><input id="cn-url"><input id="cn-header"><input id="cn-secret" type="password"><input id="cn-dify" type="checkbox">
+<input id="cn-name"><input id="cn-url"><input id="cn-header"><input id="cn-secret" type="password"><input id="cn-dify" type="checkbox"><input id="cn-kb" type="checkbox"><input id="cn-dataset">
 <button id="cn-add"></button><div id="cn-grants"></div></div>`;
 const dom = new JSDOM(html, { url: "http://localhost", runScripts: "dangerously" });
 const { window } = dom;
@@ -98,6 +98,13 @@ postRes = { last_error: "", tools: [1] };
 await ev("addConnector()");
 check("a Dify app is posted as one", [posts[posts.length - 1].body.kind, posts[posts.length - 1].body.header_value], ["dify", "app-123"]);
 check("the button is usable again", window.$("cn-add").disabled, false);
+window.$("cn-dify").checked = false; window.$("cn-kb").checked = true;
+window.$("cn-name").value = "docs"; window.$("cn-url").value = "http://localhost/v1"; window.$("cn-secret").value = "dataset-1";
+window.$("cn-dataset").value = " 11111111-2222-3333-4444-555555555555 ";
+postRes = { last_error: "", tools: [1] };
+await ev("addConnector()");
+check("a Dify knowledge base is posted with its id", [posts[posts.length - 1].body.kind, posts[posts.length - 1].body.dataset_id], ["dify_kb", "11111111-2222-3333-4444-555555555555"]);
+check("the id field is cleared afterwards", window.$("cn-dataset").value, "");
 
 console.log("\n=== removing and no team ===");
 calls = [];

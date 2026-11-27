@@ -26,6 +26,7 @@ function renderConnectors(servers) {
     const head = el("div", "", "row");
     head.append(el("b", s.name));
     if (s.kind === "dify") head.append(el("span", " · Dify app", "label"));
+    if (s.kind === "dify_kb") head.append(el("span", " · Dify knowledge base", "label"));
     const enabled = s.tools.filter(t => t.enabled).length;
     head.append(el("span", s.last_error
       ? ` · ${s.last_error}`
@@ -129,10 +130,15 @@ async function addConnector() {
     const secret = $("cn-secret").value;
     if (secret) body.header_value = secret;
     if ($("cn-dify").checked) body.kind = "dify";
+    if ($("cn-kb").checked) {
+      body.kind = "dify_kb";
+      body.dataset_id = $("cn-dataset").value.trim();
+    }
     const res = await jpost("/api/mcp/servers", body);
     $("cn-secret").value = "";
     $("cn-name").value = "";
     $("cn-url").value = "";
+    $("cn-dataset").value = "";
     connectorNote(res.last_error ? `Saved, but: ${res.last_error}`
       : `Connected. ${res.tools.length} tool(s) found.`);
     await loadConnectors();

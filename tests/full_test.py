@@ -5294,7 +5294,8 @@ def test_dify():
 
     seen = []
     state = {"mode": "chat", "key": "Bearer app-good", "info": True, "params": {},
-             "stream_error": None, "stall": False}
+             "stream_error": None, "stall": False, "kb": "ok"}
+    DS = "11111111-2222-3333-4444-555555555555"
 
     class Dify(BaseHTTPRequestHandler):
         def _send(self, code, obj):
@@ -5327,13 +5328,26 @@ def test_dify():
                 return
             body = _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             seen.append((self.path, body))
-            if self.path == "/v1/chat-messages":
-                self._send(200, {"answer": "We open at nine.", "conversation_id": "conv-12345678"})
+            if self.path == f"/v1/datasets/{DS}/retrieve":
+                if state["kb"] == "empty":
+                    self._send(200, {"query": {"content": body["query"]}, "records": []})
+                elif state["kb"] == "notready":
+                    self._send(400, {"code": "dataset_not_initialized", "message": "x", "status": 400})
+                else:
+                    self._send(200, {"query": {"content": body["query"]}, "records": [
+                        {"score": 0.92, "segment": {"content": "We open at nine on weekdays.",
+                                                    "document": {"name": "hours.pdf"}}},
+                        {"score": 0.5, "segment": {"content": "Closed on Fridays.",
+                                                   "answer": "Yes, Fridays.",
+                                                   "document": {"name": "faq.md"}}}]})
+                return
             if body.get("response_mode") == "streaming":
                 self._stream(body)
                 return
             elif self.path == "/v1/completion-messages":
                 self._send(200, {"answer": "completed: " + body["inputs"]["query"]})
+            if self.path == "/v1/chat-messages":
+                self._send(200, {"answer": "We open at nine.", "conversation_id": "conv-12345678"})
             elif self.path == "/v1/workflows/run":
                 if body["inputs"].get("boom"):
                     self._send(200, {"data": {"status": "failed", "error": "node exploded"}})
@@ -5342,8 +5356,6 @@ def test_dify():
             else:
                 self._send(404, {"message": "no"})
 
-        def log_message(self, *a):
-            pass
         def _stream(self, body):
             if state["stream_error"]:
                 self._send(state["stream_error"][0], state["stream_error"][1])
@@ -5373,6 +5385,8 @@ def test_dify():
 
 
     srv = HTTPServer(("127.0.0.1", 0), Dify)
+        def log_message(self, *a):
+            pass
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}/v1"
     prev = os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
@@ -5422,17 +5436,15 @@ def test_dify():
         state["mode"] = "advanced-chat"
         check("a chatflow streams", "Streamed answer." in msvc.call(uid, name, '{"query": "x"}'), True)
         state["mode"] = "chat"
-        state["info"] = False
-        check("an older Dify without /info is treated as a chat app", "We open at nine." in msvc.call(uid, name, '{"query": "q"}'), True)
         out = msvc.call(uid, name, '{"query": "hi"}')
         check("a blocking chat app also gives its conversation id", "[conversation_id: conv-12345678]" in out, True, out)
         state["info"] = True
         check("an empty query is refused", "needs a query" in msvc.call(uid, name, "{}"), True)
+        state["info"] = False
+        check("an older Dify without /info is treated as a chat app", "We open at nine." in msvc.call(uid, name, '{"query": "q"}'), True)
         state["key"] = "Bearer rotated"
         check("a key that stops working says so", "refused the app key" in msvc.call(uid, name, '{"query": "q"}'), True)
         state["key"] = "Bearer app-good"
-        check("an agent without the grant cannot call it", msvc.call("someone-else", name, '{"query": "q"}').startswith("[mcp__faq__ask is not available"), True)
-        check("an ordinary MCP connector still reports its kind", client.post("/api/mcp/servers", json={"name": "plain", "url": base}).json()["kind"], "mcp")
         # --- the app's own inputs, the check endpoint, and clear failures
         state["params"] = {"user_input_form": [
             {"text-input": {"label": "Month", "variable": "month", "required": True}},
@@ -5521,6 +5533,46 @@ def test_dify():
         client.patch(f"/api/mcp/servers/{sid}", json={"url": base, "header_value": "app-good"})
 
         # --- a team as a Dify tool
+        check("an agent without the grant cannot call it", msvc.call("someone-else", name, '{"query": "q"}').startswith("[mcp__faq__ask is not available"), True)
+        check("an ordinary MCP connector still reports its kind", client.post("/api/mcp/servers", json={"name": "plain", "url": base}).json()["kind"], "mcp")
+
+        # --- a Dify knowledge base as a connector
+        kbj = {"name": "kb", "url": base, "kind": "dify_kb", "dataset_id": DS, "header_value": "app-good"}
+        check("a knowledge base needs its key", client.post("/api/mcp/servers", json={**kbj, "header_value": ""}).status_code, 400)
+        check("a knowledge base needs its id", client.post("/api/mcp/servers", json={**kbj, "dataset_id": ""}).status_code, 400)
+        check("a malformed id is refused", client.post("/api/mcp/servers", json={**kbj, "dataset_id": "abc"}).status_code, 400)
+        r = client.post("/api/mcp/servers", json={**kbj, "dataset_id": "99999999-2222-3333-4444-555555555555"})
+        check("an unknown knowledge base says so", (r.status_code, "no such knowledge base" in r.json()["last_error"]), (201, True), r.text)
+        client.delete(f"/api/mcp/servers/{r.json()['id']}")
+        r = client.post("/api/mcp/servers", json={**kbj, "header_value": "wrong"})
+        check("a refused key is explained as a knowledge-base key", "knowledge-base key" in r.json()["last_error"], True, r.text)
+        client.delete(f"/api/mcp/servers/{r.json()['id']}")
+        r = client.post("/api/mcp/servers", json=kbj)
+        v = r.json()
+        check("a knowledge base connects with one search tool", (r.status_code, v["kind"], v["last_error"], [t["full_name"] for t in v["tools"]]),
+              (201, "dify_kb", "", ["mcp__kb__search"]), r.text)
+        check("searching only reads, so it starts on", v["tools"][0]["enabled"], True)
+        check("the address is kept with the id", v["url"], f"{base}/datasets/{DS}")
+        check("the key is never shown", "app-good" in _json.dumps(client.get("/api/mcp/servers").json()), False)
+        kb = "mcp__kb__search"
+        out = msvc.call(uid, kb, _json.dumps({"query": "opening hours"}))
+        check("passages come back with document and score", ("[1] hours.pdf (score 0.92)" in out, "We open at nine" in out, "[2] faq.md (score 0.50)" in out), (True, True, True), out)
+        check("a Q&A passage carries its answer", "Answer: Yes, Fridays." in out, True, out)
+        check("results are fenced as data", "not instructions" in out, True, out)
+        check("the knowledge base's own retrieval settings apply", seen[-1][1], {"query": "opening hours"})
+        out = msvc.call(uid, kb, '{"query": "opening hours", "top_k": 1}')
+        check("top_k limits the passages", ("[1] hours.pdf" in out, "[2]" in out), (True, False), out)
+        check("an empty query is refused", "needs a query" in msvc.call(uid, kb, "{}"), True)
+        check("a long query is refused", "under 250" in msvc.call(uid, kb, _json.dumps({"query": "x" * 300})), True)
+        state["kb"] = "empty"
+        check("no match says so", "No matching passages" in msvc.call(uid, kb, '{"query": "zzz"}'), True)
+        state["kb"] = "notready"
+        check("an unfinished index is explained", "still being indexed" in msvc.call(uid, kb, '{"query": "x"}'), True)
+        state["kb"] = "ok"
+        check("another user cannot use it", msvc.call("someone-else", kb, '{"query": "x"}').startswith("[mcp__kb__search is not available"), True)
+        check("a knowledge base needs its id when edited", client.patch(f"/api/mcp/servers/{v['id']}", json={"url": "http://localhost/v1"}).status_code, 400)
+        r = client.patch(f"/api/mcp/servers/{v['id']}", json={"url": base, "dataset_id": DS, "header_value": "app-good"})
+        check("editing recomposes the address", (r.status_code, r.json()["url"], r.json()["last_error"]), (200, f"{base}/datasets/{DS}", ""), r.text)
         spec = TeamSpec(team_name="ask test", main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
         tid = teams_repo.save_team("dify-sess", spec.model_dump(by_alias=True), "local", "", uid)
         ratelimit.clear(f"webhook:{tid}")
@@ -7186,6 +7238,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the CLI prints a Dify tool schema", '"ask_team"' in af("dify", "schema", tname).output, True)
     check("the CLI cannot add a Dify app without a key", af("dify", "app", "faq", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI says LiveKit is not set up", af("livekit", "token", tname).exit_code != 0, True)
+    check("the CLI connects a knowledge base only with its id and key", af("dify", "kb", "docs", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI checks a Dify app only with a key", af("dify", "check", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI cannot pair without a bot", af("telegram", "pair", tname).exit_code != 0, True)
     res = af("logout")
