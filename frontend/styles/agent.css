@@ -33,7 +33,7 @@
     font-size:13px; color:var(--muted);
   }
   .filterbar button {
-    background:none; border:1px solid var(--rule-strong); border-radius:999px;
+    background:none; border:1px solid var(--edge); border-radius:999px;
     padding:4px 12px; font-size:12.5px; cursor:pointer; color:var(--ink-soft);
   }
   .filterbar button:hover { border-color:var(--ink); color:var(--ink); }

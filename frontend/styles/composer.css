@@ -5,7 +5,7 @@
   }
   textarea {
     flex:1; resize:none; min-height:42px; max-height:150px; padding:10px 12px;
-    background:var(--paper); border:1px solid var(--rule-strong); border-radius:9px;
+    background:var(--paper); border:1px solid var(--edge); border-radius:9px;
   }
   textarea::placeholder { color:var(--faint); }
   textarea:focus { border-color:var(--accent); outline:none; }
@@ -16,7 +16,7 @@
   button.primary:hover:not(:disabled) { opacity:.88; }
   button.primary:disabled { opacity:.35; cursor:not-allowed; }
   button.ghost {
-    background:none; border:1px solid var(--rule-strong); border-radius:var(--radius);
+    background:none; border:1px solid var(--edge); border-radius:var(--radius);
     padding:9px 16px; font-size:13.5px; cursor:pointer; color:var(--ink-soft);
   }
   button.ghost:hover { border-color:var(--ink); color:var(--ink); }

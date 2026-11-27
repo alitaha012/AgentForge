@@ -78,7 +78,7 @@
 .drawer :is(input[type="text"], input[type="url"], input[type="password"], input[type="time"],
             input[type="number"], textarea, select) {
   width: 100%; box-sizing: border-box; margin: 0 0 var(--s2) !important;
-  background: var(--paper); border: 1px solid var(--rule-strong);
+  background: var(--paper); border: 1px solid var(--edge);
   border-radius: var(--radius-sm); padding: 8px 10px; font-size: 13.5px;
   transition: border-color var(--dur-quick);
 }
@@ -90,7 +90,7 @@
 .drawer input[type="checkbox"] { width: auto; margin: 0 !important; accent-color: var(--accent); }
 .drawer button.row {
   display: inline-flex; justify-content: center; width: auto; margin: 0 var(--s2) var(--s2) 0;
-  padding: 8px 14px; border: 1px solid var(--rule-strong); background: var(--paper);
+  padding: 8px 14px; border: 1px solid var(--edge); background: var(--paper);
   border-radius: var(--radius-sm); transition: border-color var(--dur-quick), background var(--dur-quick);
 }
 .drawer button.row:hover { border-color: var(--ink); background: var(--sunk); }

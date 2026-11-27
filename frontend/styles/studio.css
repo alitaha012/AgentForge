@@ -73,7 +73,7 @@ header .pill { font-size: var(--t-xs); }
   margin-left: auto; display: flex; align-items: center; gap: var(--s2);
   height: 36px; min-width: 264px; padding: 0 var(--s3); cursor: pointer;
   background: var(--surface); color: var(--muted); font-size: var(--t-sm);
-  border: 1px solid var(--rule-strong); border-radius: var(--r-md);
+  border: 1px solid var(--edge); border-radius: var(--r-md);
   transition: border-color var(--d-fast), box-shadow var(--d-fast);
 }
 .cmdk:hover { border-color: var(--accent); box-shadow: var(--shadow-1); color: var(--ink); }
@@ -149,7 +149,7 @@ section:last-child { background: var(--surface); }
   min-height: 36px; padding: var(--s2) var(--s4); cursor: pointer; font-size: var(--t-sm);
   text-align: left; white-space: normal; max-width: 100%;
   background: var(--surface); color: var(--ink-soft);
-  border: 1px solid var(--rule-strong); border-radius: var(--r-md);
+  border: 1px solid var(--edge); border-radius: var(--r-md);
   transition: background var(--d-fast), border-color var(--d-fast), transform var(--d-fast) var(--ease-out);
 }
 .chip:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); transform: translateY(-1px); }
@@ -157,7 +157,7 @@ section:last-child { background: var(--surface); }
 /* ---- composer ------------------------------------------------------------ */
 form.composer {
   margin: 0 var(--s4) var(--s2); padding: var(--s2); gap: var(--s2); align-items: flex-end;
-  background: var(--surface); border: 1px solid var(--rule-strong);
+  background: var(--surface); border: 1px solid var(--edge);
   border-radius: var(--r-lg); box-shadow: var(--shadow-2);
   transition: border-color var(--d-fast), box-shadow var(--d-fast);
 }
@@ -185,8 +185,8 @@ button.ghost { height: 40px; padding: 0 var(--s4); font-size: var(--t-sm); borde
 button.ghost:hover { border-color: var(--accent); color: var(--accent); }
 .danger { border-radius: var(--r-sm); font-size: var(--t-sm); }
 .danger:hover { color: var(--on-accent); }
-textarea, input[type="text"], input[type="url"], input[type="search"], input[type="number"], select {
-  border-radius: var(--r-md);
+textarea, input[type="text"], input[type="url"], input[type="search"], input[type="number"], input[type="password"], select {
+  border-radius: var(--r-md); border-color: var(--edge);
 }
 textarea:focus, input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
 .bar { padding: var(--s3) var(--s4); gap: var(--s2); font-size: var(--t-sm); }
@@ -311,7 +311,7 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .paneswitch { grid-area: sw; display: none; gap: var(--s1); padding: 0 var(--s4) var(--s3); }
 .paneswitch button {
   height: 36px; padding: 0 var(--s4); cursor: pointer; font-size: var(--t-sm); color: var(--muted);
-  background: transparent; border: 1px solid var(--rule-strong); border-radius: var(--r-pill);
+  background: transparent; border: 1px solid var(--edge); border-radius: var(--r-pill);
 }
 .paneswitch button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 550; }
 

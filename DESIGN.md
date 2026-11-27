@@ -26,7 +26,8 @@ so every older stylesheet re-skins without edits.
 | `--muted` | `#4B566A` | secondary text, labels | 6.6 |
 | `--faint` | `#5B677B` | hints, timestamps (still readable) | 5.0 |
 | `--rule` | `#DCE1EA` | hairlines | decorative |
-| `--rule-strong` | `#C3CBD8` | input borders, dividers | decorative |
+| `--rule-strong` | `#C3CBD8` | dividers, card outlines | decorative |
+| `--edge` | `#7F8AA0` | **control borders** (inputs, chips, ghost buttons, composer) | 3.5 on white, 3.1 on paper (WCAG 1.4.11 needs 3:1) |
 | `--accent` | `#2B52E0` | actions, focus, active mode | 5.5 / white on it 6.2 |
 | `--accent-soft` | `#E3E9FD` | accent washes (selected rows, chips) | — |
 | `--ember` | `#9A5200` | working-now text | 5.2 |
@@ -39,7 +40,7 @@ so every older stylesheet re-skins without edits.
 ### Dark ("Night shift")
 `--paper #0B1018` · `--surface #121927` · `--sunk #0A0E15` · `--ink #E8ECF4` ·
 `--ink-soft #C5CCDA` · `--muted #9AA6BA` · `--faint #8693A8` · `--rule #1F2838` ·
-`--rule-strong #33405A` · `--accent #8BA6FF` (button text on it `#0B1018`, 8.2) ·
+`--rule-strong #33405A` · `--edge #5B6A88` (3.2 on surface) · `--accent #8BA6FF` (button text on it `#0B1018`, 8.2) ·
 `--accent-soft #1A2547` · `--ember #F2A64B` · `--ember-fill #F2A64B` ·
 `--running #5FD0A1` · `--pending #F2A64B` · `--fault #FF8A85` · `--quiet #8693A8`.
 All text tokens are ≥ 5.6:1 on all three dark surfaces.
@@ -113,11 +114,11 @@ with the Chat | Trace switch; composer docks above the bar; no horizontal scroll
 
 - **Button primary**: `--accent` fill, white text, `--r-md`, 40px tall, `--t-sm` 550.
   Hover: lift 1px + `--shadow-2`. Pressed: scale .98. Disabled: 45% opacity.
-- **Button ghost**: transparent, 1px `--rule-strong`, hover border `--ink`.
+- **Button ghost**: transparent, 1px `--edge`, hover border `--ink`.
 - **Button danger**: ghost with `--fault` text/border.
-- **Input / textarea / select**: `--surface` fill, 1px `--rule-strong`, `--r-md`, focus = accent border + 3px `--accent-soft` halo.
+- **Input / textarea / select**: `--surface` fill, 1px `--edge`, `--r-md`, focus = accent border + 3px `--accent-soft` halo.
 - **Composer**: floating card (`--r-lg`, `--shadow-2`) docked at the bottom of the conversation; tool buttons are 32px icon buttons inside it; Send is primary.
-- **Chip** (starter prompts, filters): `--r-md` (text may wrap to two lines), 1px `--rule-strong`, `--t-sm`, min 36px (44px on phone); hover fills `--accent-soft`.
+- **Chip** (starter prompts, filters): `--r-md` (text may wrap to two lines), 1px `--rule-strong`, `--t-sm`, min 36px (44px on phone); border `--edge`; hover fills `--accent-soft`.
 - **Message**: team = serif `--t-md` on no background, with a small agent figure; user = `--sunk` bubble, sans `--t-sm`.
 - **Agent node** (crew strip): figure + name on a `--surface` card `--r-md`; states: idle (no ring), active/working (ember ring + slow pulse), done (moss dot), failed (fault dot). Connecting line from supervisor draws in `--rule-strong`; animates a travelling dot when a delegation happens.
 - **Team map** (inspector, List | Map switch): the team as a graph. Cards use the agent-node look plus
@@ -137,7 +138,9 @@ with the Chat | Trace switch; composer docks above the bar; no horizontal scroll
 ## 6. Motion (Emil Kowalski rules: fast, purposeful, ease-out, respond to the user)
 
 - Easing: `--ease-out: cubic-bezier(0.22, 1, 0.36, 1)`; `--ease-io: cubic-bezier(0.65, 0, 0.35, 1)`.
-- Durations: `--d-fast 120ms` (hover, press) · `--d-base 200ms` (open/close, indicator slide) · `--d-slow 320ms` (palette, drawer).
+- Durations: `--d-fast 120ms` (hover, press) · `--d-base 200ms` (open/close, indicator slide) · `--d-slow 320ms` (palette, drawer) · `--d-char 480ms` (a character's gesture).
+- Character easing: `--ease-spring: cubic-bezier(.34,1.56,.64,1)` (small overshoot; gestures only, never layout).
+- All transitions name their properties (`transform`, `opacity`, `background-color`, `border-color`, `box-shadow`) — never `all`.
 - **One orchestrated moment**: on first paint of a mode, the panels fade/settle in together (opacity + 6px rise, 240ms). Nothing else animates on load.
 - Interaction-driven motion only: rail indicator slides to the chosen mode; palette scales .98→1; buttons press; drawer slides; new messages rise 6px once.
 - **Live motion** (the one non-user-triggered thing): a working agent pulses its ember ring (2s, ease-in-out, infinite) — informational, stops when work stops.
@@ -153,7 +156,33 @@ with the Chat | Trace switch; composer docks above the bar; no horizontal scroll
 5. **KPI strip** on the Dashboard: runs, success rate, average time, tokens (computed from the same run list).
 6. **Accessible by default** — visible focus, 4.5:1 text, 44px touch targets on phone, labelled icons, reduced-motion.
 
-## 8. Do / don't
+## 8. Characters (2D and 3D are the same robots)
+
+One cast, two renderings. A character is identified by its **name hash**: hue (from `FIG_HUES`),
+visor width, antenna yes/no, shoulder width. The lead has a muted body, square head and a chest plate; helpers are
+saturated, round-headed. The 3D office and the 2D SVG figure must show the same hue, visor, antenna and lead/helper look.
+
+States (one vocabulary, both renderings):
+| State | Meaning | Body | Visor |
+|---|---|---|---|
+| idle | nothing to do | slow breathe (4.5s) | steady |
+| working | running now (ember) | lean in, arms type | ember glow, scan |
+| thinking | planning | head tilts | slow pulse |
+| talking | speaking | small nod | blinks 2 steps |
+| done | finished | one hop (`--d-char`) | steady |
+| failed | errored | one shake, slump | `--fault` |
+| off | switched off | no motion, 55% | dim |
+
+Interaction (the user's actions, never autonomous wandering):
+- **Look**: the head turns toward the pointer, max 12° 2D / 25° 3D, eased; stops when the pointer leaves.
+- **Hover**: wave one arm once (`--d-char`, `--ease-spring`).
+- **Click / Enter**: hop once, then open that agent (same action as the list/map card).
+- **Focus (3D)**: the camera glides to the agent, an info chip shows name, role, state, and "See steps".
+- Idle fidget (a blink / antenna tick) at most once per 8 s per character — the only autonomous motion besides ember.
+- `prefers-reduced-motion`: no look, wave, hop, bob or camera glide; states are shown by colour and label only.
+- Ember on a character means working-now and nothing else.
+
+## 9. Do / don't
 - Do keep ember exclusive to "working now".
 - Do use serif only for what the team says.
 - Don't add numbered markers, all-caps eyebrows, gradient washes, or identical card grids for their own sake.

@@ -5,6 +5,6 @@
   }
   .bar .grow { flex:1; font-size:13px; color:var(--muted); }
   select {
-    background:var(--paper); border:1px solid var(--rule-strong);
+    background:var(--paper); border:1px solid var(--edge);
     border-radius:var(--radius-sm); padding:8px 12px; font-size:13.5px;
   }
