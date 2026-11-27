@@ -489,6 +489,81 @@ async function syncWorkflow() {
   } catch (e) { document.getElementById("team-workflow-hint").textContent = e.message; }
 }
 
+const LEARNING_HINTS = {
+  auto: "Feedback you leave on a run is used by the team right away.",
+  review: "Feedback with words waits here until you approve it. Only approved feedback reaches the team.",
+};
+
+function buildLearning() {
+  const box = document.createElement("div");
+  box.className = "workflow learning";
+  box.innerHTML = `
+    <label for="team-learning">What the team learns from feedback</label>
+    <select id="team-learning">
+      <option value="auto">Use feedback right away</option>
+      <option value="review">I approve it first</option>
+    </select>
+    <p class="hint" id="team-learning-hint"></p>
+    <ul class="lessons" id="team-lessons"></ul>`;
+  const sel = box.querySelector("#team-learning");
+  sel.onchange = async () => {
+    if (!activeTeam) return;
+    sel.disabled = true;
+    try {
+      renderLearning(await (await api(`/api/teams/${activeTeam}/learning`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: sel.value }),
+      })).json());
+    } catch (e) { box.querySelector("#team-learning-hint").textContent = e.message; }
+    finally { sel.disabled = false; }
+  };
+  return box;
+}
+
+function renderLearning(r) {
+  const sel = document.getElementById("team-learning");
+  const list = document.getElementById("team-lessons");
+  if (!sel || !list) return;
+  sel.value = r.mode;
+  const waiting = r.pending ? ` ${r.pending} waiting for you.` : "";
+  document.getElementById("team-learning-hint").textContent = (LEARNING_HINTS[r.mode] || "") + waiting;
+  list.replaceChildren();
+  r.lessons.forEach(l => {
+    const li = document.createElement("li");
+    li.className = "lesson " + l.status;
+    const txt = document.createElement("span");
+    txt.textContent = (l.rating > 0 ? "Liked: " : "Not good: ") + l.comment;
+    li.append(txt);
+    const decide = async (status) => {
+      try {
+        await api(`/api/teams/${activeTeam}/lessons/${l.run_id}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        });
+        syncLearning();
+      } catch (e) { document.getElementById("team-learning-hint").textContent = e.message; }
+    };
+    if (l.status === "pending") {
+      const ok = document.createElement("button"); ok.textContent = "Approve"; ok.onclick = () => decide("approved");
+      const no = document.createElement("button"); no.className = "ghost"; no.textContent = "Reject"; no.onclick = () => decide("rejected");
+      li.append(ok, no);
+    } else {
+      const tag = document.createElement("em"); tag.textContent = l.status === "approved" ? "Used" : "Rejected";
+      const flip = document.createElement("button"); flip.className = "ghost";
+      flip.textContent = l.status === "approved" ? "Stop using" : "Use anyway";
+      flip.onclick = () => decide(l.status === "approved" ? "rejected" : "approved");
+      li.append(tag, flip);
+    }
+    list.append(li);
+  });
+}
+
+async function syncLearning() {
+  if (!document.getElementById("team-learning") || !activeTeam) return;
+  try { renderLearning(await (await api(`/api/teams/${activeTeam}/learning`)).json()); }
+  catch (e) { document.getElementById("team-learning-hint").textContent = e.message; }
+}
+
 function buildGeneralPane() {
   const pane = document.createElement("div");
   pane.id = "general-pane";
@@ -499,6 +574,7 @@ function buildGeneralPane() {
   pane.append(p);
   pane.append(buildTeamLife());
   pane.append(buildWorkflow());
+  pane.append(buildLearning());
   pane.append(buildSharing());
   ["btn-export", "btn-del-team"].forEach(id => {
     const b = document.getElementById(id);
@@ -554,7 +630,7 @@ function initDrawer() {
     pane.removeAttribute("aria-label");
     body.append(pane);
   });
-  generalTab.onclick = () => { showPanel(general); syncTeamLife(); syncWorkflow(); };
+  generalTab.onclick = () => { showPanel(general); syncTeamLife(); syncWorkflow(); syncLearning(); };
   orgTab.onclick = () => { showPanel(org); syncOrg(); };
   modelsTab.onclick = () => { showPanel(models); syncModels(); };
   telegramTab.onclick = () => { showPanel(telegram); syncTelegram(); };

@@ -11,7 +11,7 @@ from .. import audit
 from ..auth import repository as accounts
 from ..teams import access
 from ..teams import repository as teams_repo
-from ..teams.schema import TeamSpec, WORKFLOWS
+from ..teams.schema import LEARNING_MODES, TeamSpec, WORKFLOWS
 from ...config import int_env
 from ...runtimes.hermes import cancel_process
 from . import approvals, compare, feedback, limits, repository, scheduler, service
@@ -140,12 +140,17 @@ def rate_run(run_id: str, body: FeedbackIn,
     if body.rating not in (1, -1):
         raise HTTPException(422, "rating must be 1 (good) or -1 (not good).")
     run = repository.get_run(run_id) or {}
+    team = teams_repo.get_team(run.get("team_id") or "") if run.get("team_id") else None
+    review = bool(team) and TeamSpec.model_validate(team["spec"]).learning == "review"
+    # In review mode, words wait for the owner before the team may use them.
+    status = "pending" if review and (body.comment or "").strip() else "approved"
     feedback.save(run_id, run.get("team_id") or "", user["id"], body.rating,
-                  body.comment)
+                  body.comment, status=status)
     audit.record(user, "run.feedback", target=run_id,
                  detail="good" if body.rating > 0 else "not good",
                  team_id=run.get("team_id") or "")
-    return {"saved": True, "feedback": feedback.get(run_id)}
+    return {"saved": True, "feedback": feedback.get(run_id),
+            "waiting_for_review": status == "pending"}
 
 
 @router.get("/api/runs/{run_id}/feedback")
@@ -275,3 +280,59 @@ def set_workflow(team_id: str, body: WorkflowIn,
     teams_repo.update_team_spec(team_id, spec.model_dump(by_alias=True),
                                 note=f"workflow set to {spec.workflow}")
     return {"workflow": spec.workflow, "options": list(WORKFLOWS)}
+
+
+class LearningIn(BaseModel):
+    mode: str
+
+
+class LessonIn(BaseModel):
+    status: str
+    comment: Optional[str] = None
+
+
+def _learning_view(team: dict) -> dict:
+    spec = TeamSpec.model_validate(team["spec"])
+    return {"mode": spec.learning, "options": list(LEARNING_MODES),
+            "pending": feedback.pending_count(team["id"]),
+            "lessons": feedback.lessons(team["id"])}
+
+
+@router.get("/api/teams/{team_id}/learning")
+def get_learning(team_id: str, user: dict = Depends(current_user)) -> dict:
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    return _learning_view(team)
+
+
+@router.put("/api/teams/{team_id}/learning")
+def set_learning(team_id: str, body: LearningIn,
+                 user: dict = Depends(current_user)) -> dict:
+    """auto: feedback is used right away. review: it waits for the owner."""
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    mode = (body.mode or "").strip().lower()
+    if mode not in LEARNING_MODES:
+        raise HTTPException(400, "mode must be one of: " + ", ".join(LEARNING_MODES))
+    spec = TeamSpec.model_validate(team["spec"])
+    spec.learning = mode
+    teams_repo.update_team_spec(team_id, spec.model_dump(by_alias=True),
+                                note=f"learning set to {mode}")
+    return _learning_view(teams_repo.get_team(team_id, user["id"]))
+
+
+@router.patch("/api/teams/{team_id}/lessons/{run_id}")
+def decide_lesson(team_id: str, run_id: str, body: LessonIn,
+                  user: dict = Depends(current_user)) -> dict:
+    """Approve or reject one piece of feedback, optionally rewording it."""
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    if body.status not in feedback.STATUSES:
+        raise HTTPException(400, "status must be one of: " + ", ".join(feedback.STATUSES))
+    row = feedback.decide(team_id, run_id, body.status, body.comment)
+    if not row:
+        raise HTTPException(404, "no such feedback on this team")
+    return {"lesson": row, "pending": feedback.pending_count(team_id)}

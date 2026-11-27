@@ -499,3 +499,9 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .workflow { display: grid; gap: var(--s2); max-width: var(--measure); margin-block: var(--s4); }
 .workflow label { font-size: var(--t-sm); font-weight: 550; }
 .workflow select { min-height: 44px; }
+.lessons { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.lesson { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--rule); }
+.lesson span { flex: 1 1 14rem; font-size: var(--t-sm); }
+.lesson em { font-size: var(--t-sm); font-style: normal; opacity: .7; }
+.lesson button { min-height: 44px; }
+.lesson.rejected span { text-decoration: line-through; opacity: .7; }

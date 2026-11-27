@@ -34,6 +34,8 @@ LABELS = {
     ("PATCH", "/api/teams/{team_id}/approvals"): "team.approval_agents",
     ("PUT", "/api/teams/{team_id}/limits"): "team.limits",
     ("PUT", "/api/teams/{team_id}/workflow"): "team.workflow",
+    ("PUT", "/api/teams/{team_id}/learning"): "team.learning",
+    ("PATCH", "/api/teams/{team_id}/lessons/{run_id}"): "team.lesson",
     ("POST", "/api/teams/{team_id}/run"): "run.start",
     ("POST", "/api/runs/{run_id}/cancel"): "run.cancel",
     ("POST", "/api/runs/{run_id}/replay"): "run.replay",

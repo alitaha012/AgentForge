@@ -1633,6 +1633,32 @@ def test_delegations_name_files():
           "could not work out for itself" in sys_prompt, True)
 
 
+def test_learning_review():
+    section("23q3. Review step for what a team learns")
+    import uuid
+    from backend.features.runs import feedback as FB
+    from backend.features.teams.schema import TeamSpec as _TS
+    base = {"team_name": "t", "main_agent": {"name": "s", "role": "l", "system_prompt": "p", "goal": "g"}}
+    check("a team learns right away by default", _TS.model_validate(base).learning, "auto")
+    check("review is kept", _TS.model_validate({**base, "learning": " Review "}).learning, "review")
+    check("junk falls back to auto", _TS.model_validate({**base, "learning": "x"}).learning, "auto")
+    tid = "lr-" + uuid.uuid4().hex[:6]
+    FB.save("a1", tid, "u", -1, "answers too long", status="pending")
+    FB.save("a2", tid, "u", 1, "good tone")
+    p = FB.prompt(tid)
+    check("pending feedback is kept from the team", ("answers too long" in p, "good tone" in p), (False, True))
+    check("it is counted as waiting", FB.pending_count(tid), 1)
+    check("pending ones are listed first", FB.lessons(tid)[0]["run_id"], "a1")
+    check("approving with new words uses the new words",
+          FB.decide(tid, "a1", "approved", "keep answers short")["comment"], "keep answers short")
+    check("approved feedback reaches the team", "keep answers short" in FB.prompt(tid), True)
+    FB.decide(tid, "a1", "rejected")
+    check("rejected feedback is dropped again", "keep answers short" in FB.prompt(tid), False)
+    FB.save("a1", tid, "u", -1, "edited later", status="pending")
+    check("editing a rating sends it back to review", FB.lessons(tid)[0]["status"], "pending")
+    check("another team's run cannot be decided", FB.decide("other", "a1", "approved"), None)
+    check("a junk status is refused", FB.decide(tid, "a1", "maybe"), None)
+
 def test_team_workflow():
     section("23q2. Team workflow (auto, sequential, parallel)")
     from backend.features.runs import orchestrator as O
@@ -6942,7 +6968,8 @@ def run_all(base: str, tmp: Path, args) -> None:
     mem = sqlite3.connect(":memory:", check_same_thread=False)
     mem.row_factory = sqlite3.Row
     mem.execute("CREATE TABLE run_feedback (run_id TEXT PRIMARY KEY, team_id TEXT,"
-                " user_id TEXT, rating INTEGER, comment TEXT, created REAL)")
+                " user_id TEXT, rating INTEGER, comment TEXT, created REAL,"
+                " status TEXT DEFAULT 'approved', reviewed REAL)")
     real_db, fb.DB = fb.DB, mem
     try:
         fb.save("a", "t1", "u", 1, "Loved the table")
@@ -7047,6 +7074,26 @@ def run_all(base: str, tmp: Path, args) -> None:
 
     section("5c8. Telegram builder bot")
     b0, code = ali.call("/api/builder-bot")
+    section("5c10. Review step for learning")
+    lr, code = ali.call(f"/api/teams/{team_id}/learning")
+    check("a team learns right away by default", (code, lr["mode"], lr["options"]), (200, "auto", ["auto", "review"]))
+    check("review can be switched on", ali.call(f"/api/teams/{team_id}/learning", method="PUT", body={"mode": "review"})[0]["mode"], "review")
+    check("a junk mode is refused", ali.call(f"/api/teams/{team_id}/learning", method="PUT", body={"mode": "x"})[1], 400)
+    r1, _ = ali.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": -1, "comment": "too wordy"})
+    check("words wait for review", r1["waiting_for_review"], True)
+    r2, _ = ali.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": 1})
+    check("a bare rating does not wait", r2["waiting_for_review"], False)
+    ali.call(f"/api/runs/{rid}/feedback", method="POST", body={"rating": -1, "comment": "too wordy"})
+    lv = ali.call(f"/api/teams/{team_id}/learning")[0]
+    check("it shows up as waiting", (lv["pending"], lv["lessons"][0]["status"]), (1, "pending"))
+    check("a stranger cannot see the lessons", stranger.call(f"/api/teams/{team_id}/learning")[1], 404)
+    check("a stranger cannot decide", stranger.call(f"/api/teams/{team_id}/lessons/{rid}", method="PATCH", body={"status": "approved"})[1], 404)
+    check("a junk decision is refused", ali.call(f"/api/teams/{team_id}/lessons/{rid}", method="PATCH", body={"status": "maybe"})[1], 400)
+    check("an unknown run is refused", ali.call(f"/api/teams/{team_id}/lessons/nope", method="PATCH", body={"status": "approved"})[1], 404)
+    d, code = ali.call(f"/api/teams/{team_id}/lessons/{rid}", method="PATCH", body={"status": "approved", "comment": "be brief"})
+    check("the owner can approve and reword", (code, d["lesson"]["status"], d["lesson"]["comment"], d["pending"]), (200, "approved", "be brief", 0))
+    ali.call(f"/api/teams/{team_id}/learning", method="PUT", body={"mode": "auto"})
+
     check("an account starts with no builder bot", (code, b0["configured"], b0["chats"]), (200, False, []))
     check("a junk token is refused", ali.call("/api/builder-bot", method="PUT", body={"token": "junk"})[1], 400)
     check("pairing needs a bot first", ali.call("/api/builder-bot/pair", method="POST")[1], 400)
@@ -7241,6 +7288,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_team_workflow()
     test_model_tier_is_choosable()
     test_name_mismatch_is_resolved()
+    test_learning_review()
     test_claims_and_disclaimers()
     test_parallel_and_plan()
     test_provenance()

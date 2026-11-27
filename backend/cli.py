@@ -374,6 +374,35 @@ def teams_workflow(ctx: click.Context, team: str, mode: str) -> None:
     click.echo(f"{team} workflow: {out['workflow']}")
 
 
+@teams.command("learning")
+@click.argument("team")
+@click.argument("mode", required=False, type=click.Choice(["auto", "review"]))
+@click.pass_context
+def teams_learning(ctx: click.Context, team: str, mode: str) -> None:
+    """Show or set whether feedback is used right away (auto) or waits for you (review)."""
+    api = _api(ctx)
+    tid = _team_id(api, team)
+    out = (api.call("PUT", f"/api/teams/{tid}/learning", {"mode": mode}) if mode
+           else api.call("GET", f"/api/teams/{tid}/learning"))
+    click.echo(f"{team} learning: {out['mode']} ({out['pending']} waiting for review)")
+    for l in out["lessons"]:
+        click.echo(f"  {l['run_id']}  {l['status']:<8} {'+' if l['rating'] > 0 else '-'} {l['comment']}")
+
+
+@teams.command("lesson")
+@click.argument("team")
+@click.argument("run_id")
+@click.argument("decision", type=click.Choice(["approve", "reject"]))
+@click.pass_context
+def teams_lesson(ctx: click.Context, team: str, run_id: str, decision: str) -> None:
+    """Approve or reject one piece of feedback so the team may (or may not) learn from it."""
+    api = _api(ctx)
+    status = "approved" if decision == "approve" else "rejected"
+    out = api.call("PATCH", f"/api/teams/{_team_id(api, team)}/lessons/{run_id}",
+                   {"status": status})
+    click.echo(f"{run_id}: {out['lesson']['status']} ({out['pending']} still waiting)")
+
+
 @teams.command("delete")
 @click.argument("team")
 @click.option("--yes", is_flag=True, help="Do not ask first.")

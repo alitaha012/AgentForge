@@ -175,6 +175,8 @@ _MIGRATIONS = [
     "ALTER TABLE teams ADD COLUMN tests_schedule TEXT DEFAULT ''",
     "ALTER TABLE teams ADD COLUMN tests_last_run REAL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0",
+    "ALTER TABLE run_feedback ADD COLUMN status TEXT DEFAULT 'approved'",
+    "ALTER TABLE run_feedback ADD COLUMN reviewed REAL",
     "ALTER TABLE users ADD COLUMN allowed_toolsets TEXT",
     "ALTER TABLE runs ADD COLUMN user_id TEXT",
     "ALTER TABLE runs ADD COLUMN status TEXT",

@@ -10,6 +10,9 @@ MODEL_TIERS = {"cheap", "capable"}
 # out together, dependent work waits). sequential: one teammate at a time, in
 # a pipeline. parallel: everything that can run goes out in the same turn.
 WORKFLOWS = ("auto", "sequential", "parallel")
+# What happens to feedback people leave on runs. auto: the team uses it on its
+# next run. review: it waits until the owner approves it.
+LEARNING_MODES = ("auto", "review")
 
 
 class SubAgent(BaseModel):
@@ -166,6 +169,13 @@ class TeamSpec(BaseModel):
     unsupported_requests: List[str] = Field(default_factory=list)
     schedule: Schedule = Field(default_factory=Schedule)
     workflow: str = "auto"
+    learning: str = "auto"
+
+    @field_validator("learning")
+    @classmethod
+    def learn(cls, v: str) -> str:
+        v = (v or "auto").strip().lower()
+        return v if v in LEARNING_MODES else "auto"
 
     @field_validator("workflow")
     @classmethod
