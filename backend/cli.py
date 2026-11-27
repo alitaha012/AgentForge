@@ -1134,6 +1134,32 @@ def dify_schema(ctx: click.Context, team: str) -> None:
     click.echo(json.dumps(data, indent=2, ensure_ascii=False))
 
 
+@dify.command("check")
+@click.option("--url", required=True, help="Dify API address, e.g. http://localhost/v1")
+@click.option("--key", required=True, help="The Dify app's API key (app-...).")
+@click.pass_context
+def dify_check(ctx: click.Context, url: str, key: str) -> None:
+    """Try a Dify address and app key without saving anything."""
+    api = _api(ctx)
+    d = api.call("POST", "/api/mcp/dify/check",
+                 {"url": url, "kind": "dify", "header_value": key})
+    if not d.get("ok"):
+        click.echo("Not working: " + (d.get("problem") or "unknown problem"))
+        ctx.exit(1)
+    click.echo(f"OK: {d.get('name') or 'Dify app'} ({d['mode']}"
+               f"{', streams' if d.get('streams') else ''})")
+    if d.get("description"):
+        click.echo(d["description"])
+    if d.get("inputs"):
+        click.echo("Inputs an agent can send:")
+        for i in d["inputs"]:
+            extra = " (required)" if i.get("required") else ""
+            opts = f" one of {', '.join(i['options'])}" if i.get("options") else ""
+            click.echo(f"  {i['name']}: {i['type']}{extra}{opts}")
+    if d.get("skipped_inputs"):
+        click.echo("Not available to agents (files): " + ", ".join(d["skipped_inputs"]))
+
+
 @dify.command("app")
 @click.argument("name")
 @click.option("--url", required=True, help="Dify API address, e.g. http://localhost/v1")

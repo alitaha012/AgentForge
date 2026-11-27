@@ -90,9 +90,11 @@ def _resolve(host: str, port: int) -> List[str]:
     return addrs
 
 
-def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
-          method: str = "POST", timeout: int = TIMEOUT_S
-          ) -> Tuple[int, Dict[str, str], bytes]:
+def _open(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
+          method: str, timeout: int):
+    """Connect to a checked, address-pinned `url`, send the request and return
+    (connection, response). Shared by plain and streaming requests so the
+    SSRF checks live in one place."""
     reason = check_url(url)
     if reason:
         raise McpError(reason)
@@ -113,11 +115,7 @@ def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
         c.request(method, path,
                   body=None if body is None else json.dumps(body).encode("utf-8"),
                   headers=headers)
-        r = c.getresponse()
-        data = r.read(MAX_RESPONSE + 1)
-        hdrs = {k.lower(): v for k, v in r.getheaders()}
-        status = r.status
-        c.close()
+        return c, c.getresponse()
     except (OSError, http.client.HTTPException) as e:
         if sock is not None:
             try:
@@ -125,9 +123,57 @@ def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
             except OSError:
                 pass
         raise McpError(f"Could not reach the server ({type(e).__name__}).")
+
+
+def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
+          method: str = "POST", timeout: int = TIMEOUT_S
+          ) -> Tuple[int, Dict[str, str], bytes]:
+    c, r = _open(url, body, headers, method, timeout)
+    try:
+        data = r.read(MAX_RESPONSE + 1)
+        hdrs = {k.lower(): v for k, v in r.getheaders()}
+        status = r.status
+    except (OSError, http.client.HTTPException) as e:
+        raise McpError(f"Could not reach the server ({type(e).__name__}).")
+    finally:
+        c.close()
     if len(data) > MAX_RESPONSE:
         raise McpError("The server's answer was too large.")
     return status, hdrs, data
+
+
+MAX_STREAM = 2_000_000
+
+
+def stream_lines(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
+                 timeout: int, total_s: int):
+    """POST and yield the response one text line at a time (for server-sent
+    events). Yields (status, line); an error status yields its whole body once
+    as a single line. Stops with McpError past `total_s` seconds or
+    MAX_STREAM bytes, so a stuck or endless stream cannot hold a run."""
+    import time
+    c, r = _open(url, body, headers, "POST", timeout)
+    deadline = time.monotonic() + total_s
+    size = 0
+    try:
+        if r.status != 200:
+            yield r.status, r.read(MAX_RESPONSE).decode("utf-8", "replace")
+            return
+        while True:
+            if time.monotonic() > deadline:
+                raise McpError(f"The app was still working after {total_s} seconds.")
+            try:
+                raw = r.readline(MAX_RESPONSE)
+            except (OSError, http.client.HTTPException) as e:
+                raise McpError(f"The connection broke ({type(e).__name__}).")
+            if not raw:
+                return
+            size += len(raw)
+            if size > MAX_STREAM:
+                raise McpError("The app's answer was too large.")
+            yield 200, raw.decode("utf-8", "replace").rstrip("\r\n")
+    finally:
+        c.close()
 
 
 def _extract(data: bytes, content_type: str, want_id: Optional[int]) -> Dict[str, Any]:

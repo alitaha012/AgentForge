@@ -19,16 +19,20 @@ Dify must be able to reach AgentForge. If Dify runs in Docker and AgentForge run
 
 A Dify app becomes a connector tool named `mcp__<name>__ask`.
 
-```
-agentforge dify app faq --url http://localhost/v1 --key app-xxxxxxxx
-```
+1. In Dify open the app, publish it, and under **API Access** copy the API address (ends in `/v1`, for example `http://localhost/v1`) and make an **app key** (`app-...`). A knowledge-base key will not work here.
+2. Try it first, saving nothing: `agentforge dify check --url http://localhost/v1 --key app-xxxxxxxx`. It says whether the address and key work, what kind of app it is and which inputs an agent can send.
+3. Connect it: `agentforge dify app faq --url http://localhost/v1 --key app-xxxxxxxx`, or in Connectors tick **This is a Dify app**.
+4. Switch the `ask` tool on and give it to an agent, like any connector tool. It starts off because an app can change things.
 
-Or in Connectors tick **This is a Dify app** and fill in the address and app key. Then switch the `ask` tool on and give it to an agent, like any connector tool. It starts off because an app can change things.
+What it does:
 
-- Works with chat, chatflow, completion and workflow apps. Agent apps only stream and are not supported yet.
-- For a workflow, pass named inputs as `{"query": "...", "inputs": {"month": "May"}}`; with no `inputs` the query is sent as the input `query`.
-- Each question is stateless (no Dify conversation id is kept).
-- A Dify on your own machine needs `AGENTFORGE_MCP_ALLOW_PRIVATE=1` in the server's environment, as for any local tool server.
+- Works with chat, chatflow, agent, completion and workflow apps.
+- **Inputs come from the app.** The tool's arguments are built from the app's own input form, so an agent sees `month`, `region` and so on instead of guessing. Choice inputs list their options. File inputs cannot be filled by an agent and are left out.
+- A plain `query` is enough: for a workflow it goes into the app's required text input. To give named inputs, pass `{"inputs": {"month": "May"}}` (a workflow needs no `query` then).
+- **Slow apps stream.** Chatflow, agent and workflow apps run in streaming mode, so a long run is not cut off by the proxy in front of Dify. AgentForge waits up to 240 seconds (`AGENTFORGE_DIFY_TIMEOUT`, 10 to 900).
+- **Conversations continue.** A chat answer ends with `[conversation_id: ...]`. Pass it back as `conversation_id` to continue the same thread; leave it out to start fresh. It lasts as long as the agent's run.
+- Failures are explained: wrong key type, an unpublished app, a wrong address, an unreachable Dify.
+- A Dify on your own machine or network needs `AGENTFORGE_MCP_ALLOW_PRIVATE=1` in AgentForge's environment, as for any local tool server. If AgentForge itself runs in Docker, use `http://host.docker.internal/v1`.
 
 ## Talk to a team by voice (LiveKit)
 

@@ -5293,7 +5293,8 @@ def test_dify():
     import backend.app as app_module
 
     seen = []
-    state = {"mode": "chat", "key": "Bearer app-good", "info": True}
+    state = {"mode": "chat", "key": "Bearer app-good", "info": True, "params": {},
+             "stream_error": None, "stall": False}
 
     class Dify(BaseHTTPRequestHandler):
         def _send(self, code, obj):
@@ -5317,7 +5318,7 @@ def test_dify():
                 self._send(200, {"name": "FAQ bot", "description": "Answers shop questions",
                                  "mode": state["mode"]})
             elif self.path == "/v1/parameters":
-                self._send(200, {})
+                self._send(200, state["params"])
             else:
                 self._send(404, {"message": "not found"})
 
@@ -5327,7 +5328,10 @@ def test_dify():
             body = _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             seen.append((self.path, body))
             if self.path == "/v1/chat-messages":
-                self._send(200, {"answer": "We open at nine."})
+                self._send(200, {"answer": "We open at nine.", "conversation_id": "conv-12345678"})
+            if body.get("response_mode") == "streaming":
+                self._stream(body)
+                return
             elif self.path == "/v1/completion-messages":
                 self._send(200, {"answer": "completed: " + body["inputs"]["query"]})
             elif self.path == "/v1/workflows/run":
@@ -5340,6 +5344,33 @@ def test_dify():
 
         def log_message(self, *a):
             pass
+        def _stream(self, body):
+            if state["stream_error"]:
+                self._send(state["stream_error"][0], state["stream_error"][1])
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+
+            def ev(o):
+                self.wfile.write(b"data: " + _json.dumps(o).encode() + b"\n\n")
+                self.wfile.flush()
+            if self.path == "/v1/workflows/run":
+                ev({"event": "workflow_started", "workflow_run_id": "w1"})
+                self.wfile.write(b"event: ping\n\n")
+                ev({"event": "node_started", "data": {"title": "n1"}})
+                if body["inputs"].get("boom"):
+                    ev({"event": "workflow_finished", "data": {"status": "failed", "error": "node exploded"}})
+                elif body["inputs"].get("oops"):
+                    ev({"event": "error", "code": "provider_not_initialize", "message": "x"})
+                else:
+                    ev({"event": "workflow_finished", "data": {"status": "succeeded", "outputs": {"result": "42"}}})
+            elif self.path == "/v1/chat-messages":
+                kind = "agent_message" if state["mode"] == "agent-chat" else "message"
+                for part in ("Streamed ", "answer."):
+                    ev({"event": kind, "answer": part, "conversation_id": "conv-87654321"})
+                ev({"event": "message_end", "conversation_id": "conv-87654321"})
+
 
     srv = HTTPServer(("127.0.0.1", 0), Dify)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -5378,13 +5409,23 @@ def test_dify():
         check("a workflow returns its single output", "42" in msvc.call(uid, name, '{"query": "go"}'), True)
         check("a workflow with no inputs given sends the query", seen[-1][1]["inputs"], {"query": "go"})
         msvc.call(uid, name, '{"query": "go", "inputs": {"month": "May"}}')
+        check("a workflow runs in streaming mode", seen[-1][1]["response_mode"], "streaming")
         check("named inputs are passed through", seen[-1][1]["inputs"], {"month": "May"})
         check("a failed workflow says why", "node exploded" in msvc.call(uid, name, '{"query": "x", "inputs": {"boom": 1}}'), True)
         state["mode"] = "agent-chat"
-        check("a streaming-only app is explained, not faked", "not supported yet" in msvc.call(uid, name, '{"query": "x"}'), True)
+        out = msvc.call(uid, name, '{"query": "x"}')
+        check("an agent app streams and its chunks are joined", "Streamed answer." in out, True, out)
+        check("a chat answer ends with its conversation id", out.rstrip().endswith("[conversation_id: conv-87654321]"), True, out)
+        msvc.call(uid, name, '{"query": "more", "conversation_id": "conv-87654321"}')
+        check("the conversation id is sent back to continue the thread", seen[-1][1].get("conversation_id"), "conv-87654321")
+        check("a malformed conversation id is refused", "not valid" in msvc.call(uid, name, '{"query": "x", "conversation_id": "a b;c"}'), True)
+        state["mode"] = "advanced-chat"
+        check("a chatflow streams", "Streamed answer." in msvc.call(uid, name, '{"query": "x"}'), True)
         state["mode"] = "chat"
         state["info"] = False
         check("an older Dify without /info is treated as a chat app", "We open at nine." in msvc.call(uid, name, '{"query": "q"}'), True)
+        out = msvc.call(uid, name, '{"query": "hi"}')
+        check("a blocking chat app also gives its conversation id", "[conversation_id: conv-12345678]" in out, True, out)
         state["info"] = True
         check("an empty query is refused", "needs a query" in msvc.call(uid, name, "{}"), True)
         state["key"] = "Bearer rotated"
@@ -5392,6 +5433,92 @@ def test_dify():
         state["key"] = "Bearer app-good"
         check("an agent without the grant cannot call it", msvc.call("someone-else", name, '{"query": "q"}').startswith("[mcp__faq__ask is not available"), True)
         check("an ordinary MCP connector still reports its kind", client.post("/api/mcp/servers", json={"name": "plain", "url": base}).json()["kind"], "mcp")
+        # --- the app's own inputs, the check endpoint, and clear failures
+        state["params"] = {"user_input_form": [
+            {"text-input": {"label": "Month", "variable": "month", "required": True}},
+            {"select": {"label": "Region", "variable": "region", "required": False, "options": ["north", "south"]}},
+            {"number": {"label": "Top N", "variable": "top_n", "required": False}},
+            {"file": {"label": "Report", "variable": "rep"}}]}
+        state["mode"] = "workflow"
+        fields, skipped = mdify.parse_form(state["params"])
+        check("the form's inputs are read, files are set aside", ([f["name"] for f in fields], skipped), (["month", "region", "top_n"], ["Report"]))
+        client.patch(f"/api/mcp/servers/{sid}", json={"url": base, "header_value": "app-good"})
+        from backend.features.mcp import repository as mcp_repo
+        tool = mcp_repo.get_server(uid, sid)["tools"][0]
+        props = tool["schema"]["properties"]["inputs"]
+        check("the tool's schema carries the app's real inputs", (sorted(props["properties"]), props["required"], props["properties"]["region"]["enum"]),
+              (["month", "region", "top_n"], ["month"], ["north", "south"]), str(tool.get("schema")))
+        check("a workflow does not insist on a plain query", tool["schema"]["required"], [])
+        check("a workflow tool has no conversation id", "conversation_id" in tool["schema"]["properties"], False)
+        msvc.call(uid, name, '{"query": "May"}')
+        check("a plain question goes into the app's required text input", seen[-1][1]["inputs"], {"month": "May"})
+        msvc.call(uid, name, '{"inputs": {"month": "June", "region": "north"}}')
+        check("inputs alone are enough for a workflow", seen[-1][1]["inputs"], {"month": "June", "region": "north"})
+        check("nothing at all is refused", "needs a query or inputs" in msvc.call(uid, name, "{}"), True)
+        r = client.post("/api/mcp/dify/check", json={"url": base, "header_value": "app-good", "kind": "dify"})
+        j = r.json()
+        check("the check endpoint describes the app", (r.status_code, j["ok"], j["mode"], j["streams"], [i["name"] for i in j["inputs"]], j["skipped_inputs"]),
+              (200, True, "workflow", True, ["month", "region", "top_n"], ["Report"]), r.text)
+        r = client.post("/api/mcp/dify/check", json={"url": base, "header_value": "app-wrong", "kind": "dify"})
+        check("the check endpoint explains a wrong key", (r.json()["ok"], "refused the app key" in r.json()["problem"]), (False, True), r.text)
+        check("the check saves nothing", [x["name"] for x in client.get("/api/mcp/servers").json()["servers"]].count("faq"), 1)
+        check("the check needs a key", client.post("/api/mcp/dify/check", json={"url": base}).status_code, 400)
+        other_c = TestClient(app_module.app)
+        check("the check needs a sign-in", other_c.post("/api/mcp/dify/check", json={"url": base, "header_value": "k"}).status_code, 401)
+        state["params"] = {}
+        state["stream_error"] = (400, {"code": "app_unavailable", "message": "x"})
+        check("an unpublished app is explained", "Publish it" in msvc.call(uid, name, '{"query": "x"}'), True)
+        state["stream_error"] = (404, {"message": "nf"})
+        check("a wrong address is explained", "should end in /v1" in msvc.call(uid, name, '{"query": "x"}'), True)
+        state["stream_error"] = None
+        check("an error event in the stream is explained", "no working model provider" in msvc.call(uid, name, '{"inputs": {"oops": 1}}'), True)
+        try:
+            mdify.call({"url": "http://127.0.0.1:1/v1", "header_name": "Authorization", "header_value": "Bearer k"}, {"query": "x"})
+            unreachable = ""
+        except Exception as e:
+            unreachable = str(e)
+        check("an unreachable Dify says what to check", "ending in /v1" in unreachable, True, unreachable)
+        os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
+        try:
+            mdify.call({"url": base, "header_name": "Authorization", "header_value": "Bearer app-good"}, {"query": "x"})
+            private_msg = ""
+        except Exception as e:
+            private_msg = str(e)
+        finally:
+            os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = "1"
+        check("a local Dify says how to allow it", "AGENTFORGE_MCP_ALLOW_PRIVATE=1" in private_msg, True, private_msg)
+        check("the streaming limit is bounded", (mdify.total_seconds() >= 10, mdify.total_seconds() <= 900), (True, True))
+
+        class Endless(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    for _ in range(40):
+                        self.wfile.write(b"data: {\"event\": \"ping\"}\n\n")
+                        self.wfile.flush()
+                        _time.sleep(0.25)
+                except OSError:
+                    pass
+
+            def log_message(self, *a):
+                pass
+        esrv = HTTPServer(("127.0.0.1", 0), Endless)
+        threading.Thread(target=esrv.serve_forever, daemon=True).start()
+        from backend.features.mcp.client import McpError as _McpErr, stream_lines as _sl
+        t0 = _time.time()
+        try:
+            for _ in _sl(f"http://127.0.0.1:{esrv.server_address[1]}/x", {}, {"Content-Type": "application/json"}, 5, 1):
+                pass
+            stopped = ""
+        except _McpErr as e:
+            stopped = str(e)
+        esrv.shutdown()
+        check("an app that never finishes is given up on", ("still working after 1 seconds" in stopped, _time.time() - t0 < 4), (True, True), stopped)
+        state["mode"] = "chat"
+        client.patch(f"/api/mcp/servers/{sid}", json={"url": base, "header_value": "app-good"})
 
         # --- a team as a Dify tool
         spec = TeamSpec(team_name="ask test", main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
@@ -7059,6 +7186,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the CLI prints a Dify tool schema", '"ask_team"' in af("dify", "schema", tname).output, True)
     check("the CLI cannot add a Dify app without a key", af("dify", "app", "faq", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI says LiveKit is not set up", af("livekit", "token", tname).exit_code != 0, True)
+    check("the CLI checks a Dify app only with a key", af("dify", "check", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI cannot pair without a bot", af("telegram", "pair", tname).exit_code != 0, True)
     res = af("logout")
     check("logout forgets the session",

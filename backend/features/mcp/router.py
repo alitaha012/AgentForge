@@ -12,8 +12,9 @@ from ..auth.dependencies import current_user
 from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from . import repository as repo
+from . import dify as dify_app
 from . import service
-from .client import check_url
+from .client import McpError, check_url
 
 router = APIRouter(prefix="/api/mcp", tags=["connectors"])
 
@@ -70,6 +71,24 @@ def _own(sid: str, user: dict) -> Dict[str, Any]:
     if not s:
         raise HTTPException(404, "No such connector.")
     return s
+
+
+@router.post("/dify/check")
+def check_dify(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Try a Dify address and app key without saving anything: is it
+    reachable, what kind of app is it, and what can an agent send it."""
+    body.kind = "dify"
+    body = _dify_key(body)
+    if not body.header_value:
+        raise HTTPException(400, "Paste the Dify app key.")
+    _check(body.url, body.header_name, body.header_value)
+    server = {"url": body.url.strip(), "header_name": body.header_name,
+              "header_value": body.header_value}
+    try:
+        return dify_app.check(server)
+    except McpError as e:
+        return {"ok": False, "problem": str(e), "name": "", "description": "",
+                "mode": "", "streams": False, "inputs": [], "skipped_inputs": []}
 
 
 @router.get("/servers")
