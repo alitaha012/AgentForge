@@ -7,6 +7,10 @@ const TEAMBOT_POLL_MS = 3000;
 const TEAMBOT_POLL_MAX = 100;     // about five minutes
 
 function teamBotSettings() {
+  // On a phone the drawer lives in the Team view, which is hidden while the
+  // Chat view is showing: switch to it first, or the panel opens out of sight.
+  const rp = $("right-pane"), sw = $("pane-right-btn");
+  if (rp && sw && rp.offsetParent === null) sw.click();
   const d = $("drawer");
   if (d && !d.classList.contains("open") && typeof toggleDrawer === "function") toggleDrawer();
   const t = $("tab-builderbot");

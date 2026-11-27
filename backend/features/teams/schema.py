@@ -6,6 +6,10 @@ from pydantic import BaseModel, Field, field_validator
 
 REASONING_LEVELS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 MODEL_TIERS = {"cheap", "capable"}
+# How the supervisor sends work out. auto: it decides (independent work goes
+# out together, dependent work waits). sequential: one teammate at a time, in
+# a pipeline. parallel: everything that can run goes out in the same turn.
+WORKFLOWS = ("auto", "sequential", "parallel")
 
 
 class SubAgent(BaseModel):
@@ -161,6 +165,13 @@ class TeamSpec(BaseModel):
     missing_credentials: List[str] = Field(default_factory=list)
     unsupported_requests: List[str] = Field(default_factory=list)
     schedule: Schedule = Field(default_factory=Schedule)
+    workflow: str = "auto"
+
+    @field_validator("workflow")
+    @classmethod
+    def flow(cls, v: str) -> str:
+        v = (v or "auto").strip().lower()
+        return v if v in WORKFLOWS else "auto"
 
     @field_validator("team_name")
     @classmethod

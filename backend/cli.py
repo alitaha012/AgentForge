@@ -361,6 +361,19 @@ def teams_project(ctx: click.Context, team: str, name: str) -> None:
                else f"{team} is not in a project.")
 
 
+@teams.command("workflow")
+@click.argument("team")
+@click.argument("mode", required=False, type=click.Choice(["auto", "sequential", "parallel"]))
+@click.pass_context
+def teams_workflow(ctx: click.Context, team: str, mode: str) -> None:
+    """Show or set how the supervisor sends work out: auto, sequential or parallel."""
+    api = _api(ctx)
+    tid = _team_id(api, team)
+    out = (api.call("PUT", f"/api/teams/{tid}/workflow", {"workflow": mode}) if mode
+           else api.call("GET", f"/api/teams/{tid}/workflow"))
+    click.echo(f"{team} workflow: {out['workflow']}")
+
+
 @teams.command("delete")
 @click.argument("team")
 @click.option("--yes", is_flag=True, help="Do not ask first.")

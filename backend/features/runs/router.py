@@ -11,7 +11,7 @@ from .. import audit
 from ..auth import repository as accounts
 from ..teams import access
 from ..teams import repository as teams_repo
-from ..teams.schema import TeamSpec
+from ..teams.schema import TeamSpec, WORKFLOWS
 from ...config import int_env
 from ...runtimes.hermes import cancel_process
 from . import approvals, compare, feedback, limits, repository, scheduler, service
@@ -246,3 +246,32 @@ def set_limits(team_id: str, body: LimitsIn,
     teams_repo.update_team_spec(team_id, spec.model_dump(by_alias=True),
                                 note="run limits changed")
     return _limits_view(teams_repo.get_team(team_id, user["id"]))
+
+
+class WorkflowIn(BaseModel):
+    workflow: str
+
+
+@router.get("/api/teams/{team_id}/workflow")
+def get_workflow(team_id: str, user: dict = Depends(current_user)) -> dict:
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    return {"workflow": TeamSpec.model_validate(team["spec"]).workflow,
+            "options": list(WORKFLOWS)}
+
+
+@router.put("/api/teams/{team_id}/workflow")
+def set_workflow(team_id: str, body: WorkflowIn,
+                 user: dict = Depends(current_user)) -> dict:
+    """auto, sequential or parallel: how the supervisor sends work out."""
+    team = teams_repo.get_team(team_id, user["id"])
+    if not team:
+        raise HTTPException(404, "unknown team")
+    if (body.workflow or "").strip().lower() not in WORKFLOWS:
+        raise HTTPException(400, "workflow must be one of: " + ", ".join(WORKFLOWS))
+    spec = TeamSpec.model_validate(team["spec"])
+    spec.workflow = body.workflow.strip().lower()
+    teams_repo.update_team_spec(team_id, spec.model_dump(by_alias=True),
+                                note=f"workflow set to {spec.workflow}")
+    return {"workflow": spec.workflow, "options": list(WORKFLOWS)}

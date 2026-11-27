@@ -190,6 +190,38 @@ class Deadline:
         return bool(self.limit) and self.spent >= self.limit
 
 
+
+_WORKFLOW_TEXT = {
+    "sequential": (
+        "\n\nTEAM WORKFLOW: SEQUENTIAL (this overrides the advice above about "
+        "sending work out together).\n"
+        "This team works as a pipeline. Delegate to ONE teammate per reply, in "
+        "the order that the work needs, and use each result when you brief the "
+        "next one. If you ask for several at once, only the first is started "
+        "and the rest are held until you ask for them again."),
+    "parallel": (
+        "\n\nTEAM WORKFLOW: PARALLEL.\n"
+        "Send every teammate whose work can start now their DELEGATE line in the "
+        "same reply, so they all work at once, then combine the results. Use a "
+        "later turn only for work that truly needs an earlier result."),
+}
+
+
+def apply_workflow(spec, asks: list) -> tuple:
+    """Hold back delegations that the team's workflow does not allow yet.
+    Returns (asks to start now, names held). Only 'sequential' holds work:
+    it starts the first teammate asked for and defers the rest."""
+    if getattr(spec, "workflow", "auto") != "sequential" or len(asks) <= 1:
+        return asks, []
+    return asks[:1], [t for t, _ in asks[1:]]
+
+
+def held_note(held: list) -> str:
+    if not held:
+        return ""
+    return ("\n\n(The workflow is sequential: " + ", ".join(held)
+            + " not started yet. Ask for them next, one at a time.)")
+
 class Orchestrator(Protocol):
     name: str
 
@@ -289,6 +321,7 @@ class LocalOrchestrator:
             "than guessing. Earlier turns of this conversation, if any, come "
             "before the user's latest message.\n\n"
         ) if not manager else ""
+        flow = _WORKFLOW_TEXT.get(getattr(spec, "workflow", "auto"), "")
         return (
             f"{role_prompt or spec.main_agent.system_prompt}\n\n"
             f"GOAL: {goal or spec.main_agent.goal}\n\n"
@@ -330,6 +363,7 @@ class LocalOrchestrator:
             "whenever the picture changes, so you are reading your plan "
             "rather than working it out again each turn. It is shown to the "
             "user and is not an instruction to anyone."
+            + flow
         )
 
     def _files_line(self, owner: str, spec: TeamSpec) -> str:
@@ -504,6 +538,7 @@ class LocalOrchestrator:
                                              f"{', '.join(by_name)}"})
                     continue
 
+                asks, held = apply_workflow(spec, asks)
                 for t_, instruction in asks:
                     yield _event("delegate", sup.name, instruction, to=t_)
                 if len(asks) > 1:
@@ -520,6 +555,7 @@ class LocalOrchestrator:
                 merged = "\n\n".join(
                     f"Result from {t_}:\n{done.get(f'{n}:{t_}', '[no result]')}"
                     for n, (t_, _) in enumerate(asks))
+                merged += held_note(held)
                 carried = _carry(convo, reply, merged, carried)
                 if unknown:
                     convo[-1]["content"] += (f" ({', '.join(unknown)} is not on "
@@ -786,6 +822,7 @@ class LocalOrchestrator:
                                           f"to you. Choose from: "
                                           f"{', '.join(reports)}"}]
                     continue
+                asks, held = apply_workflow(spec, asks)
                 for t_, sub_instruction in asks:
                     yield _event("delegate", manager.name, sub_instruction, to=t_)
                 if len(asks) > 1:
@@ -800,6 +837,7 @@ class LocalOrchestrator:
                 merged = "\n\n".join(
                     f"Result from {t_}:\n{done.get(f'{n}:{t_}', '[no result]')}"
                     for n, (t_, _) in enumerate(asks))
+                merged += held_note(held)
                 carried = _carry(convo, reply, merged, carried)
                 continue
             answer = (final.group(1) if final else reply).strip()

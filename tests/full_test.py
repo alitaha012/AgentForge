@@ -1633,6 +1633,36 @@ def test_delegations_name_files():
           "could not work out for itself" in sys_prompt, True)
 
 
+def test_team_workflow():
+    section("23q2. Team workflow (auto, sequential, parallel)")
+    from backend.features.runs import orchestrator as O
+    from backend.features.teams.schema import TeamSpec as _TS
+
+    def make(**extra):
+        return _TS.model_validate({
+            "team_name": "brief", "main_agent": {
+                "name": "sup", "role": "lead", "system_prompt": "lead", "goal": "g"},
+            "sub_agents": [{"name": "a", "role": "r", "system_prompt": "a"},
+                           {"name": "b", "role": "r", "system_prompt": "b"},
+                           {"name": "c", "role": "r", "system_prompt": "c"}], **extra})
+    check("a team defaults to auto", make().workflow, "auto")
+    check("a junk workflow falls back to auto", make(workflow="chaos").workflow, "auto")
+    check("sequential is kept", make(workflow=" Sequential ").workflow, "sequential")
+    asks = [("a", "do a"), ("b", "do b"), ("c", "do c")]
+    check("auto holds nothing back", O.apply_workflow(make(), asks), (asks, []))
+    check("parallel holds nothing back", O.apply_workflow(make(workflow="parallel"), asks), (asks, []))
+    check("sequential starts only the first", O.apply_workflow(make(workflow="sequential"), asks), ([("a", "do a")], ["b", "c"]))
+    check("one ask in a sequence is untouched", O.apply_workflow(make(workflow="sequential"), asks[:1]), (asks[:1], []))
+    check("the supervisor is told what was held", ("b, c" in O.held_note(["b", "c"]), O.held_note([])), (True, ""))
+    plain = O.LocalOrchestrator(None)._supervisor_system(make())
+    seq = O.LocalOrchestrator(None)._supervisor_system(make(workflow="sequential"))
+    par = O.LocalOrchestrator(None)._supervisor_system(make(workflow="parallel"))
+    check("auto adds no workflow rule", "TEAM WORKFLOW" in plain, False)
+    check("sequential tells the supervisor to go one at a time", ("SEQUENTIAL" in seq, "ONE teammate per reply" in seq), (True, True))
+    check("parallel tells the supervisor to send work together", "PARALLEL" in par, True)
+    check("the workflow survives a save and reload", _TS.model_validate(make(workflow="sequential").model_dump(by_alias=True)).workflow, "sequential")
+
+
 def test_model_tier_is_choosable():
     section("23r. Choosing the model")
     from backend.features.teams.schema import TeamSpec as _TS, validate_spec
@@ -7004,6 +7034,17 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("turning on a bot that is not there is refused", ali.call(f"/api/teams/{team_id}/telegram/enable", method="POST")[1], 400)
 
 
+    section("5c9. Team workflow")
+    wf, code = ali.call(f"/api/teams/{team_id}/workflow")
+    check("a team starts on auto", (code, wf["workflow"], wf["options"]), (200, "auto", ["auto", "sequential", "parallel"]))
+    check("it can be set to sequential", ali.call(f"/api/teams/{team_id}/workflow", method="PUT", body={"workflow": "sequential"})[0]["workflow"], "sequential")
+    check("and it is remembered", ali.call(f"/api/teams/{team_id}/workflow")[0]["workflow"], "sequential")
+    check("a junk value is refused", ali.call(f"/api/teams/{team_id}/workflow", method="PUT", body={"workflow": "chaos"})[1], 400)
+    check("a stranger cannot read it", stranger.call(f"/api/teams/{team_id}/workflow")[1], 404)
+    check("a stranger cannot change it", stranger.call(f"/api/teams/{team_id}/workflow", method="PUT", body={"workflow": "auto"})[1], 404)
+    check("it needs a sign-in", Client(base).call(f"/api/teams/{team_id}/workflow")[1], 401)
+    ali.call(f"/api/teams/{team_id}/workflow", method="PUT", body={"workflow": "auto"})
+
     section("5c8. Telegram builder bot")
     b0, code = ali.call("/api/builder-bot")
     check("an account starts with no builder bot", (code, b0["configured"], b0["chats"]), (200, False, []))
@@ -7197,6 +7238,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_tts_backend()
     test_supervisor_carries_a_summary()
     test_delegations_name_files()
+    test_team_workflow()
     test_model_tier_is_choosable()
     test_name_mismatch_is_resolved()
     test_claims_and_disclaimers()

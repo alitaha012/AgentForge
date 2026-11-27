@@ -443,6 +443,52 @@ async function syncBuilderBot() {
   catch (e) { const n = document.getElementById("bb-note"); if (n) n.textContent = e.message; }
 }
 
+const WORKFLOW_HINTS = {
+  auto: "The supervisor decides: work that does not depend on other work goes out together.",
+  sequential: "One teammate at a time, in order, each using the last result.",
+  parallel: "Every teammate that can start now works at once, then the results are combined.",
+};
+
+function buildWorkflow() {
+  const box = document.createElement("div");
+  box.className = "workflow";
+  box.innerHTML = `
+    <label for="team-workflow">How the agents work together</label>
+    <select id="team-workflow">
+      <option value="auto">Let the supervisor decide</option>
+      <option value="sequential">One after another</option>
+      <option value="parallel">All at once</option>
+    </select>
+    <p class="hint" id="team-workflow-hint"></p>`;
+  const sel = box.querySelector("#team-workflow");
+  const hint = box.querySelector("#team-workflow-hint");
+  hint.textContent = WORKFLOW_HINTS.auto;
+  sel.onchange = async () => {
+    if (!activeTeam) return;
+    sel.disabled = true;
+    try {
+      const r = await (await api(`/api/teams/${activeTeam}/workflow`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workflow: sel.value }),
+      })).json();
+      sel.value = r.workflow;
+      hint.textContent = WORKFLOW_HINTS[r.workflow] || "";
+    } catch (e) { hint.textContent = e.message; }
+    finally { sel.disabled = false; }
+  };
+  return box;
+}
+
+async function syncWorkflow() {
+  const sel = document.getElementById("team-workflow");
+  if (!sel || !activeTeam) return;
+  try {
+    const r = await (await api(`/api/teams/${activeTeam}/workflow`)).json();
+    sel.value = r.workflow;
+    document.getElementById("team-workflow-hint").textContent = WORKFLOW_HINTS[r.workflow] || "";
+  } catch (e) { document.getElementById("team-workflow-hint").textContent = e.message; }
+}
+
 function buildGeneralPane() {
   const pane = document.createElement("div");
   pane.id = "general-pane";
@@ -452,6 +498,7 @@ function buildGeneralPane() {
   p.textContent = "Download this team's setup as a file, or remove the team and its history.";
   pane.append(p);
   pane.append(buildTeamLife());
+  pane.append(buildWorkflow());
   pane.append(buildSharing());
   ["btn-export", "btn-del-team"].forEach(id => {
     const b = document.getElementById(id);
@@ -507,7 +554,7 @@ function initDrawer() {
     pane.removeAttribute("aria-label");
     body.append(pane);
   });
-  generalTab.onclick = () => { showPanel(general); syncTeamLife(); };
+  generalTab.onclick = () => { showPanel(general); syncTeamLife(); syncWorkflow(); };
   orgTab.onclick = () => { showPanel(org); syncOrg(); };
   modelsTab.onclick = () => { showPanel(models); syncModels(); };
   telegramTab.onclick = () => { showPanel(telegram); syncTelegram(); };

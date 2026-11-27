@@ -151,10 +151,17 @@ SPEC FORMAT (exact keys):
     }}
   ],
   "handoff_rules": [{{"from": "supervisor", "to": "agent_name", "when": "condition"}}],
+  "workflow": "auto",
   "missing_credentials": [],
   "unsupported_requests": []
 }}
 </spec>
+
+WORKFLOW
+"workflow" is how the supervisor sends work out: "sequential" when the job is
+a pipeline where each step needs the one before (draft, then review, then
+publish), "parallel" when the agents work on independent parts at the same
+time, "auto" when you are not sure (the default; the supervisor decides).
 
 TOOLSETS ARE NOT SKILLS
 A toolset is a capability the agent is granted. A skill is a packaged
