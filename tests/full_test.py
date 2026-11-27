@@ -2804,6 +2804,20 @@ def test_builder_bot():
         check("a plain no declines the offer", H(68, 77, "No"), "bot-declined")
         check("and says how to ask later", "/bot Acme Ops" in sent[-1][1], True)
         can_create["on"] = False
+        # the web Build page's version of the offer
+        check("web offer: no builder bot for that account", bb.offer_for_team({"id": "nobody"}, "t1", "Acme Ops"), {"state": "no-bot"})
+        r = bb.offer_for_team({"id": "u1"}, "t1", "Acme Ops")
+        check("web offer: needs Bot Management Mode first", (r["state"], r["bot"]), ("needs-mode", "builder_bot"))
+        can_create["on"] = True
+        r = bb.offer_for_team({"id": "u1"}, "t1", "Acme Ops")
+        check("web offer: ready with a creation link", (r["state"], bool(re.match(r"https://t\.me/newbot/builder_bot/acme_ops_[0-9a-f]{4}_bot\?name=Acme\+Ops", r["url"]))), ("ready", True))
+        check("web offer: placed on the owner's linked chat", [(c.get("offer") or {}).get("team_id") for c in bb.get("u1")["chats"]], ["t1"])
+        n_calls = len(extra_calls)
+        check("web offer: the owner's confirmation completes it",
+              bb.handle_update(link(), {"update_id": 69, "managed_bot": {"user": {"id": 77}, "bot": {"id": 557, "username": "acme_web_bot"}}}), "bot-created")
+        check("web offer: the token was fetched for the new bot", extra_calls[n_calls], ("getManagedBotToken", {"user_id": 557}))
+        check("web offer: offers are cleared afterwards", [c.get("offer") for c in bb.get("u1")["chats"]], [None])
+        can_create["on"] = False
         H(14, 77, "another idea")
         check("after a build the next message starts a new session", chats_in[-1][0] != sid1, True)
         state["chat_error"] = "model is down"
@@ -7122,6 +7136,10 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("accounts do not share a builder bot", stranger.call("/api/builder-bot")[0]["configured"], False)
 
 
+    cb, code = ali.call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")
+    check("asking for a team bot with no builder bot says so", (code, cb["state"]), (200, "no-bot"))
+    check("a stranger cannot ask for a bot for this team", stranger.call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")[1], 404)
+    check("it needs a sign-in", Client(base).call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")[1], 401)
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
     acts = {e["action"] for e in ev}

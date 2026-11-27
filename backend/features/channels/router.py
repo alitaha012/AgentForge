@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from ..auth.dependencies import current_user
 from ..teams.router import team_or_404
-from . import telegram
+from . import builder_bot, telegram
 
 router = APIRouter(prefix="/api/teams/{team_id}/telegram", tags=["channels"])
 
@@ -77,3 +77,15 @@ def disconnect(team_id: str, user: dict = Depends(current_user)) -> Dict[str, An
     team_or_404(team_id, user)
     telegram.remove(team_id)
     return telegram.info(team_id)
+
+
+@router.post("/create-bot")
+def create_bot(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
+    """Offer to create this team's own Telegram bot through the account's
+    builder bot (Telegram's managed bots). Returns what the page should show:
+    state is no-bot, no-chat, needs-mode, already or ready (with the link)."""
+    team = team_or_404(team_id, user)
+    link = telegram.get(team_id)
+    if link:
+        return {"state": "already", "bot": link.get("bot") or ""}
+    return builder_bot.offer_for_team(user, team_id, team.get("name") or "Team")

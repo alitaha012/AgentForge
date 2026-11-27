@@ -117,3 +117,13 @@ This uses Telegram's managed bots (Bot API 9.6, April 2026). One-time setup:
 in @BotFather switch on **Bot Management Mode** for the builder bot. If it is
 off, the bot tells you so. Telegram limits how many bots one person can own;
 if you hit it, the creation screen says so. Tokens are never sent to the chat.
+
+#### From the web Build page
+
+After you create a team on the Build page, a card asks "Create Telegram bot".
+Yes calls `POST /api/teams/{id}/telegram/create-bot`; the card then shows an
+"Open in Telegram" link (confirm Create there once) and updates itself when the
+bot is connected. The same button is in the team's Telegram tab ("Create the
+bot for me"). It needs a builder bot with your Telegram chat already linked to
+it, because Telegram tells us who confirmed by their Telegram id; otherwise
+the card says what is missing and links to the Builder bot tab.

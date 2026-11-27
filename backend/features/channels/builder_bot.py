@@ -221,6 +221,11 @@ def _can_create_bots(link: Dict[str, Any]) -> bool:
     return bool(me.get("can_manage_bots"))
 
 
+def _creation_url(link: Dict[str, Any], team_name: str) -> str:
+    return (f"https://t.me/newbot/{link.get('bot') or ''}/{_username_for(team_name)}?"
+            + urllib.parse.urlencode({"name": (team_name or "Team")[:64]}))
+
+
 def _offer_bot(link, user, chat_id, team_id: str, team_name: str) -> str:
     """Ask the owner to confirm creating a bot for this team (one tap)."""
     manager = link.get("bot") or ""
@@ -229,15 +234,43 @@ def _offer_bot(link, user, chat_id, team_id: str, team_name: str) -> str:
              f"Bot Management Mode for @{manager} in @BotFather. Then send /bot {team_name}.")
         _set_chat(user["id"], chat_id, offer=None)
         return "bot-needs-setup"
-    username = _username_for(team_name)
-    url = (f"https://t.me/newbot/{manager}/{username}?"
-           + urllib.parse.urlencode({"name": (team_name or "Team")[:64]}))
+    url = _creation_url(link, team_name)
     _set_chat(user["id"], chat_id, offer={"team_id": team_id, "team": team_name,
                                           "expires": time.time() + OFFER_TTL_S})
     _say(link, chat_id, f"Tap to create the bot for {team_name}, then confirm in Telegram "
          f"(you can change its name there):\n{url}\n\n"
          "I will connect it to the team and tell you when it is ready.")
     return "bot-link"
+
+
+def offer_for_team(user: dict, team_id: str, team_name: str) -> Dict[str, Any]:
+    """The web page's version of the same offer. Telegram tells us who
+    confirmed by their Telegram id, which is also their private chat id, so the
+    owner must already have a chat linked to the builder bot; the offer is
+    placed on those chats and _managed() finishes the job when it arrives."""
+    link = get(user["id"])
+    if not link:
+        return {"state": "no-bot"}
+    if not link["chats"]:
+        return {"state": "no-chat", "bot": link.get("bot") or ""}
+    if not _can_create_bots(link):
+        return {"state": "needs-mode", "bot": link.get("bot") or ""}
+    offer = {"team_id": team_id, "team": team_name, "expires": time.time() + OFFER_TTL_S}
+    for c in link["chats"]:
+        c["offer"] = offer
+    _write_chats(user["id"], link["chats"])
+    return {"state": "ready", "bot": link.get("bot") or "", "url": _creation_url(link, team_name),
+            "expires_in": OFFER_TTL_S}
+
+
+def _clear_offers(user_id: str, team_id: str) -> None:
+    link = get(user_id)
+    if not link:
+        return
+    for c in link["chats"]:
+        if (c.get("offer") or {}).get("team_id") == team_id:
+            c["offer"] = None
+    _write_chats(user_id, link["chats"])
 
 
 def _pending_offer(chat: dict) -> Optional[dict]:
@@ -279,7 +312,7 @@ def _managed(link: Dict[str, Any], mb: Dict[str, Any]) -> str:
             tg._call(token, method, params, timeout=15)
         except tg.TelegramError:
             pass
-    _set_chat(user_id, owner_tg, offer=None)
+    _clear_offers(user_id, offer["team_id"])
     _say(link, owner_tg, f"Ready: @{username} is now {offer['team']}'s bot, and this chat is linked to it. "
          "Open it and send a task.")
     return "bot-created"

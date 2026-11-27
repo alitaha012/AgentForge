@@ -218,6 +218,7 @@ async function createTeam() {
     await loadStatus();
     setMode("run");
     bubble("system", `Team "${spec.team_name}" is live. Talk to it below.`);
+    if (typeof offerTeamBot === "function") offerTeamBot(r.team_id, spec.team_name);
   } catch (e) {
     $("buildnote").textContent = "Create failed: " + e.message;
     $("btn-create").disabled = false;

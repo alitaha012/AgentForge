@@ -390,7 +390,7 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .telegram-pane .row input { flex: 1 1 12rem; min-width: 0; }
 .telegram-pane .hint, .telegram-pane p { margin: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
 .telegram-pane .hint { color: var(--muted); }
-.telegram-pane[hidden], #tg-connect[hidden], #tg-linked[hidden], #wa-connect[hidden], #wa-linked[hidden], #bb-connect[hidden], #bb-linked[hidden] { display: none; }
+.telegram-pane[hidden], #tg-connect[hidden], #tg-linked[hidden], #wa-connect[hidden], #wa-linked[hidden], #bb-connect[hidden], #bb-linked[hidden], #tg-auto-card[hidden] { display: none; }
 .telegram-pane code { overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--t-xs); }
 #tg-linked { display: flex; flex-direction: column; gap: var(--s3); }
 
@@ -488,3 +488,10 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 @keyframes mring { 0%, 100% { opacity: 0; } 50% { opacity: .6; } }
 @media (max-width: 640px) { .teammap.full { inset: 0; border-radius: 0; } .seg button { min-height: 44px; } #map-full { min-height: 44px; } }
 .mclose { position: sticky; top: 0; float: right; z-index: 2; min-height: 44px; margin: 0 0 var(--s2) var(--s2); }
+
+/* ---- offer a Telegram bot for a team ---- */
+.teambot { font-family: var(--sans, system-ui, sans-serif); max-width: var(--measure); padding: var(--s4); border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--surface); }
+.teambot .tb-text { margin: 0 0 var(--s3); font-size: var(--t-sm); line-height: 22px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.teambot .tb-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.teambot .tb-actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--s4); border-radius: var(--r-md); text-decoration: none; font-size: var(--t-sm); font-weight: 550; background: var(--accent); color: var(--on-accent); }
+.teambot .tb-actions button { min-height: 44px; }

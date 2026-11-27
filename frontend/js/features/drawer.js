@@ -279,6 +279,9 @@ function buildTelegramPane() {
         <input type="password" id="tg-token" placeholder="Bot token" autocomplete="off" />
         <button type="button" class="ghost" id="tg-save">Connect</button>
       </div>
+      <p class="hint">Or let me make the bot for you through your builder bot.</p>
+      <div class="row"><button type="button" class="ghost" id="tg-auto">Create the bot for me</button></div>
+      <div class="teambot" id="tg-auto-card" hidden></div>
     </div>
     <div id="tg-linked" hidden>
       <p id="tg-state"></p>
@@ -306,6 +309,12 @@ function buildTelegramPane() {
     if (!token) { note.textContent = "Paste the bot token first."; return; }
     const d = await go("", { method: "PUT", ...json({ token }) });
     if (d) { pane.querySelector("#tg-token").value = ""; renderTelegram(d); }
+  };
+  pane.querySelector("#tg-auto").onclick = () => {
+    if (!activeTeam) return;
+    const card = pane.querySelector("#tg-auto-card");
+    card.hidden = false;
+    teamBotStart(activeTeam, card);
   };
   pane.querySelector("#tg-pair").onclick = async () => {
     const d = await go("/pair", { method: "POST" });
