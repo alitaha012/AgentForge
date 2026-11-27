@@ -85,3 +85,10 @@ function offerTeamBot(teamId, teamName) {
   ]);
   $("chat").scrollTop = $("chat").scrollHeight;
 }
+
+// The builder bot belongs to the account, so it can be set up from the Build
+// page before any team exists.
+(function () {
+  const b = document.getElementById("btn-builderbot");
+  if (b) b.onclick = teamBotSettings;
+})();

@@ -495,3 +495,4 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .teambot .tb-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .teambot .tb-actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--s4); border-radius: var(--r-md); text-decoration: none; font-size: var(--t-sm); font-weight: 550; background: var(--accent); color: var(--on-accent); }
 .teambot .tb-actions button { min-height: 44px; }
+#btn-builderbot { margin-left: auto; height: 32px; }
