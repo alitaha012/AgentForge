@@ -25,6 +25,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional
 
 from ...core.db import DB, LOCK
+from . import chat_memory
 
 API_HOST = "https://api.telegram.org"
 TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,}$")
@@ -190,7 +191,22 @@ def send(token: str, chat_id: int, text: str) -> None:
             return
 
 
-def _deliver_when_done(token: str, chat_id: int, run_id: str, name: str) -> None:
+def _remember(team_id: str, chat_id: int, question: str, answer: str) -> None:
+    """Add a finished exchange to the chat's memory. Re-reads the link so a
+    pairing or unlink that happened meanwhile is not overwritten."""
+    link = get(team_id)
+    if not link:
+        return
+    chats = link["chats"]
+    chat = next((c for c in chats if c["id"] == chat_id), None)
+    if chat is None:
+        return
+    chat_memory.remember(chat, question, answer)
+    _write_chats(team_id, chats)
+
+
+def _deliver_when_done(token: str, chat_id: int, run_id: str, name: str,
+                       team_id: str = "", question: str = "") -> None:
     from ..runs import repository as runs_repo
     deadline = time.time() + RUN_WAIT_S
     while time.time() < deadline:
@@ -200,6 +216,8 @@ def _deliver_when_done(token: str, chat_id: int, run_id: str, name: str) -> None
             answer = (run.get("answer") or "").strip()
             if status == "done" and answer:
                 send(token, chat_id, answer)
+                if team_id:
+                    _remember(team_id, chat_id, question, answer)
             elif status == "done":
                 send(token, chat_id, f"{name} finished but had nothing to say.")
             else:
@@ -238,7 +256,7 @@ def handle_update(team: Dict[str, Any], link: Dict[str, Any], update: Dict[str, 
                 return "private"
             _write_chats(link["team_id"], link["chats"] + [{"id": chat_id, "name": who}])
             send(token, chat_id, f"Linked to {team.get('name') or 'your team'}. "
-                 "Send a task and the team will work on it. /stop unlinks this chat.")
+                 "Send a task and the team will work on it. It remembers the last few messages; /new starts fresh. /stop unlinks this chat.")
             return "paired"
         send(token, chat_id, "This bot is private. Ask its owner for a new link code, "
              "then send /start followed by the code.")
@@ -252,6 +270,14 @@ def handle_update(team: Dict[str, Any], link: Dict[str, Any], update: Dict[str, 
         unlink_chat(link["team_id"], chat_id)
         send(token, chat_id, "Unlinked. Send /start with a new code to link again.")
         return "unlinked"
+    if text.lower() == "/new":
+        chats = link["chats"]
+        chat_rec = next((c for c in chats if c["id"] == chat_id), None)
+        if chat_rec is not None:
+            chat_memory.forget(chat_rec)
+            _write_chats(link["team_id"], chats)
+        send(token, chat_id, "Okay, starting fresh. The team will not use anything said before.")
+        return "new"
     if text.lower() == "/status":
         from ..runs import repository as runs_repo
         rows = runs_repo.list_runs(team["user_id"], limit=1)
@@ -266,14 +292,16 @@ def handle_update(team: Dict[str, Any], link: Dict[str, Any], update: Dict[str, 
         return "off"
 
     from ..runs import scheduler
-    run_id = scheduler.fire_team(team, text[:MAX_TASK_CHARS],
+    chat_rec = next((c for c in link["chats"] if c["id"] == chat_id), {})
+    run_id = scheduler.fire_team(team, chat_memory.with_context(chat_rec, text[:MAX_TASK_CHARS]),
                                  note="started from Telegram", source="manual")
     if run_id is None:
         send(token, chat_id, "This team can't be run right now.")
         return "off"
     send(token, chat_id, "On it. I will send the answer here when it is ready.")
     t = threading.Thread(target=_deliver_when_done,
-                         args=(token, chat_id, run_id, team.get("name") or "The team"),
+                         args=(token, chat_id, run_id, team.get("name") or "The team",
+                               link["team_id"], text[:MAX_TASK_CHARS]),
                          daemon=True, name=f"agentforge-tg-{run_id}")
     t.start()
     if wait:

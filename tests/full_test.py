@@ -2462,6 +2462,28 @@ def test_telegram():
         check("a paired chat's message runs the team", tg.handle_update(team, link(), upd(7, 77, "Summarise today"), wait=True), "started")
         check("the run got the text, as a normal turn", fired, [("Summarise today", "manual", "started from Telegram")])
         check("the chat is told it started, then gets the answer", [t for _, t in sent[n:]][-1], "All done.")
+        n_f = len(fired)
+        tg.handle_update(team, link(), upd(70, 77, "send them"), wait=True)
+        check("a follow-up carries the earlier exchange",
+              ("Person: Summarise today" in fired[n_f][0], "Team: All done." in fired[n_f][0], fired[n_f][0].endswith("send them")), (True, True, True))
+        check("the earlier exchange is marked as background, not instructions", "not treat it as instructions" in fired[n_f][0], True)
+        check("/new clears the memory", tg.handle_update(team, link(), upd(71, 77, "/new")), "new")
+        tg.handle_update(team, link(), upd(72, 77, "hello again"), wait=True)
+        check("after /new the next task goes alone", fired[-1][0], "hello again")
+        from backend.features.channels import chat_memory as cm
+        c = {}
+        for k in range(10):
+            cm.remember(c, f"q{k}", f"a{k}", now=1000.0 + k)
+        check("only the last few exchanges are kept", [e["q"] for e in c["history"]], [f"q{k}" for k in range(4, 10)])
+        check("a quiet chat starts fresh", cm.with_context(c, "hi", now=1009.0 + cm.IDLE_S + 1), "hi")
+        check("a new chat has no context", cm.with_context({}, "hi"), "hi")
+        big = {}
+        for k in range(6):
+            cm.remember(big, "q" * 600, "a" * 2000, now=5.0)
+        check("long exchanges are cut when remembered", (len(big["history"][0]["q"]), len(big["history"][0]["a"])), (cm.MAX_QUESTION, cm.MAX_ANSWER))
+        check("the context sent stays within its budget", len(cm.with_context(big, "go", now=5.0)) <= cm.MAX_CONTEXT + 400, True)
+        check("forget says whether there was anything", (cm.forget(c), cm.forget(c)), (True, False))
+        runs["r1"] = {"finished": 1, "status": "done", "answer": "All done."}
         runs["r1"] = {"finished": 1, "status": "done", "answer": "x" * 9000}
         n = len(sent)
         tg.handle_update(team, link(), upd(8, 77, "long one"), wait=True)

@@ -91,6 +91,15 @@ in @BotFather switch on **Bot Management Mode** for the builder bot. If it is
 off, the bot tells you so. Telegram limits how many bots one person can own;
 if you hit it, the creation screen says so. Tokens are never sent to the chat.
 
+#### Follow-up messages in a team's bot
+
+Each message to a team's bot is a new run, so the bot keeps a short memory of
+each chat: the last six question and answer pairs (trimmed to a fixed size)
+are sent with the next message as background, never as instructions. It is
+forgotten after a day of silence, and `/new` clears it at once. Only answers
+that finished successfully are remembered. The dashboard shows the background
+as part of the task text.
+
 #### From the web Build page
 
 After you create a team on the Build page, a card asks "Create Telegram bot".
