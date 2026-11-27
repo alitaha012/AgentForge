@@ -505,3 +505,11 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .lesson em { font-size: var(--t-sm); font-style: normal; opacity: .7; }
 .lesson button { min-height: 44px; }
 .lesson.rejected span { text-decoration: line-through; opacity: .7; }
+.office[hidden] { display: none; }
+.office { position: relative; flex: 1 1 0; min-height: 280px; overflow: hidden; }
+.office.full { position: fixed; inset: var(--s5); z-index: 40; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow-3); }
+.office-canvas { display: block; width: 100%; height: 100%; cursor: grab; outline: none; }
+.office-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.office-note { display: grid; gap: var(--s3); justify-items: center; padding: var(--s7) var(--s5); text-align: center; color: var(--muted); font-size: var(--t-sm); }
+.office-agents { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); list-style: none; }
+@media (max-width: 640px) { .office.full { inset: 0; border-radius: 0; } }

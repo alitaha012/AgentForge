@@ -144,6 +144,7 @@ function mapEvent(ev, quiet) {
       if (a) mapNode(a).note = "→ " + (ev.to || "");
       if (ev.to) mapNode(ev.to).note = mapShort(ev.text);
       if (!quiet) mapPacket(a, ev.to);
+      if (!quiet && typeof officeHandoff === "function") officeHandoff(a, ev.to);
       break;
     case "manages": case "thinking": mapSet(a, "working"); break;
     case "tool_call": if (a) { mapSet(a, "working"); const n = mapNode(a); n.calls++; n.note = mapShort(ev.text); } break;
@@ -199,6 +200,7 @@ function mapCard(n, p) {
 
 function renderMap(spec) {
   if (spec !== undefined) MAP.spec = spec;
+  if (MAP.view === "office" && typeof officeRender === "function") officeRender();
   const box = document.getElementById("teammap");
   if (!box) return;
   const model = mapModel(MAP.spec);
@@ -238,6 +240,7 @@ function renderMap(spec) {
 }
 
 function mapPaint() {
+  if (typeof officeTouch === "function") officeTouch();
   const box = document.getElementById("teammap");
   if (!box || !MAP.drawn) return;
   box.querySelectorAll(".mnode").forEach(b => {
@@ -282,28 +285,35 @@ function mapPacket(from, to) {
 // ---- switching between the list and the map ----------------------------------
 
 function setMapView(v) {
-  MAP.view = v === "map" ? "map" : "list";
+  MAP.view = v === "map" || v === "office" ? v : "list";
   const pane = document.getElementById("right-pane");
-  if (pane) pane.classList.toggle("mapview", MAP.view === "map");
+  if (pane) pane.classList.toggle("mapview", MAP.view !== "list");
   const map = document.getElementById("teammap");
   if (map) map.hidden = MAP.view !== "map";
-  for (const [id, on] of [["view-list", MAP.view === "list"], ["view-map", MAP.view === "map"]]) {
+  const office = document.getElementById("office3d");
+  if (office) office.hidden = MAP.view !== "office";
+  if (MAP.view !== "office" && typeof officeHide === "function") officeHide();
+  for (const [id, on] of [["view-list", MAP.view === "list"], ["view-map", MAP.view === "map"], ["view-office", MAP.view === "office"]]) {
     const b = document.getElementById(id);
     if (b) { b.setAttribute("aria-selected", String(on)); b.classList.toggle("on", on); }
   }
   const full = document.getElementById("map-full");
-  if (full) full.hidden = MAP.view !== "map";
-  if (MAP.view !== "map") setMapFull(false);
+  if (full) full.hidden = MAP.view === "list";
+  if (MAP.view === "list") setMapFull(false);
   if (MAP.view === "map") renderMap();
+  if (MAP.view === "office" && typeof officeShow === "function") officeShow();
 }
 
 function setMapFull(on) {
   MAP.full = !!on;
   const map = document.getElementById("teammap");
   if (map) map.classList.toggle("full", MAP.full);
+  const office = document.getElementById("office3d");
+  if (office) office.classList.toggle("full", MAP.full);
   const b = document.getElementById("map-full");
   if (b) { b.textContent = MAP.full ? "Close" : "Expand"; b.setAttribute("aria-pressed", String(MAP.full)); }
   if (MAP.view === "map") renderMap();
+  if (MAP.view === "office" && typeof officeShow === "function") officeShow();
 }
 
 // Called by the mode switch: the dashboard and admin show their own things on
@@ -312,7 +322,7 @@ function syncMapView() {
   const seg = document.getElementById("viewseg");
   const here = typeof mode !== "undefined" && (mode === "build" || mode === "run");
   if (seg) seg.hidden = !here;
-  if (!here && MAP.view === "map") setMapView("list");
+  if (!here && MAP.view !== "list") setMapView("list");
 }
 
 function initTeamMap() {
@@ -321,6 +331,8 @@ function initTeamMap() {
   m.dataset.ready = "1";
   l.onclick = () => setMapView("list");
   m.onclick = () => setMapView("map");
+  const o = document.getElementById("view-office");
+  if (o) o.onclick = () => setMapView("office");
   const full = document.getElementById("map-full");
   if (full) full.onclick = () => setMapFull(!MAP.full);
   document.addEventListener("keydown", (e) => {
