@@ -39,6 +39,26 @@ _PROGRESS = re.compile(r"<progress>.*?</progress>", re.S)
 OFFER_TTL_S = 30 * 60
 _YES = {"yes", "y", "yeah", "yep", "ok", "okay", "sure", "please", "create", "do it", "نعم", "اي", "ايوا", "أيوة", "اه"}
 _NO = {"no", "n", "nope", "not now", "later", "skip", "لا", "لاحقا", "مش هلق"}
+_YES_WORDS = {"yes", "y", "yeah", "yep", "ok", "okay", "sure", "please", "create", "نعم", "اي", "ايوا", "أيوة", "اه"}
+_NO_WORDS = {"no", "n", "nope", "not", "later", "skip", "لا", "لاحقا"}
+
+
+def _answer(low: str) -> Optional[str]:
+    """Read a short reply to the bot offer: 'yes', 'yes i want a telegram bot',
+    'no thanks'. Anything longer is a new message for the interview."""
+    exact = low.strip(" .!")
+    if exact in _YES:
+        return "yes"
+    if exact in _NO:
+        return "no"
+    words = re.findall(r"[\w\u0600-\u06ff']+", low.lower())
+    if not words or len(words) > 8:
+        return None
+    if any(w in _NO_WORDS for w in words):
+        return "no"
+    if any(w in _YES_WORDS for w in words):
+        return "yes"
+    return None
 
 _THREADS: Dict[str, threading.Thread] = {}
 _TLOCK = threading.Lock()
@@ -394,9 +414,10 @@ def handle_update(link: Dict[str, Any], update: Dict[str, Any], wait: bool = Fal
             return "bot-failed"
         return _offer_bot(link, user, chat_id, t["id"], t["name"])
     offer = _pending_offer(chat)
-    if offer and low.strip(" .!") in _YES:
+    answer = _answer(low) if offer else None
+    if answer == "yes":
         return _offer_bot(link, user, chat_id, offer["team_id"], offer["team"])
-    if offer and low.strip(" .!") in _NO:
+    if answer == "no":
         _set_chat(user_id, chat_id, offer=None)
         _say(link, chat_id, f"Okay. Send /bot {offer['team']} any time to give it a bot.")
         return "bot-declined"

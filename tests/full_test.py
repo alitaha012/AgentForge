@@ -2801,6 +2801,11 @@ def test_builder_bot():
         check("the token is never sent to the chat", any(NEWTOKEN in t for _, t in sent), False)
         check("the offer is used up", bb.handle_update(link(), {"update_id": 66, "managed_bot": {"user": {"id": 77}, "bot": {"id": 556, "username": "again_bot"}}}), "bot-ignored")
         H(67, 77, "/bot Acme Ops")
+        check("a sentence that starts with yes is a yes", H(69, 77, "yes i want add telegram bot"), "bot-link")
+        check("replies are read the way people write them",
+              [bb._answer(t) for t in ("Yes", "yes please!", "no thanks", "not now", "نعم", "لا", "what should it do?",
+                                       "yes the team should answer customers about opening hours and the menu every day")],
+              ["yes", "yes", "no", "no", "yes", "no", None, None])
         check("a plain no declines the offer", H(68, 77, "No"), "bot-declined")
         check("and says how to ask later", "/bot Acme Ops" in sent[-1][1], True)
         can_create["on"] = False
