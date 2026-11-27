@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS telegram_link (
   chats TEXT DEFAULT '[]', offset INTEGER DEFAULT 0, pair_hash TEXT, pair_expires REAL,
   last_error TEXT DEFAULT '', updated REAL
 );
+-- One Facebook Page per team (Messenger Platform): credentials, linked people.
+CREATE TABLE IF NOT EXISTS messenger_link (
+  team_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, token TEXT NOT NULL, app_secret TEXT NOT NULL,
+  verify_token TEXT NOT NULL, display TEXT, enabled INTEGER DEFAULT 1, people TEXT DEFAULT '[]',
+  seen TEXT DEFAULT '[]', pair_hash TEXT, pair_expires REAL, last_error TEXT DEFAULT '', updated REAL
+);
 -- One Telegram "builder" bot per account: chat to build and run teams.
 CREATE TABLE IF NOT EXISTS builder_bot (
   user_id TEXT PRIMARY KEY, token TEXT NOT NULL, bot TEXT, enabled INTEGER DEFAULT 1,

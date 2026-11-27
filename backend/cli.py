@@ -957,6 +957,92 @@ def telegram_disconnect(ctx: click.Context, team: str) -> None:
     click.echo("Disconnected.")
 
 
+# -- messenger ---
+
+@cli.group()
+def messenger() -> None:
+    """Talk to a team from Facebook Messenger (Meta Messenger Platform)."""
+
+
+@messenger.command("status")
+@click.argument("team")
+@click.pass_context
+def messenger_status(ctx: click.Context, team: str) -> None:
+    """Whether a Page is connected, who is linked, and the webhook address."""
+    api = _api(ctx)
+    data = api.call("GET", f"/api/teams/{_team_id(api, team)}/messenger")
+
+    def human(d):
+        if not d["configured"]:
+            click.echo("No Page connected. Use: messenger connect TEAM --token ... --app-secret ...")
+            return
+        click.echo(f"Page {d['page']} - {'on' if d['enabled'] else 'off'}"
+                   + (f" - last error: {d['error']}" if d["error"] else ""))
+        click.echo(f"Webhook URL:  {d['webhook_url']}")
+        click.echo(f"Verify token: {d['verify_token']}")
+        _table([[p["id"], p["name"]] for p in d["people"]], ["id", "name"])
+        if d["pairing"]:
+            click.echo("A pairing code is waiting to be used.")
+    _show(ctx, data, human)
+
+
+@messenger.command("connect")
+@click.argument("team")
+@click.option("--token", required=True, help="Page access token.")
+@click.option("--app-secret", required=True, help="App secret (signs every delivery).")
+@click.pass_context
+def messenger_connect(ctx: click.Context, team: str, token: str, app_secret: str) -> None:
+    """Connect a Facebook Page to a team (replaces any Page already connected)."""
+    api = _api(ctx)
+    d = api.call("PUT", f"/api/teams/{_team_id(api, team)}/messenger",
+                 {"token": token, "app_secret": app_secret})
+    click.echo(f"Connected {d['page']}.")
+    click.echo(f"In the Meta console set the webhook to  {d['webhook_url']}")
+    click.echo(f"with verify token  {d['verify_token']}  and subscribe to 'messages'. Then: messenger pair {team}")
+
+
+@messenger.command("pair")
+@click.argument("team")
+@click.pass_context
+def messenger_pair(ctx: click.Context, team: str) -> None:
+    """Make a one-time code; message 'link CODE' to the Page to link a person."""
+    api = _api(ctx)
+    d = api.call("POST", f"/api/teams/{_team_id(api, team)}/messenger/pair")
+    click.echo(f"From Messenger, message {d['page']}:  link {d['code']}")
+    click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
+
+
+@messenger.command("unlink")
+@click.argument("team")
+@click.argument("person")
+@click.pass_context
+def messenger_unlink(ctx: click.Context, team: str, person: str) -> None:
+    """Remove one linked person (by the id that 'status' shows)."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/messenger/people/{person}")
+    click.echo("Unlinked.")
+
+
+@messenger.command("off")
+@click.argument("team")
+@click.pass_context
+def messenger_off(ctx: click.Context, team: str) -> None:
+    """Stop answering, keeping the connection and its linked people."""
+    api = _api(ctx)
+    api.call("POST", f"/api/teams/{_team_id(api, team)}/messenger/disable")
+    click.echo("Messenger is off for this team.")
+
+
+@messenger.command("disconnect")
+@click.argument("team")
+@click.pass_context
+def messenger_disconnect(ctx: click.Context, team: str) -> None:
+    """Forget the credentials and everyone linked."""
+    api = _api(ctx)
+    api.call("DELETE", f"/api/teams/{_team_id(api, team)}/messenger")
+    click.echo("Disconnected.")
+
+
 # -- builder bot (build and run teams from Telegram) ---
 
 @cli.group("builder-bot")

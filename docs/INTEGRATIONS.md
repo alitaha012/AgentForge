@@ -56,6 +56,36 @@ LiveKit server  <-->  browser / playground (you)
 
 One worker serves one team. Rooms for other teams, and rooms not made by AgentForge, are ignored.
 
+## Talk to a team from Facebook Messenger
+
+Uses Meta's Messenger Platform. Unlike Telegram, Messenger pushes messages to
+you, so AgentForge must be reachable from the internet over HTTPS.
+
+1. In the Meta developer console, add Messenger to an app and connect a
+   Facebook Page. Note the Page's **access token** and the app's **app secret**.
+2. In AgentForge: Settings > Messenger, or
+   `agentforge messenger connect TEAM --token ... --app-secret ...`.
+   AgentForge checks the token with Meta and shows a **webhook URL** and a **verify token**.
+3. In the console, set the webhook to that URL with that verify token, and
+   subscribe the Page to `messages`.
+4. Link a person: `agentforge messenger pair TEAM` (or "Link a person"), then
+   send `link CODE` to the Page from Messenger. The code works once, for 15 minutes.
+5. Any text from a linked person runs the team; the answer is sent back when
+   the run ends. `status` shows the last run, `NEW` starts a fresh conversation
+   (the team otherwise remembers the last few exchanges), `STOP` unlinks the person.
+
+Safety: every delivery must carry a valid `X-Hub-Signature-256` made with the
+app secret over the raw body, or it is refused (repeated failures are
+rate-limited). People who have not linked are told the Page is private and
+nothing runs. Credentials are never shown again after saving.
+
+Limits: text only (pictures and voice notes get a plain reply); long answers are
+split into 1900-character messages. Messenger only allows free-form replies
+within 24 hours of the person's last message, which a normal run stays well
+inside. While the Meta app is in development mode only people with a role on the
+app can message the Page; going public needs Meta's app review. The automated
+tests use a fake Meta, so try it with your own Page before relying on it.
+
 ## Build and run teams from Telegram (the builder bot)
 
 The Telegram bot above belongs to one team. This one belongs to your account

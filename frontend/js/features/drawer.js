@@ -27,6 +27,8 @@ const DRAWER_PANES = [
     sub: "Give tasks to this team from a Telegram chat" },
   { pop: "builderbot-pane", tab: "tab-builderbot", label: "Builder bot",
     sub: "Chat with a Telegram bot to build and run teams (works for your whole account)" },
+  { pop: "messenger-pane", tab: "tab-messenger", label: "Messenger",
+    sub: "Give tasks to this team from Facebook Messenger" },
   { pop: "models-pane",    tab: "tab-models",     label: "Models",
     sub: "Which model each agent runs on, and what it costs" },
   { pop: "org-pane",       tab: "tab-org",        label: "Org chart",
@@ -359,6 +361,96 @@ async function syncTelegram() {
   catch (e) { const n = document.getElementById("tg-note"); if (n) n.textContent = e.message; }
 }
 
+function buildMessengerPane() {
+  const pane = document.createElement("div");
+  pane.id = "messenger-pane";
+  pane.className = "pane telegram-pane";
+  pane.hidden = true;
+  pane.innerHTML = `
+    <div id="ms-connect">
+      <p class="hint">Use a Facebook Page and a Meta app from the Meta developer console. Paste the Page access token and the app secret.</p>
+      <div class="row"><input type="password" id="ms-token" placeholder="Page access token" autocomplete="off" /></div>
+      <div class="row">
+        <input type="password" id="ms-secret" placeholder="App secret" autocomplete="off" />
+        <button type="button" class="ghost" id="ms-save">Connect</button>
+      </div>
+    </div>
+    <div id="ms-linked" hidden>
+      <p id="ms-state"></p>
+      <p class="hint">In Meta's console set the webhook to this address, with this verify token, and subscribe to messages.</p>
+      <p id="ms-hook"></p>
+      <ul class="share-list" id="ms-people"></ul>
+      <p class="hint" id="ms-code" role="status"></p>
+      <div class="row">
+        <button type="button" class="ghost" id="ms-pair">Link a person</button>
+        <button type="button" class="ghost" id="ms-toggle"></button>
+        <button type="button" class="ghost" id="ms-drop">Disconnect</button>
+      </div>
+    </div>
+    <p class="hint" id="ms-note" role="status"></p>`;
+  const note = pane.querySelector("#ms-note");
+  const go = async (path, opt = {}) => {
+    if (!activeTeam) return null;
+    note.textContent = "";
+    try {
+      const r = await api(`/api/teams/${activeTeam}/messenger${path}`, opt);
+      return await r.json();
+    } catch (e) { note.textContent = e.message || "That did not work."; return null; }
+  };
+  const json = body => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  pane.querySelector("#ms-save").onclick = async () => {
+    const token = pane.querySelector("#ms-token").value.trim();
+    const app_secret = pane.querySelector("#ms-secret").value.trim();
+    if (!token || !app_secret) { note.textContent = "Fill in both fields first."; return; }
+    const d = await go("", { method: "PUT", ...json({ token, app_secret }) });
+    if (d) { for (const id of ["ms-token", "ms-secret"]) pane.querySelector("#" + id).value = ""; renderMessenger(d); }
+  };
+  pane.querySelector("#ms-pair").onclick = async () => {
+    const d = await go("/pair", { method: "POST" });
+    if (d) pane.querySelector("#ms-code").textContent =
+      `From Messenger, message ${d.page} and send: link ${d.code}  (works once, for ${Math.round(d.expires_in / 60)} minutes)`;
+  };
+  pane.querySelector("#ms-toggle").onclick = async e => {
+    const d = await go(e.target.dataset.on === "1" ? "/disable" : "/enable", { method: "POST" });
+    if (d) renderMessenger(d);
+  };
+  pane.querySelector("#ms-drop").onclick = async () => {
+    const d = await go("", { method: "DELETE" });
+    if (d) { pane.querySelector("#ms-code").textContent = ""; renderMessenger(d); }
+  };
+  pane.querySelector("#ms-people").onclick = async e => {
+    const id = e.target.dataset && e.target.dataset.person;
+    if (!id) return;
+    const d = await go(`/people/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (d) renderMessenger(d);
+  };
+  return pane;
+}
+
+function renderMessenger(d) {
+  const $ = id => document.getElementById(id);
+  if (!$("ms-connect")) return;
+  $("ms-connect").hidden = !!d.configured;
+  $("ms-linked").hidden = !d.configured;
+  if (!d.configured) return;
+  $("ms-state").textContent = `${d.page} is ${d.enabled ? "answering" : "off"}.`
+    + (d.error ? ` Last problem: ${d.error}` : "");
+  $("ms-hook").innerHTML = `Webhook: <code>${esc(d.webhook_url)}</code><br>Verify token: <code>${esc(d.verify_token)}</code>`;
+  $("ms-people").innerHTML = d.people.length
+    ? d.people.map(n => `<li>${esc(n.name)}
+        <button type="button" class="ghost" data-person="${esc(String(n.id))}">Unlink</button></li>`).join("")
+    : `<li class="hint">Nobody is linked yet.</li>`;
+  const t = $("ms-toggle");
+  t.textContent = d.enabled ? "Turn off" : "Turn on";
+  t.dataset.on = d.enabled ? "1" : "0";
+}
+
+async function syncMessenger() {
+  if (!activeTeam || !document.getElementById("ms-connect")) return;
+  try { renderMessenger(await (await api(`/api/teams/${activeTeam}/messenger`)).json()); }
+  catch (e) { const n = document.getElementById("ms-note"); if (n) n.textContent = e.message; }
+}
+
 function buildBuilderBotPane() {
   const pane = document.createElement("div");
   pane.id = "builderbot-pane";
@@ -606,9 +698,14 @@ function initDrawer() {
   const builderbotTab = document.createElement("button");
   builderbotTab.id = "tab-builderbot";
   builderbotTab.type = "button";
+  const messenger = buildMessengerPane();
+  const messengerTab = document.createElement("button");
+  messengerTab.id = "tab-messenger";
+  messengerTab.type = "button";
   const extra = { "org-pane": [orgTab, org], "models-pane": [modelsTab, models],
                   "telegram-pane": [telegramTab, telegram],
-                  "builderbot-pane": [builderbotTab, builderbot] };
+                  "builderbot-pane": [builderbotTab, builderbot],
+                  "messenger-pane": [messengerTab, messenger] };
   const generalTab = document.createElement("button");
   generalTab.id = "tab-general";
   generalTab.type = "button";
@@ -635,6 +732,7 @@ function initDrawer() {
   modelsTab.onclick = () => { showPanel(models); syncModels(); };
   telegramTab.onclick = () => { showPanel(telegram); syncTelegram(); };
   builderbotTab.onclick = () => { showPanel(builderbot); syncBuilderBot(); };
+  messengerTab.onclick = () => { showPanel(messenger); syncMessenger(); };
   document.getElementById("drawer-close").onclick = closeDrawer;
   const gear = document.getElementById("btn-settings");
   if (gear) gear.onclick = toggleDrawer;

@@ -2578,6 +2578,144 @@ def test_telegram():
         tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs = real
 
 
+def test_messenger():
+    section("23g. Messenger channel")
+    import hashlib, hmac, json as _json, sqlite3
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.features.channels import messenger as ms
+    from backend.features.channels.router_messenger import router as hook
+    from backend.features.runs import repository as runs_repo, scheduler
+    from backend.features.teams import repository as teams_repo
+    mem = sqlite3.connect(":memory:", check_same_thread=False)
+    mem.row_factory = sqlite3.Row
+    mem.executescript("""CREATE TABLE messenger_link (
+      team_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, token TEXT NOT NULL, app_secret TEXT NOT NULL,
+      verify_token TEXT NOT NULL, display TEXT, enabled INTEGER DEFAULT 1, people TEXT DEFAULT '[]',
+      seen TEXT DEFAULT '[]', pair_hash TEXT, pair_expires REAL, last_error TEXT DEFAULT '', updated REAL);""")
+    PID, TOKEN, SECRET = "104550001234", "EAAB" + "x" * 40, "s" * 32
+    sent, fired = [], []
+    runs = {"r1": {"finished": 1, "status": "done", "answer": "All done."}}
+
+    def fake(token, method, path, body=None, timeout=20):
+        if method == "GET":
+            if token != TOKEN:
+                raise ms.MessengerError("Invalid OAuth access token.")
+            return {"id": PID, "name": "Acme Cafe"}
+        sent.append((body["recipient"]["id"], body["message"]["text"], path))
+        return {}
+
+    def fire(team, message, note, source="auto", **kw):
+        fired.append((message, source, note))
+        return "r1"
+
+    def ev(i, who, text, **extra):
+        return {"sender": {"id": who}, "recipient": {"id": PID},
+                "message": {"mid": "m." + str(i), "text": text, **extra}}
+
+    team = {"id": "mt1", "user_id": "u1", "name": "Acme", "active": 1}
+    real = (ms.DB, ms.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs, teams_repo.get_team)
+    ms.DB, ms.transport, scheduler.fire_team = mem, fake, fire
+    runs_repo.get_run = lambda rid, user_id=None: runs.get(rid)
+    runs_repo.list_runs = lambda uid, limit=50: [{"status": "done"}]
+    teams_repo.get_team = lambda tid: team if tid == "mt1" else None
+    A, B = "7000000000001", "7000000000002"
+    try:
+        check("a short token is refused", _raises(lambda: ms.verify_credentials("x", SECRET), ms.MessengerError), True)
+        check("a short secret is refused", _raises(lambda: ms.verify_credentials(TOKEN, "x"), ms.MessengerError), True)
+        check("a token Meta rejects is refused", _raises(lambda: ms.verify_credentials("EAAB" + "y" * 40, SECRET), ms.MessengerError), True)
+        check("good credentials give the Page", ms.verify_credentials(TOKEN, SECRET), {"id": PID, "name": "Acme Cafe"})
+        check("nothing is stored before connecting", ms.info("mt1")["configured"], False)
+        ms.save("mt1", PID, TOKEN, SECRET, "Acme Cafe")
+        i = ms.info("mt1", "https://x.example/")
+        check("a connected Page is listed", (i["configured"], i["enabled"], i["page"]), (True, True, "Acme Cafe"))
+        check("the webhook address is built", i["webhook_url"], "https://x.example/api/messenger/mt1/webhook")
+        check("the token and secret are never shown", (TOKEN in str(i), SECRET in str(i)), (False, False))
+        check("one Page cannot serve two teams", (ms.page_in_use(PID, "mt2"), ms.page_in_use(PID, "mt1")), (True, False))
+
+        link = lambda: ms.get("mt1")
+        H = lambda i, who, text, **kw: ms.handle_message(team, link(), ev(i, who, text), **kw)
+        check("a stranger is turned away", H(1, A, "do things"), "private")
+        check("and told the page is private", "private" in sent[-1][1], True)
+        check("nothing was run for a stranger", fired, [])
+        check("a guessed code does not work", H(2, A, "link 00000000"), "bad-code")
+        code = ms.new_pair_code("mt1")
+        check("a pairing code is pending", ms.info("mt1")["pairing"], True)
+        check("the code is stored hashed", code in str(dict(mem.execute("SELECT * FROM messenger_link").fetchone())), False)
+        check("the right code links the person", H(3, A, "Link " + code.lower()), "paired")
+        check("the person is listed", ms.info("mt1")["people"], [{"id": A, "name": A}])
+        check("a code works only once", H(4, B, "link " + code), "bad-code")
+        code2 = ms.new_pair_code("mt1")
+        mem.execute("UPDATE messenger_link SET pair_expires=?", (1.0,)); mem.commit()
+        check("an old code does not work", H(5, B, "link " + code2), "bad-code")
+        check("an event with no sender is ignored", ms.handle_message(team, link(), {"message": {"mid": "z", "text": "x"}}), "ignored")
+        check("an echo of our own message is ignored", ms.handle_message(team, link(), ev(6, A, "hi", is_echo=True)), "ignored")
+
+        n = len(sent)
+        check("a linked person's message runs the team", H(7, A, "Summarise today", wait=True), "started")
+        check("the run got the text, as a normal turn", fired, [("Summarise today", "manual", "started from Messenger")])
+        check("the person is told it started, then gets the answer", [t for _, t, _ in sent[n:]][-1], "All done.")
+        check("replies go out through the Send API", sent[-1][2], "/me/messages")
+        check("a repeat delivery does nothing", ms.handle_message(team, link(), ev(7, A, "Summarise today")), "duplicate")
+        check("and the team ran once", len(fired), 1)
+        H(30, A, "make it shorter", wait=True)
+        check("a follow-up carries the earlier exchange", ("Summarise today" in fired[-1][0], "All done." in fired[-1][0], "make it shorter" in fired[-1][0]), (True, True, True))
+        check("NEW starts fresh", H(31, A, "new"), "new")
+        H(32, A, "and now this", wait=True)
+        check("nothing earlier is carried after NEW", fired[-1][0], "and now this")
+        runs["r1"] = {"finished": 1, "status": "done", "answer": "x" * 4500}
+        n = len(sent)
+        H(8, A, "long one", wait=True)
+        check("a long answer is split", [len(t) for _, t, _ in sent[n + 1:]], [1900, 1900, 700])
+        runs["r1"] = {"finished": 1, "status": "failed", "answer": ""}
+        H(9, A, "will fail", wait=True)
+        check("a failed run says so", "failed" in sent[-1][1], True)
+        check("a picture gets a plain reply", ms.handle_message(team, link(), {"sender": {"id": A}, "message": {"mid": "p1", "attachments": [{"type": "image"}]}}), "unsupported")
+        check("status answers without running", H(11, A, "Status"), "status")
+        check("a switched-off team says so", ms.handle_message({**team, "active": 0}, link(), ev(12, A, "hello")), "off")
+
+        body = {"object": "page", "entry": [{"id": PID, "messaging": [ev(20, A, "status"), ev(21, A, "status")]}]}
+        check("a delivery's messages are each handled", ms.process("mt1", body, wait=True), 2)
+        other = {"object": "page", "entry": [{"id": "999", "messaging": [ev(22, A, "status")]}]}
+        check("a delivery for another Page is ignored", ms.process("mt1", other), 0)
+        check("a delivery that is not for a Page is ignored", ms.process("mt1", {**body, "object": "user"}), 0)
+        check("an unknown team handles nothing", ms.process("nope", body), 0)
+        ms.set_enabled("mt1", False)
+        check("a switched-off team handles nothing", ms.process("mt1", {**body}), 0)
+        ms.set_enabled("mt1", True)
+
+        # the HTTP side
+        app = FastAPI(); app.include_router(hook); c = TestClient(app)
+        raw = _json.dumps(body).encode()
+        sig = "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        vt = ms.get("mt1")["verify_token"]
+        url = "/api/messenger/mt1/webhook"
+        r = c.get(url, params={"hub.mode": "subscribe", "hub.verify_token": vt, "hub.challenge": "12345"})
+        check("Meta's handshake is answered", (r.status_code, r.text), (200, "12345"))
+        check("a wrong verify token is refused", c.get(url, params={"hub.mode": "subscribe", "hub.verify_token": "no", "hub.challenge": "1"}).status_code, 403)
+        check("an unknown team's handshake is refused", c.get("/api/messenger/nope/webhook", params={"hub.mode": "subscribe", "hub.verify_token": vt, "hub.challenge": "1"}).status_code, 403)
+        check("an unsigned delivery is refused", c.post(url, content=raw).status_code, 403)
+        check("a wrongly signed delivery is refused", c.post(url, content=raw, headers={"x-hub-signature-256": "sha256=" + "0" * 64}).status_code, 403)
+        fired.clear()
+        check("a signed delivery is accepted", c.post(url, content=raw, headers={"x-hub-signature-256": sig}).status_code, 200)
+        check("an unknown team's delivery is not found", c.post("/api/messenger/nope/webhook", content=raw, headers={"x-hub-signature-256": sig}).status_code, 404)
+        bad = b"not json"
+        sig2 = "sha256=" + hmac.new(SECRET.encode(), bad, hashlib.sha256).hexdigest()
+        check("a signed non-JSON body is refused", c.post(url, content=bad, headers={"x-hub-signature-256": sig2}).status_code, 400)
+
+        check("STOP unlinks the person", H(40, A, "STOP"), "unlinked")
+        check("and they are turned away afterwards", H(41, A, "hi"), "private")
+        check("the owner can unlink a person too", (ms.unlink_person("mt1", "123"), ms.unlink_person("mt1", A)), (False, False))
+        ms.save("mt1", PID, TOKEN, SECRET, "x")
+        check("new credentials start clean", ms.info("mt1")["people"], [])
+        ms.remove("mt1")
+        check("disconnecting forgets everything", ms.get("mt1"), None)
+    finally:
+        from backend.security import ratelimit
+        ratelimit.clear("messenger:mt1", "messenger-sig:mt1")
+        ms.DB, ms.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs, teams_repo.get_team = real
+
+
 def test_builder_bot():
     section("23h. Telegram builder bot")
     import sqlite3
@@ -7094,6 +7232,17 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the owner can approve and reword", (code, d["lesson"]["status"], d["lesson"]["comment"], d["pending"]), (200, "approved", "be brief", 0))
     ali.call(f"/api/teams/{team_id}/learning", method="PUT", body={"mode": "auto"})
 
+    section("5c7. Messenger")
+    m0, code = ali.call(f"/api/teams/{team_id}/messenger")
+    check("a team starts with no Page", (code, m0["configured"], m0["people"]), (200, False, []))
+    check("junk credentials are refused", ali.call(f"/api/teams/{team_id}/messenger", method="PUT", body={"token": "y", "app_secret": "z"})[1], 400)
+    check("pairing needs a Page first", ali.call(f"/api/teams/{team_id}/messenger/pair", method="POST")[1], 400)
+    check("a stranger cannot read it", stranger.call(f"/api/teams/{team_id}/messenger")[1], 404)
+    check("the webhook is not open to a guess", Client(base).call(f"/api/messenger/{team_id}/webhook", method="POST", body={})[1], 404)
+
+
+    section("5c8. Telegram builder bot")
+    b0, code = ali.call("/api/builder-bot")
     check("an account starts with no builder bot", (code, b0["configured"], b0["chats"]), (200, False, []))
     check("a junk token is refused", ali.call("/api/builder-bot", method="PUT", body={"token": "junk"})[1], 400)
     check("pairing needs a bot first", ali.call("/api/builder-bot/pair", method="POST")[1], 400)
@@ -7303,6 +7452,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_memory_scopes()
     test_model_selection()
     test_telegram()
+    test_messenger()
     test_builder_bot()
     test_cancellation_api()
     test_usage_tracking_api()
