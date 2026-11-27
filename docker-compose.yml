@@ -1,0 +1,30 @@
+# AgentForge on its own:   docker compose up -d --build
+# With a self-hosted Dify: docker compose -f docker-compose.yml -f deploy/docker-compose.dify.yml up -d --build
+# Then open http://localhost:8000 (the first account created is the admin).
+services:
+  agentforge:
+    build: .
+    image: agentforge:local
+    restart: unless-stopped
+    ports:
+      - "${AGENTFORGE_PORT:-8000}:8000"
+    environment:
+      # mock = offline demo; http = a Hermes / OpenAI-compatible endpoint (see docs/DEPLOY.md)
+      HERMES_TRANSPORT: ${HERMES_TRANSPORT:-mock}
+      HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:1234}
+      HERMES_MODEL: ${HERMES_MODEL:-hermes}
+      HERMES_API_KEY: ${HERMES_API_KEY:-}
+      # The address people type in the browser, so cookies and CORS work.
+      AGENTFORGE_ALLOW_ORIGINS: ${AGENTFORGE_ORIGIN:-http://localhost:8000,http://127.0.0.1:8000}
+      # Set to 1 only behind HTTPS.
+      AGENTFORGE_COOKIE_SECURE: ${AGENTFORGE_COOKIE_SECURE:-0}
+      # Needed so connectors may reach a Dify on a private network.
+      AGENTFORGE_MCP_ALLOW_PRIVATE: ${AGENTFORGE_MCP_ALLOW_PRIVATE:-1}
+      AGENTFORGE_TELEGRAM: ${AGENTFORGE_TELEGRAM:-0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - agentforge-data:/data
+
+volumes:
+  agentforge-data:

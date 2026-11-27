@@ -26,6 +26,9 @@ python -m venv .venv
 .venv\Scripts\python.exe -m uvicorn backend.app:app --port 8000
 ```
 
+To run it in Docker, or next to a self-hosted Dify, see `docs/DEPLOY.md`;
+the Dify demonstration is in `docs/DIFY-DEMO.md`.
+
 Dictation is optional and installed separately:
 `pip install -r requirements/voice.txt`.
 

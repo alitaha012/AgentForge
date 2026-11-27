@@ -1,0 +1,14 @@
+.git
+.venv
+node_modules
+teams
+.secrets
+.env
+backend/agentforge.db*
+**/__pycache__
+mobile
+tests
+docs
+_to_delete
+.tmp_head_clean
+Claude outputs

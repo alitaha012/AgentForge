@@ -1,0 +1,16 @@
+# Joins AgentForge to the network of a Dify started from its own docker/ folder,
+# so the two reach each other by service name:
+#   Dify  -> AgentForge:  http://agentforge:8000
+#   AgentForge -> Dify:   http://nginx/v1   (Dify's nginx service)
+# Dify's compose project is named "docker" by default, so its network is
+# "docker_default". If yours differs (docker network ls), set DIFY_NETWORK.
+services:
+  agentforge:
+    networks:
+      - default
+      - dify
+
+networks:
+  dify:
+    external: true
+    name: ${DIFY_NETWORK:-docker_default}
