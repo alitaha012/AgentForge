@@ -5142,8 +5142,103 @@ def test_knowledge_base():
            DB.execute("SELECT COUNT(*) c FROM kb_chunks WHERE team_id=?", (tid,)).fetchone()["c"], n_before > 0), (0, 0, True))
 
 
+def test_voice_cli():
+    section("23j. Voice ID from the command line")
+    import json as _json
+    import tempfile as _tf
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from click.testing import CliRunner
+    from backend.cli import cli as af_cli
+
+    state = {"samples": 0, "strictness": "normal", "uploads": [], "deleted": False, "cookie": ""}
+
+    def status():
+        return {"available": True, "enrolled": state["samples"] >= 3, "samples": state["samples"],
+                "needed": 3, "strictness": state["strictness"], "threshold": 0.55}
+
+    class H(BaseHTTPRequestHandler):
+        def _send(self, obj, code=200):
+            raw = _json.dumps(obj).encode()
+            self.send_response(code); self.send_header("Content-Length", str(len(raw))); self.end_headers()
+            self.wfile.write(raw)
+        def _body(self):
+            return self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        def do_GET(self):
+            state["cookie"] = self.headers.get("Cookie", "")
+            if self.path == "/api/voice/id":
+                return self._send(status())
+            if self.path == "/api/voice/id/recent":
+                return self._send({"checks": [{"at": 1700000000, "band": "match", "score": 0.81, "threshold": 0.55}]})
+            self._send({}, 404)
+        def do_POST(self):
+            raw = self._body()
+            if self.path == "/api/voice/id/enroll":
+                state["uploads"].append((self.headers.get("Content-Type", ""), raw))
+                ok = b"filename=\"quiet.wav\"" not in raw
+                if ok:
+                    state["samples"] += 1
+                return self._send({"ok": ok, "reason": "" if ok else "That was too quiet.", **status()})
+            if self.path == "/api/voice/id/verify":
+                return self._send({"band": "match", "match": True, "score": 0.9, "threshold": 0.55})
+            self._send({}, 404)
+        def do_PUT(self):
+            body = _json.loads(self._body() or b"{}")
+            state["strictness"] = body.get("level", "normal")
+            self._send(status())
+        def do_DELETE(self):
+            state.update(samples=0, deleted=True)
+            self._send(status())
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    env = {"AGENTFORGE_URL": f"http://127.0.0.1:{srv.server_address[1]}", "AGENTFORGE_SESSION": "tok123",
+           "AGENTFORGE_HOME": _tf.mkdtemp(prefix="afvoice")}
+    r = CliRunner()
+    def af(*args, **kw):
+        return r.invoke(af_cli, list(args), env=env, catch_exceptions=False, **kw)
+    d = Path(_tf.mkdtemp(prefix="afclips"))
+    for name in ("a.wav", "b.wav", "c.wav", "quiet.wav"):
+        (d / name).write_bytes(b"RIFF" + name.encode() * 50)
+    try:
+        res = af("voice", "status")
+        check("status says it is not enrolled", "Not enrolled: 0 of 3" in res.output, True, res.output)
+        check("and the session cookie was sent", "agentforge_session=tok123" in state["cookie"], True)
+        res = af("voice", "enroll", str(d / "a.wav"), str(d / "quiet.wav"), str(d / "b.wav"))
+        check("a good clip is saved, a refused one gives its reason",
+              "a.wav: saved" in res.output and "quiet.wav: refused - That was too quiet." in res.output, True, res.output)
+        ctype, raw = state["uploads"][0]
+        check("clips go up as a multipart form with the file name",
+              ctype.startswith("multipart/form-data; boundary=") and b'name="clip"; filename="a.wav"' in raw and b"RIFF" in raw, True)
+        af("voice", "enroll", str(d / "c.wav"))
+        res = af("voice", "status")
+        check("three samples enrol it", "Enrolled with 3 samples" in res.output, True, res.output)
+        check("--json gives machine-readable output", _json.loads(af("--json", "voice", "status").output)["enrolled"], True)
+        res = af("voice", "test", str(d / "a.wav"))
+        check("test shows the verdict and score", "match: score 0.9 (needs 0.55)" in res.output, True, res.output)
+        res = af("voice", "strictness", "strict")
+        check("strictness is changed", ("Strictness: strict" in res.output, state["strictness"]), (True, "strict"))
+        check("an unknown level is refused", af("voice", "strictness", "wild").exit_code != 0, True)
+        check("recent lists the checks", "match" in af("voice", "recent").output and "0.81" in af("voice", "recent").output, True)
+        res = af("voice", "delete", input="n\n")
+        check("deleting asks first, and no keeps it", (res.exit_code != 0, state["deleted"]), (True, False))
+        res = af("voice", "delete", "--yes")
+        check("--yes deletes without asking", (state["deleted"], "Not enrolled" in res.output), (True, True), res.output)
+        big = d / "big.wav"
+        big.write_bytes(b"x" * 5_000_001)
+        res = r.invoke(af_cli, ["voice", "enroll", str(big)], env=env)
+        check("a clip over 5 MB is refused before upload", (res.exit_code != 0, "over 5 MB" in res.output), (True, True))
+        res = r.invoke(af_cli, ["voice", "enroll", str(d / "missing.wav")], env=env)
+        check("a missing file is refused", res.exit_code != 0, True)
+    finally:
+        srv.shutdown()
+
+
 def test_livekit():
     section("23h. LiveKit voice")
+    import asyncio
     import base64
     import hashlib
     import hmac
@@ -5213,6 +5308,37 @@ def test_livekit():
     w = importlib.util.module_from_spec(spec_)
     spec_.loader.exec_module(w)
     check("the worker and the server agree on room names", w.team_of_room(lk.room_name("t-7")), "t-7")
+    check("a signed-in person joins under a user- name", lk.identity_of("abcdefghijklmnop"), "user-abcdefghijkl")
+    check("the worker listens to the first signed-in person", w.pick_owner(["agent-1", "guest", "user-abc", "user-def"]), "user-abc")
+    check("it listens to nobody when no one signed in has joined", w.pick_owner(["guest", "agent-1"]), "")
+
+    class FakeRoom:
+        def __init__(self, names):
+            self.remote_participants = {n: type("P", (), {"identity": n})() for n in names}
+            self.handlers = []
+        def on(self, ev, fn): self.handlers.append((ev, fn))
+        def off(self, ev, fn): self.handlers.remove((ev, fn))
+    async def owner_cases():
+        here = await w.wait_for_owner(FakeRoom(["x", "user-1"]), timeout=1)
+        room = FakeRoom([])
+        task = asyncio.ensure_future(w.wait_for_owner(room, timeout=2))
+        await asyncio.sleep(0.05)
+        for _, fn in list(room.handlers):
+            fn(type("P", (), {"identity": "guest"})())
+        await asyncio.sleep(0.05)
+        still = task.done()
+        for _, fn in list(room.handlers):
+            fn(type("P", (), {"identity": "user-9"})())
+        late = await task
+        empty_room = FakeRoom([])
+        none = await w.wait_for_owner(empty_room, timeout=0.1)
+        return here, still, late, none, empty_room.handlers
+    here, still, late, none, left = asyncio.run(owner_cases())
+    check("an owner already in the room is found at once", here, "user-1")
+    check("a guest joining does not start a session", still, False)
+    check("an owner who joins later is found", late, "user-9")
+    check("with no owner it gives up after the wait", none, "")
+    check("and stops watching the room", left, [])
     sp = w.speakable("## Sales\n- **Total**: 42 [see](http://x.y/z)\n```\ncode\n```\nDone. https://a.b/c")
     check("speech has no markdown, links or code", sp, "Sales Total: 42 see Done.")
     long_text = "First point. " * 200
@@ -7869,6 +7995,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_dify()
     test_voice_id()
     test_livekit()
+    test_voice_cli()
     test_replay_compare_memory()
     test_knowledge_base()
     test_run_limits()

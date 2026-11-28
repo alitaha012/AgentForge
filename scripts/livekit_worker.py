@@ -35,6 +35,7 @@ import urllib.request
 from typing import Any, Dict, Optional
 
 ROOM_PREFIX = "agentforge-"
+OWNER_PREFIX = "user-"
 SPEAK_LIMIT = 700
 FILLER = "One moment, the team is working on it. "
 GREETING = "Hi, I'm connected to your team. What should it do?"
@@ -72,6 +73,40 @@ def team_of_room(room: str) -> str:
         return ""
     body = room[len(ROOM_PREFIX):]
     return body.rsplit("-", 1)[0] if "-" in body else ""
+
+
+def pick_owner(identities) -> str:
+    """The participant the worker listens to: the first signed-in person, the
+    one whose join token AgentForge made ("user-..."). Anyone else in the room,
+    and any other microphone, is ignored. LiveKit gives every person a separate
+    track with a logged-in identity, so this is the owner-only rule for rooms
+    (the voiceprint check is for the browser's single shared microphone)."""
+    for name in identities:
+        if str(name).startswith(OWNER_PREFIX):
+            return str(name)
+    return ""
+
+
+async def wait_for_owner(room: Any, timeout: float = 120.0) -> str:
+    """The owner already in the room, or the first one to join, else "" after
+    the timeout."""
+    found = pick_owner(p.identity for p in room.remote_participants.values())
+    if found:
+        return found
+    fut = asyncio.get_running_loop().create_future()
+
+    def joined(participant: Any) -> None:
+        name = pick_owner([participant.identity])
+        if name and not fut.done():
+            fut.set_result(name)
+
+    room.on("participant_connected", joined)
+    try:
+        return await asyncio.wait_for(fut, timeout)
+    except asyncio.TimeoutError:
+        return ""
+    finally:
+        room.off("participant_connected", joined)
 
 
 def ask_team(base_url: str, team_id: str, token: str, message: str,
@@ -192,9 +227,23 @@ def main() -> None:
             # Not a room made for the team this worker serves.
             return
         await ctx.connect()
+        owner = await wait_for_owner(ctx.room)
+        if not owner:
+            return
         session = AgentSession(stt=build_stt(cfg), tts=build_tts(cfg),
                                vad=ctx.proc.userdata["vad"])
-        await session.start(room=ctx.room, agent=TeamAgent())
+        # Listen to the owner's track only; other participants are not heard.
+        try:
+            from livekit.agents import RoomInputOptions
+            opts = RoomInputOptions(participant_identity=owner)
+            await session.start(room=ctx.room, agent=TeamAgent(),
+                                room_input_options=opts)
+        except (ImportError, TypeError):
+            print("warning: this livekit-agents version cannot be told whose "
+                  "audio to hear; it will answer anyone in the room. Update "
+                  "livekit-agents (pip install -r requirements/livekit.txt).",
+                  file=sys.stderr)
+            await session.start(room=ctx.room, agent=TeamAgent())
         await session.say(cfg["greeting"])
 
     cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))

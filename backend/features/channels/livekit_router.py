@@ -29,7 +29,7 @@ def token(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
         raise HTTPException(503, "LiveKit is not set up on this server. Set "
                                  "LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET.")
     room = livekit.room_name(team["id"])
-    identity = f"user-{user['id'][:12]}"
+    identity = livekit.identity_of(user["id"])
     jwt = livekit.mint(cfg["key"], cfg["secret"], identity, room,
                        name=user.get("username") or identity)
     return {"url": cfg["url"], "room": room, "token": jwt, "identity": identity,

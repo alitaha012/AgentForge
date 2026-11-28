@@ -19,6 +19,15 @@ from typing import Any, Dict, Optional
 
 ROOM_PREFIX = "agentforge-"
 TOKEN_TTL_S = 15 * 60
+OWNER_PREFIX = "user-"
+
+
+def identity_of(user_id: str) -> str:
+    """The name a signed-in person joins a room under. The voice worker
+    answers only a participant with this kind of name, which is how LiveKit
+    rooms stay owner-only without a voiceprint (each person's microphone is
+    already a separate, logged-in track there)."""
+    return f"{OWNER_PREFIX}{user_id[:12]}"
 
 
 def config() -> Optional[Dict[str, str]]:
