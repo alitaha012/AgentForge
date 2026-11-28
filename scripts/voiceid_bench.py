@@ -3,8 +3,12 @@
 It needs the speaker model (it downloads on first use of Voice ID) and one
 multi-speaker Piper voice such as en_US-libritts_r-medium:
 
-    pip install -r requirements/voice.txt piper-tts
-    python scripts/voiceid_bench.py --voice path/to/en_US-libritts_r-medium.onnx
+    .venv\\Scripts\\python.exe -m pip install -r requirements/voice.txt
+    .venv\\Scripts\\python.exe scripts/voiceid_bench.py --voice path/to/en_US-libritts_r-medium.onnx
+
+(use the python of the virtual environment AgentForge runs in, not the system
+one; the voice file and its .onnx.json sit side by side, and the voices already
+in voices/ are single-speaker, so they cannot be used here)
 
 Each synthetic person enrols with five clips, then is tested with their own
 voice (should match) and with other people's voices (should not), cut to
@@ -28,9 +32,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import numpy as np  # noqa: E402
-
-from backend.features.voice import speaker  # noqa: E402
+try:
+    import numpy as np  # noqa: E402
+    from backend.features.voice import speaker  # noqa: E402
+except ImportError as e:
+    sys.exit(f"Missing package ({e.name}). Run this with the project's own python, "
+             "for example .venv\\Scripts\\python.exe scripts/voiceid_bench.py ..., "
+             "after pip install -r requirements/voice.txt")
 
 RATE = 16000
 ENROL = [
