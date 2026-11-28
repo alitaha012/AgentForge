@@ -1,0 +1,288 @@
+// Voice ID: teach the builder your voice so it answers only you.
+// A dialog opened from the account menu: record five short phrases, test it,
+// pick how strict it is, or delete it. Only the server-side voiceprint (numbers)
+// is kept, never the recordings. The engine and thresholds are in
+// backend/features/voice/speaker.py; the plan is docs/VOICE-ID-PLAN.md.
+
+const VID_PHRASES = [
+  "Hey builder, open the dashboard and show me the running tasks.",
+  "Please ask the team to prepare a short plan for tomorrow.",
+  "I would like a summary of the latest report, please.",
+  "Can you check what is still waiting for my approval?",
+  "Stop there for now, and thanks for your help today.",
+];
+const VID_MAX_MS = 9000;
+const VID_LEVEL_HELP = {
+  strict: "Fewer mistakes about who is speaking. You may need to repeat yourself in a noisy room.",
+  normal: "A good balance for most rooms.",
+  relaxed: "Easier to be heard in noise. A similar-sounding voice might get through.",
+};
+
+const VID = { st: null, step: 0, root: null, opener: null, rec: null, busy: false, mode: "enroll", confirm: false, note: "", result: null };
+
+function vidH(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function vidBtn(label, cls, onclick, disabled) {
+  const b = vidH("button", cls, label);
+  b.type = "button"; b.onclick = onclick; if (disabled) b.disabled = true;
+  return b;
+}
+
+// ---- recording -------------------------------------------------------------
+async function vidRecordStart(onLevel) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+    throw new Error("This browser cannot record audio here. Use a recent Chrome, Edge, Firefox or Safari over https or localhost.");
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) {
+    throw new Error(e && e.name === "NotFoundError"
+      ? "No microphone was found."
+      : "The microphone is blocked. Allow it in the address bar, then try again.");
+  }
+  const rec = new MediaRecorder(stream), chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  let ctx = null, raf = 0, timer = 0, cancelled = false;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC && onLevel) {
+      ctx = new AC();
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      const tick = () => {
+        an.getByteTimeDomainData(buf);
+        let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+        onLevel(Math.min(1, peak / 90));
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+    }
+  } catch { /* the meter is a nicety */ }
+  const started = Date.now();
+  const done = new Promise(resolve => {
+    rec.onstop = () => {
+      cancelAnimationFrame(raf); clearTimeout(timer);
+      stream.getTracks().forEach(t => t.stop());
+      if (ctx && ctx.close) ctx.close().catch(() => {});
+      if (onLevel) onLevel(0);
+      resolve(cancelled ? null : { blob: new Blob(chunks, { type: rec.mimeType || "audio/webm" }), secs: (Date.now() - started) / 1000 });
+    };
+  });
+  rec.start();
+  timer = setTimeout(() => { if (rec.state !== "inactive") rec.stop(); }, VID_MAX_MS);
+  return {
+    stop: () => { if (rec.state !== "inactive") rec.stop(); },
+    cancel: () => { cancelled = true; if (rec.state !== "inactive") rec.stop(); },
+    done,
+  };
+}
+
+// ---- the dialog ------------------------------------------------------------
+async function vidOpen(opener) {
+  if (VID.root) return;
+  VID.opener = opener || document.activeElement;
+  VID.step = 0; VID.mode = "enroll"; VID.confirm = false; VID.note = ""; VID.result = null;
+  const scrim = vidH("div", "vid-scrim");
+  const box = vidH("div", "vid");
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-labelledby", "vid-title"); box.tabIndex = -1;
+  scrim.append(box);
+  scrim.addEventListener("mousedown", e => { if (e.target === scrim) vidClose(); });
+  scrim.addEventListener("keydown", vidKeys);
+  document.body.append(scrim);
+  VID.root = scrim; VID.box = box;
+  if (typeof closePop === "function") closePop();
+  vidRender();
+  box.focus();
+  try { VID.st = await (await api("/api/voice/id")).json(); }
+  catch (e) { VID.note = e.message; }
+  if (VID.st && VID.st.enrolled) VID.mode = "ready";
+  vidRender();
+}
+
+function vidClose() {
+  if (!VID.root) return;
+  if (VID.rec) { VID.rec.cancel(); VID.rec = null; }
+  VID.root.remove(); VID.root = null; VID.box = null;
+  if (VID.opener && VID.opener.focus) VID.opener.focus();
+}
+
+function vidKeys(e) {
+  if (e.key === "Escape") { e.stopPropagation(); vidClose(); return; }
+  if (e.key !== "Tab") return;
+  const f = [...VID.box.querySelectorAll("button:not([disabled])")];
+  if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1], a = document.activeElement;
+  if (e.shiftKey && (a === first || a === VID.box)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+}
+
+function vidRender() {
+  const box = VID.box; if (!box) return;
+  const keep = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.keep : "";
+  box.textContent = "";
+  const head = vidH("div", "vid-head");
+  const title = vidH("h2", "", "Voice ID"); title.id = "vid-title";
+  const x = vidBtn("×", "vid-x ghost", vidClose); x.setAttribute("aria-label", "Close Voice ID");
+  head.append(title, x);
+  box.append(head);
+  box.append(vidH("p", "vid-lead", "Teach the builder your voice. After you say the trigger word it answers only you and ignores other voices."));
+
+  const st = VID.st;
+  if (!st) { box.append(vidH("p", "vid-note", VID.note || "Loading…")); vidFoot(box); return; }
+  if (!st.available) {
+    box.append(vidH("p", "vid-note vid-warn", "Voice ID is not installed on this server."));
+    box.append(vidH("pre", "vid-code", st.install));
+    vidFoot(box); return;
+  }
+  if (VID.mode === "ready" && st.enrolled) vidReady(box, st); else vidEnroll(box, st);
+  const live = vidH("p", "vid-status", VID.note);
+  live.setAttribute("role", "status"); live.setAttribute("aria-live", "polite");
+  box.append(live);
+  vidFoot(box);
+  if (keep) { const k = box.querySelector(`[data-keep="${keep}"]`); if (k) k.focus(); }
+}
+
+function vidFoot(box) {
+  box.append(vidH("p", "vid-fine", "Only a numeric voiceprint is kept on this server, never your recordings. Voice ID is a convenience, not a lock: approvals and deletions still need a click."));
+}
+
+function vidMeter() {
+  const m = vidH("div", "vid-meter"); m.setAttribute("aria-hidden", "true");
+  m.append(vidH("span"));
+  return m;
+}
+
+function vidSetLevel(v) {
+  const s = VID.box && VID.box.querySelector(".vid-meter span");
+  if (s) s.style.setProperty("--lv", v.toFixed(2));
+}
+
+function vidRecordRow(label, onDone) {
+  const row = vidH("div", "vid-rec");
+  const meter = vidMeter();
+  const b = vidBtn(VID.rec ? "Stop" : label, "primary", () => vidToggle(onDone), VID.busy);
+  b.dataset.keep = "rec";
+  if (VID.rec) b.classList.add("recording");
+  row.append(b, meter);
+  return row;
+}
+
+async function vidToggle(onDone) {
+  if (VID.rec) { VID.rec.stop(); return; }
+  VID.note = "";
+  try { VID.rec = await vidRecordStart(vidSetLevel); }
+  catch (e) { VID.note = e.message; vidRender(); return; }
+  VID.note = "Listening… tap Stop when you finish.";
+  vidRender();
+  const clip = await VID.rec.done;
+  VID.rec = null;
+  if (!clip || !VID.root) return;
+  VID.busy = true; VID.note = VID.st && !VID.st.model_ready ? "Getting ready (a one-time download of the voice model)…" : "Checking…";
+  vidRender();
+  try { await onDone(clip.blob); }
+  catch (e) { VID.note = e.message; }
+  VID.busy = false;
+  vidRender();
+}
+
+function vidForm(blob) {
+  const f = new FormData();
+  f.append("clip", blob, "clip.webm");
+  return f;
+}
+
+function vidEnroll(box, st) {
+  const n = VID_PHRASES.length, step = Math.min(VID.step, n - 1);
+  const have = st.samples || 0;
+  const dots = vidH("ol", "vid-dots");
+  VID_PHRASES.forEach((_, i) => {
+    const li = vidH("li", i < have ? "done" : (i === step ? "now" : ""));
+    li.setAttribute("aria-label", `Phrase ${i + 1} of ${n}${i < have ? ", saved" : ""}`);
+    dots.append(li);
+  });
+  box.append(vidH("p", "vid-step", `Phrase ${step + 1} of ${n}. Read it aloud in your normal voice.`), dots);
+  box.append(vidH("blockquote", "vid-phrase", VID_PHRASES[step]));
+  box.append(vidRecordRow("Record", async (blob) => {
+    const r = await (await api("/api/voice/id/enroll", { method: "POST", body: vidForm(blob) })).json();
+    VID.st = r;
+    if (!r.ok) { VID.note = r.reason; return; }
+    VID.note = "Saved.";
+    if (VID.step < n - 1) VID.step += 1;
+    if (r.samples >= r.target) { VID.mode = "ready"; VID.note = "Your voice is saved. Try it below."; }
+  }));
+  if (have >= (st.needed || 3)) {
+    const a = vidH("div", "vid-actions");
+    a.append(vidBtn("Done for now", "ghost", () => { VID.mode = "ready"; VID.note = ""; vidRender(); }));
+    box.append(a);
+  } else {
+    box.append(vidH("p", "vid-hint", `Record at least ${st.needed || 3} phrases. Five works best.`));
+  }
+}
+
+function vidReady(box, st) {
+  box.append(vidH("p", "vid-ok", `Your voice is saved (${st.samples} sample${st.samples === 1 ? "" : "s"}).`));
+  const t = vidH("div", "vid-block");
+  t.append(vidH("h3", "", "Test it"));
+  t.append(vidH("p", "vid-hint", "Say any sentence. This shows whether it would answer you."));
+  t.append(vidRecordRow("Test my voice", async (blob) => {
+    const r = await (await api("/api/voice/id/verify", { method: "POST", body: vidForm(blob) })).json();
+    VID.result = r; VID.note = "";
+  }));
+  if (VID.result) {
+    const r = VID.result;
+    const words = { match: "That sounded like you. It would answer.", uncertain: "Not sure it was you. It would stay quiet. Move closer to the microphone and try again.",
+      other: r.reason || "That did not match your voice. It would stay quiet.", short: "Too short to tell. Say a full sentence." };
+    const p = vidH("p", "vid-result " + r.band, words[r.band] || "");
+    t.append(p);
+    if (r.threshold) t.append(vidH("p", "vid-fine", `Match score ${r.score} (needs ${r.threshold}).`));
+  }
+  box.append(t);
+
+  const s = vidH("div", "vid-block");
+  s.append(vidH("h3", "", "How strict"));
+  const seg = vidH("div", "seg vid-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "How strict");
+  ["strict", "normal", "relaxed"].forEach(l => {
+    const b = vidBtn(l[0].toUpperCase() + l.slice(1), "", async () => {
+      try { VID.st = await (await api("/api/voice/id/strictness", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: l }) })).json(); VID.note = ""; }
+      catch (e) { VID.note = e.message; }
+      vidRender();
+    });
+    b.dataset.level = l; b.dataset.keep = "lv-" + l;
+    b.setAttribute("aria-pressed", String(st.strictness === l));
+    seg.append(b);
+  });
+  s.append(seg, vidH("p", "vid-hint", VID_LEVEL_HELP[st.strictness] || ""));
+  box.append(s);
+
+  const a = vidH("div", "vid-actions");
+  a.append(vidBtn("Add more samples", "ghost", () => { VID.mode = "enroll"; VID.step = Math.min(st.samples, VID_PHRASES.length - 1); VID.note = ""; vidRender(); }));
+  if (!VID.confirm) {
+    a.append(vidBtn("Delete my voice", "ghost vid-danger", () => { VID.confirm = true; vidRender(); }));
+  } else {
+    a.append(vidH("span", "vid-hint", "Delete your voiceprint?"));
+    const yes = vidBtn("Delete", "ghost vid-danger", async () => {
+      try { VID.st = await (await api("/api/voice/id", { method: "DELETE" })).json(); VID.mode = "enroll"; VID.step = 0; VID.note = "Your voice was deleted."; }
+      catch (e) { VID.note = e.message; }
+      VID.confirm = false; VID.result = null; vidRender();
+    });
+    yes.dataset.keep = "del";
+    a.append(yes, vidBtn("Keep", "ghost", () => { VID.confirm = false; vidRender(); }));
+  }
+  box.append(a);
+}
+
+// A row in the account menu opens it.
+(function vidMount() {
+  const anchor = document.getElementById("acct-add");
+  if (!anchor || document.getElementById("acct-voiceid")) return;
+  const b = vidBtn("Voice ID…", "row", () => vidOpen(document.getElementById("rail-acct")));
+  b.id = "acct-voiceid"; b.setAttribute("role", "menuitem");
+  anchor.after(b);
+})();
