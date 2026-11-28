@@ -5412,6 +5412,15 @@ def test_voice_id():
             r = say(client, wav(tone(301)))
             check("if the check cannot run, nothing is read", (r["text"], r["speaker"]["band"], heard), ("", "other", []))
             speaker.embed = fake_embed
+            # --- the last few checks are kept so strictness can be tuned
+            rc = client.get("/api/voice/id/recent").json()["checks"]
+            check("recent checks are listed, newest first", (len(rc) >= 4, rc[0]["band"]), (True, "other"))
+            check("each has when, verdict, score and threshold", sorted(rc[0]), ["at", "band", "score", "threshold"])
+            check("another user sees none of them", other.get("/api/voice/id/recent").json()["checks"], [])
+            check("signed-out people cannot read them", anon.get("/api/voice/id/recent").status_code, 401)
+            for _ in range(12):
+                say(client, wav(tone(301)))
+            check("only the last ten are kept", len(client.get("/api/voice/id/recent").json()["checks"]), 10)
         finally:
             _vs.transcribe, _vs.available = real_tr, real_va
 
@@ -5429,6 +5438,7 @@ def test_voice_id():
 
         st = client.delete("/api/voice/id").json()
         check("deleting removes the voiceprint", (st["enrolled"], st["samples"]), (False, 0))
+        check("deleting also clears the recent checks", client.get("/api/voice/id/recent").json()["checks"], [])
         check("and it is really gone from storage",
               voiceprints.get(auth_repo.find_user(name_a)["id"]), None)
     finally:

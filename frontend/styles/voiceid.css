@@ -38,3 +38,6 @@
 @media (prefers-reduced-motion: no-preference) { .vid { animation: chip-in var(--d-base) var(--ease-out) both; } }
 @media (max-width: 640px) { .vid-scrim { align-items: end; padding: 0; } .vid { border-radius: var(--r-lg) var(--r-lg) 0 0; max-height: 92vh; } }
 @media (max-width: 640px) { .vid button { min-height: 44px; } .vid-seg button { min-height: 44px; } }
+.vid-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
+.vid-recent li.match { color: var(--running); }
+.vid-recent li.other { color: var(--fault); }

@@ -18,7 +18,7 @@ const VID_LEVEL_HELP = {
   relaxed: "Easier to be heard in noise. A similar-sounding voice might get through.",
 };
 
-const VID = { st: null, step: 0, root: null, opener: null, rec: null, busy: false, mode: "enroll", confirm: false, note: "", result: null };
+const VID = { st: null, step: 0, root: null, opener: null, rec: null, busy: false, mode: "enroll", confirm: false, note: "", result: null, scores: [], recent: [] };
 
 function vidH(tag, cls, text) {
   const e = document.createElement(tag);
@@ -87,7 +87,7 @@ async function vidRecordStart(onLevel) {
 async function vidOpen(opener) {
   if (VID.root) return;
   VID.opener = opener || document.activeElement;
-  VID.step = 0; VID.mode = "enroll"; VID.confirm = false; VID.note = ""; VID.result = null;
+  VID.step = 0; VID.mode = "enroll"; VID.confirm = false; VID.note = ""; VID.result = null; VID.scores = []; VID.recent = [];
   const scrim = vidH("div", "vid-scrim");
   const box = vidH("div", "vid");
   box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
@@ -102,7 +102,7 @@ async function vidOpen(opener) {
   box.focus();
   try { VID.st = await (await api("/api/voice/id")).json(); }
   catch (e) { VID.note = e.message; }
-  if (VID.st && VID.st.enrolled) VID.mode = "ready";
+  if (VID.st && VID.st.enrolled) { VID.mode = "ready"; await vidLoadRecent(); }
   vidRender();
 }
 
@@ -227,6 +227,27 @@ function vidEnroll(box, st) {
   }
 }
 
+// Suggest the strictest level your own voice clears with a safe margin.
+function vidAdvise(scores, levels) {
+  const own = scores.filter(x => x >= 0.3);
+  if (own.length < 3) return { ready: false, need: 3 - own.length };
+  const min = Math.min(...own);
+  for (const l of ["strict", "normal", "relaxed"]) {
+    if (levels && levels[l] != null && levels[l] <= min - 0.05) return { ready: true, level: l, min };
+  }
+  return { ready: true, level: null, min };
+}
+
+function vidAgo(at) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - at));
+  return s < 90 ? s + " s ago" : Math.round(s / 60) + " min ago";
+}
+
+async function vidLoadRecent() {
+  try { VID.recent = (await (await api("/api/voice/id/recent")).json()).checks || []; }
+  catch { VID.recent = []; }
+}
+
 function vidReady(box, st) {
   box.append(vidH("p", "vid-ok", `Your voice is saved (${st.samples} sample${st.samples === 1 ? "" : "s"}).`));
   const t = vidH("div", "vid-block");
@@ -235,6 +256,8 @@ function vidReady(box, st) {
   t.append(vidRecordRow("Test my voice", async (blob) => {
     const r = await (await api("/api/voice/id/verify", { method: "POST", body: vidForm(blob) })).json();
     VID.result = r; VID.note = "";
+    if (r.band !== "short" && r.score > 0) VID.scores.push(r.score);
+    await vidLoadRecent();
   }));
   if (VID.result) {
     const r = VID.result;
@@ -260,7 +283,35 @@ function vidReady(box, st) {
     seg.append(b);
   });
   s.append(seg, vidH("p", "vid-hint", VID_LEVEL_HELP[st.strictness] || ""));
+  const adv = vidAdvise(VID.scores, st.levels);
+  if (!adv.ready) {
+    s.append(vidH("p", "vid-hint", `Test it ${adv.need} more time${adv.need === 1 ? "" : "s"} for a suggestion.`));
+  } else if (adv.level === null) {
+    s.append(vidH("p", "vid-hint", `Your lowest score was ${adv.min.toFixed(2)}, below every level with some room to spare. Add more samples in a quiet room.`));
+  } else if (adv.level === st.strictness) {
+    s.append(vidH("p", "vid-hint", `Your lowest score was ${adv.min.toFixed(2)}. ${adv.level[0].toUpperCase() + adv.level.slice(1)} is the best fit.`));
+  } else {
+    s.append(vidH("p", "vid-hint", `Your lowest score was ${adv.min.toFixed(2)}, so ${adv.level} is safe for you.`));
+    const use = vidBtn("Use " + adv.level, "ghost", async () => {
+      try { VID.st = await (await api("/api/voice/id/strictness", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: adv.level }) })).json(); VID.note = ""; }
+      catch (e) { VID.note = e.message; }
+      vidRender();
+    });
+    use.dataset.keep = "advise";
+    s.append(use);
+  }
   box.append(s);
+
+  if (VID.recent.length) {
+    const rc = vidH("div", "vid-block");
+    rc.append(vidH("h3", "", "Recent checks"));
+    const names = { match: "you", uncertain: "not sure", other: "someone else", short: "too short", off: "no check" };
+    const ul = vidH("ul", "vid-recent");
+    VID.recent.slice(0, 5).forEach(c => ul.append(vidH("li", "vid-fine " + c.band,
+      `${vidAgo(c.at)}: ${names[c.band] || c.band}${c.score ? ", score " + c.score.toFixed(2) : ""}`)));
+    rc.append(ul);
+    box.append(rc);
+  }
 
   const a = vidH("div", "vid-actions");
   a.append(vidBtn("Add more samples", "ghost", () => { VID.mode = "enroll"; VID.step = Math.min(st.samples, VID_PHRASES.length - 1); VID.note = ""; vidRender(); }));
@@ -271,7 +322,7 @@ function vidReady(box, st) {
     const yes = vidBtn("Delete", "ghost vid-danger", async () => {
       try { VID.st = await (await api("/api/voice/id", { method: "DELETE" })).json(); VID.mode = "enroll"; VID.step = 0; VID.note = "Your voice was deleted."; }
       catch (e) { VID.note = e.message; }
-      VID.confirm = false; VID.result = null; vidRender();
+      VID.confirm = false; VID.result = null; VID.scores = []; VID.recent = []; vidRender();
     });
     yes.dataset.keep = "del";
     a.append(yes, vidBtn("Keep", "ghost", () => { VID.confirm = false; vidRender(); }));

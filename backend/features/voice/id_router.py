@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from ..auth.dependencies import current_user
 from ..workspace.uploads import MULTIPART, NO_MULTIPART
-from . import speaker, voiceprints
+from . import gate, speaker, voiceprints
 
 router = APIRouter(prefix="/api/voice/id", tags=["voice-id"])
 
@@ -106,6 +106,11 @@ async def verify(clip: UploadFile = File(...),
         raise _model_error(e) from e
 
 
+@router.get("/recent")
+def recent(user: dict = Depends(current_user)) -> Dict[str, Any]:
+    return {"checks": gate.recent(user["id"])}
+
+
 def enroll_unavailable() -> Dict[str, Any]:
     raise HTTPException(501, NO_MULTIPART)
 
@@ -126,4 +131,5 @@ def set_strictness(body: LevelIn, user: dict = Depends(current_user)) -> Dict[st
 @router.delete("")
 def forget(user: dict = Depends(current_user)) -> Dict[str, Any]:
     voiceprints.delete(user["id"])
+    gate.forget(user["id"])
     return _status(user)
