@@ -143,6 +143,7 @@ Latency per spoken turn (one check, CPU): median 15 ms, p95 33 ms, over 3000 tur
 
 What it says:
 
+- Re-run on Ali's Windows machine (30 other random voices): same picture within a few points (normal 4 / 10 / 14 % other voices accepted at 0.8 / 1.5 / 3 s, strict 0 / 1 / 3 %, 10 dB noise: strict 64 % own voice lost, normal 8 %, relaxed 1 %), median 12 ms per turn. The result is reproducible, so the levels stay.
 - Latency is not a problem: a check takes about 15 ms (p95 33 ms) on CPU.
 - Quiet-room speech: at **normal (0.60)** your own voice is never rejected on 0.8–3 s clips, and 4–10 % of other voices get through. At **strict (0.70)** that falls to 0–2 % but a short wake phrase (0.8 s) loses 10 % of your own turns and noise at 20 dB loses 12 %.
 - Noise is the real enemy: at 10 dB, strict rejects 62 % of your own turns, normal 9 %, relaxed 1 %.

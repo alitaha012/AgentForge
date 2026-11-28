@@ -104,9 +104,9 @@ microphone --> whisper only runs if the voice matches yours --> builder
 
 | Level | Needs a match score of | Your own voice rejected | Other voices accepted |
 |---|---|---|---|
-| Strict | 0.70 | 0 to 10 % in a quiet room, 62 % at 10 dB noise | 0 to 2 % |
-| Normal (default) | 0.60 | 0 % in a quiet room, 9 % at 10 dB noise | 2 to 10 % |
-| Relaxed | 0.50 | 0 to 1 % even in noise | 7 to 25 % |
+| Strict | 0.70 | 0 to 10 % in a quiet room, 62 % at 10 dB noise | 0 to 3 % |
+| Normal (default) | 0.60 | 0 % in a quiet room, 9 % at 10 dB noise | 1 to 14 % |
+| Relaxed | 0.50 | 0 to 1 % even in noise | 7 to 29 % |
 
 Use Strict in a quiet room where you want to be sure, Relaxed in a noisy one. The dialog's *Recent checks* list and `agentforge voice recent` show the last ten scores while you listen, so you can see why a turn was ignored. `AGENTFORGE_SPEAKER_THRESHOLD` pins one exact bar for every level, which overrides the dialog's choice.
 
