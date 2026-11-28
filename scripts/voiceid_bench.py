@@ -84,9 +84,17 @@ def main() -> None:
     ap.add_argument("--json", default="", help="also write the raw numbers here")
     a = ap.parse_args()
 
-    if not speaker.available() or not speaker.model_ready():
-        sys.exit("The speaker model is not ready. Install requirements/voice.txt and use "
-                 "Voice ID once so the model downloads (or set AGENTFORGE_SPEAKER_MODEL).")
+    if not speaker.available():
+        sys.exit("sherpa-onnx is not installed. Run: .venv\\Scripts\\python.exe -m pip "
+                 "install -r requirements/voice.txt")
+    if not speaker.model_ready():
+        print("downloading the speaker model once (about 40 MB)...", file=sys.stderr)
+        try:
+            speaker.ensure_model()
+        except Exception as e:
+            sys.exit(f"Could not download the speaker model: {e}")
+    if not Path(a.voice).is_file():
+        sys.exit(f"No voice file at {a.voice}. Give the real path of en_US-libritts_r-medium.onnx.")
     from piper import PiperVoice
     voice = PiperVoice.load(a.voice)
     total = voice.config.num_speakers
