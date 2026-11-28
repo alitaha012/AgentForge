@@ -10,3 +10,6 @@
 # this command. The first recording downloads a small model once (~75MB);
 # everything after that runs locally and your voice never leaves the machine.
 faster-whisper>=1.0
+
+# Voice ID ("answer only me"): speaker embeddings, CPU, no PyTorch.
+sherpa-onnx>=1.12

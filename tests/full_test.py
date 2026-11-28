@@ -5276,6 +5276,182 @@ def test_livekit():
     check("the defaults need one provider key", (cfg_["stt"], cfg_["tts"], cfg_["language"], cfg_["url"]), ("openai", "openai", "en", "http://localhost:8000"))
 
 
+def test_voice_id():
+    section("23h. Voice ID (answer only the owner)")
+    import io
+    import time as _time
+    import wave
+    import numpy as np
+    from fastapi.testclient import TestClient
+    from backend.features.auth import repository as auth_repo
+    from backend.features.voice import speaker, voiceprints
+    import backend.app as app_module
+
+    def wav(samples, rate=16000):
+        x = (np.clip(samples, -1, 1) * 32767).astype("<i2")
+        b = io.BytesIO()
+        with wave.open(b, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes(x.tobytes())
+        return b.getvalue()
+
+    def tone(freq, secs=1.6, amp=0.3):
+        t = np.arange(int(16000 * secs)) / 16000
+        return amp * np.sin(2 * np.pi * freq * t) * (1 + 0.1 * np.sin(2 * np.pi * 3 * t))
+
+    def up(c, path, data):
+        return c.post(path, files={"clip": ("clip.wav", data, "audio/wav")})
+
+    # --- the decision rule, with no model involved
+    d = speaker.decide
+    check("a score above the threshold is a match", d(0.60)["band"], "match")
+    check("just under it is 'uncertain', not a match", (d(0.50)["band"], d(0.50)["match"]), ("uncertain", False))
+    check("far under it is someone else", d(0.30)["band"], "other")
+    check("strict asks for more", d(0.60, "strict")["band"], "uncertain")
+    check("relaxed asks for less", d(0.46, "relaxed")["band"], "match")
+    check("an unknown level falls back to normal", speaker.threshold("nonsense"), speaker.THRESHOLDS["normal"])
+    prev_env = os.environ.pop("AGENTFORGE_SPEAKER_THRESHOLD", None)
+    os.environ["AGENTFORGE_SPEAKER_THRESHOLD"] = "0.7"
+    check("the threshold can be set in the environment", speaker.threshold("normal"), 0.7)
+    if prev_env is None:
+        os.environ.pop("AGENTFORGE_SPEAKER_THRESHOLD")
+    else:
+        os.environ["AGENTFORGE_SPEAKER_THRESHOLD"] = prev_env
+    check("the average of two voiceprints is unit length",
+          abs(sum(x * x for x in speaker.centroid([[1, 0], [0, 1]])) - 1) < 1e-6, True)
+
+    # --- clip checks
+    check("a silent clip is refused", "quiet" in (speaker.check_clip(np.zeros(32000, np.float32)) or "")
+          or "silent" in (speaker.check_clip(np.zeros(32000, np.float32)) or ""), True)
+    check("a short clip is refused", "short" in (speaker.check_clip(tone(300, 0.5)) or ""), True)
+    check("a loud, clipped clip is refused", "loud" in (speaker.check_clip(np.sign(tone(300, 1.6, 1.0)).astype(np.float32)) or ""), True)
+    check("a normal clip passes", speaker.check_clip(tone(300).astype(np.float32)), None)
+
+    # --- storage
+    uid = f"vp-unit-{_time.time_ns()}"
+    n = 0
+    for i in range(15):
+        n = voiceprints.add_sample(uid, "m1", [float(i), 1.0, 0.0])
+    check("samples are capped", n, voiceprints.MAX_SAMPLES)
+    row = voiceprints.get(uid)
+    check("vectors survive packing", row["vectors"][-1], [14.0, 1.0, 0.0])
+    check("a different model starts over", voiceprints.add_sample(uid, "m2", [1.0, 0.0]), 1)
+    check("and the view never carries the vectors", "vectors" in voiceprints.view(voiceprints.get(uid)), False)
+    voiceprints.delete(uid)
+
+    # --- the API, with a stand-in for the model (one pitch = one "person")
+    def fake_embed(pcm):
+        spec = np.abs(np.fft.rfft(np.asarray(pcm, np.float32)))
+        peak = int(np.argmax(spec[20:]) + 20) * 16000 // max(len(pcm), 1)
+        v = np.zeros(64, np.float32)
+        v[(peak // 40) % 64] = 1.0
+        return v.tolist()
+
+    real_embed, real_avail = speaker.embed, speaker.available
+    speaker.embed, speaker.available = fake_embed, lambda: True
+    client = TestClient(app_module.app)
+    other = TestClient(app_module.app)
+    try:
+        name_a = f"vid-a-{_time.time_ns()}"
+        client.post("/api/auth/signup", json={"username": name_a, "password": "owner-strong-pw-1"})
+        other.post("/api/auth/signup", json={"username": f"vid-b-{_time.time_ns()}", "password": "owner-strong-pw-1"})
+        anon = TestClient(app_module.app)
+        check("signed-out people cannot ask", anon.get("/api/voice/id").status_code, 401)
+        check("nor enrol", up(anon, "/api/voice/id/enroll", wav(tone(300))).status_code, 401)
+
+        st = client.get("/api/voice/id").json()
+        check("not enrolled at first", (st["enrolled"], st["samples"]), (False, 0))
+        check("the levels are published", sorted(st["levels"]), ["normal", "relaxed", "strict"])
+        check("verifying before enrolling is refused", up(client, "/api/voice/id/verify", wav(tone(300))).status_code, 409)
+        check("so is changing strictness", client.put("/api/voice/id/strictness", json={"level": "strict"}).status_code, 409)
+
+        r = up(client, "/api/voice/id/enroll", wav(tone(300, 0.5))).json()
+        check("a too-short clip is refused with the reason", (r["ok"], "short" in r["reason"], r["samples"]), (False, True, 0))
+        r = up(client, "/api/voice/id/enroll", wav(np.zeros(32000))).json()
+        check("a silent clip is refused", (r["ok"], r["samples"]), (False, 0))
+        for i, f in enumerate((300, 302, 298)):
+            r = up(client, "/api/voice/id/enroll", wav(tone(f))).json()
+        check("three good clips enrol the voice", (r["ok"], r["samples"], r["enrolled"]), (True, 3, True))
+        check("the response never contains the vectors", "vectors" in _json_text(r), False)
+
+        v = up(client, "/api/voice/id/verify", wav(tone(301))).json()
+        check("the owner's voice matches", (v["band"], v["match"]), ("match", True))
+        v = up(client, "/api/voice/id/verify", wav(tone(900))).json()
+        check("another voice does not", (v["band"], v["match"]), ("other", False))
+        v = up(client, "/api/voice/id/verify", wav(tone(300, 0.4))).json()
+        check("a very short turn is 'too short to tell'", (v["band"], v["match"]), ("short", False))
+
+        check("an unknown strictness is refused", client.put("/api/voice/id/strictness", json={"level": "x"}).status_code, 400)
+        check("a known one is kept", client.put("/api/voice/id/strictness", json={"level": "strict"}).json()["strictness"], "strict")
+        check("too big a recording is refused", up(client, "/api/voice/id/verify", b"\0" * 5_100_000).status_code, 413)
+        check("so is an unreadable one", up(client, "/api/voice/id/verify", b"not audio at all").status_code, 400)
+
+        # --- one person's voiceprint is invisible to another
+        so = other.get("/api/voice/id").json()
+        check("another user starts with nothing", (so["enrolled"], so["samples"]), (False, 0))
+        check("and cannot verify against it", up(other, "/api/voice/id/verify", wav(tone(300))).status_code, 409)
+        other.delete("/api/voice/id")
+        check("deleting their own does not touch yours", client.get("/api/voice/id").json()["enrolled"], True)
+
+        st = client.delete("/api/voice/id").json()
+        check("deleting removes the voiceprint", (st["enrolled"], st["samples"]), (False, 0))
+        check("and it is really gone from storage",
+              voiceprints.get(auth_repo.find_user(name_a)["id"]), None)
+    finally:
+        speaker.embed, speaker.available = real_embed, real_avail
+
+    # --- the real model, when it is installed: two different voices
+    real_ok = real_avail() and speaker.model_ready()
+    if not real_ok:
+        skip("real speaker model", "sherpa-onnx or the model file is not installed here")
+        return
+    try:
+        from piper import PiperVoice, SynthesisConfig
+    except Exception:
+        skip("real speaker model", "piper is not installed, so there are no voices to synthesise")
+        return
+    spec = os.getenv("AFTEST_VOICES", "")
+    if spec:
+        pair = [(p.rsplit(":", 1)[0], int(p.rsplit(":", 1)[1])) for p in spec.split(",")]
+    else:
+        pair = [(str(ROOT / "voices" / "en_US-lessac-medium.onnx"), None),
+                (str(ROOT / "voices" / "ar_JO-kareem-medium.onnx"), None)]
+    if not all(Path(p).is_file() for p, _ in pair):
+        skip("real speaker model", "no two test voices found (set AFTEST_VOICES=path:id,path:id)")
+        return
+
+    def say(path, sid, text):
+        v = PiperVoice.load(path)
+        cfg = SynthesisConfig(speaker_id=sid) if sid is not None else None
+        out = np.concatenate([c.audio_float_array for c in v.synthesize(text, syn_config=cfg)])
+        n = int(len(out) * 16000 / v.config.sample_rate)
+        return np.interp(np.linspace(0, len(out) - 1, n), np.arange(len(out)), out).astype(np.float32)
+
+    texts = ["Hey builder, open the dashboard and show me the running tasks.",
+             "Please ask the marketing team to prepare a short plan for the new menu.",
+             "I would like you to review the latest report from the research team.",
+             "Can you summarise the three biggest risks for me today.",
+             "Stop there for now, and tell me what is still waiting.",
+             "Hey builder, start a new conversation."]
+    ar = ["Hello there, please open the settings and check the voice options for me.",
+          "Hey builder, can you read me the last message from the team."]
+    c = TestClient(app_module.app)
+    c.post("/api/auth/signup", json={"username": f"vid-real-{_time.time_ns()}", "password": "owner-strong-pw-1"})
+    for t in texts[:4]:
+        r = up(c, "/api/voice/id/enroll", wav(say(*pair[0], t))).json()
+    check("the real model enrols a synthetic voice", (r["ok"], r["enrolled"]), (True, True))
+    mine = [up(c, "/api/voice/id/verify", wav(say(*pair[0], t))).json() for t in texts[4:]]
+    theirs = [up(c, "/api/voice/id/verify", wav(say(*pair[1], t))).json() for t in (texts[4:] + ar)]
+    check("the same voice, new sentences, is accepted", all(m["match"] for m in mine), True, str([m["score"] for m in mine]))
+    check("a different voice is not", any(m["match"] for m in theirs), False, str([m["score"] for m in theirs]))
+    c.delete("/api/voice/id")
+
+
+def _json_text(o):
+    import json as _j
+    return _j.dumps(o)
+
+
 def test_dify():
     section("23g. Dify, both ways")
     import json as _json
@@ -7647,6 +7823,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_scheduled_tests()
     test_mcp_connectors()
     test_dify()
+    test_voice_id()
     test_livekit()
     test_replay_compare_memory()
     test_knowledge_base()

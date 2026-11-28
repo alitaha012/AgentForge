@@ -153,6 +153,13 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   last_error TEXT DEFAULT '', created REAL
 );
 CREATE INDEX IF NOT EXISTS ix_mcp_user ON mcp_servers(user_id);
+-- A person's voiceprint, for "answer only me". Only vectors are kept, never
+-- the recordings. `vectors` is the enrolment samples as packed float32
+-- (samples x dim); the voiceprint is their average.
+CREATE TABLE IF NOT EXISTS voiceprints (
+  user_id TEXT PRIMARY KEY, model TEXT, dim INTEGER, samples INTEGER,
+  vectors BLOB, strictness TEXT DEFAULT 'normal', created REAL, updated REAL
+);
 -- Failed sign-in attempts, kept per bucket (a username, or an address).
 -- On disk rather than in memory so a restart is not a way to clear a
 -- lockout, and so the admin can see that one happened at all.
