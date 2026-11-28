@@ -76,6 +76,56 @@ LiveKit server  <-->  browser / playground (you)
 
 One worker serves one team. Rooms for other teams, and rooms not made by AgentForge, are ignored.
 
+## Make the builder answer only you (Voice ID)
+
+When you talk to the builder by voice (the live mode and the wake word), Voice ID makes it read only your voice. Another person speaking nearby is not turned into words, so the builder neither answers them nor sends what they said to a team. English only for now.
+
+```
+microphone --> whisper only runs if the voice matches yours --> builder
+                 (checked against a stored voiceprint, about 15 ms)
+```
+
+**Install** (once, on the machine that runs AgentForge):
+
+1. `pip install -r requirements/voice.txt` (adds `sherpa-onnx`; the speech package `faster-whisper` is in the same file).
+2. Restart the server. The first Voice ID use downloads the speaker model (about 40 MB, NeMo TitaNet-small) into `voices/speaker/`; after that it is local. To use your own copy set `AGENTFORGE_SPEAKER_MODEL` (file) or `AGENTFORGE_SPEAKER_MODEL_DIR` (folder).
+
+**Teach it your voice:** account menu, then *Voice ID…*. Read five short phrases (three are enough, five or more work better). *Test my voice* shows whether a sentence would be accepted and the match score. After three tests it suggests the strictest level your own voice clears. From a terminal: `agentforge voice enroll clip1.wav clip2.wav clip3.wav`, then `agentforge voice status`.
+
+**How it behaves once a voice is saved**
+
+- Voice ID is off until a voice is saved, then it applies to live mode and the wake word. Delete the voice to turn it off.
+- The wake word only starts a session when it is said in your voice. A very short clip never wakes it.
+- During a session, a clip that matches your voice is read. A short follow-up ("yes", "go on") is read if it comes within 8 seconds of your last matched turn. Anything else is ignored and the status line says "That was not your voice — ignoring it".
+- The browser's own speech recognition cannot be checked (it gives no audio), so with a saved voice the page uses local whisper instead.
+- Each person saves their own voice, tied to their own sign-in. Nobody can enrol, test or read someone else's.
+
+**Strictness** (Strict, Normal, Relaxed in the dialog, or `agentforge voice strictness LEVEL`): how close a voice must be to yours. Measured on 40 synthetic voices (`scripts/voiceid_bench.py`, results in `docs/VOICE-ID-PLAN.md`):
+
+| Level | Needs a match score of | Your own voice rejected | Other voices accepted |
+|---|---|---|---|
+| Strict | 0.70 | 0 to 10 % in a quiet room, 62 % at 10 dB noise | 0 to 2 % |
+| Normal (default) | 0.60 | 0 % in a quiet room, 9 % at 10 dB noise | 2 to 10 % |
+| Relaxed | 0.50 | 0 to 1 % even in noise | 7 to 25 % |
+
+Use Strict in a quiet room where you want to be sure, Relaxed in a noisy one. The dialog's *Recent checks* list and `agentforge voice recent` show the last ten scores while you listen, so you can see why a turn was ignored. `AGENTFORGE_SPEAKER_THRESHOLD` pins one exact bar for every level, which overrides the dialog's choice.
+
+**Privacy**
+
+- Only a list of numbers (a voiceprint, 192 values per sample, at most 12 samples) is stored, in the AgentForge database. Recordings are measured and thrown away; nothing is kept as audio.
+- The voiceprint and the recent scores are never sent to a model provider and the API never returns the numbers, only counts and scores.
+- *Delete my voice* (or `agentforge voice delete`) removes the voiceprint and the recent scores.
+- The speaker model's licence has not been checked for redistribution; it is downloaded by your own machine and is not part of the repository.
+
+**Limits: read these before relying on it**
+
+- It is a convenience filter, not a lock. A recording of you played near the microphone can pass, and a very similar voice (a twin, a sibling) may too. Approvals and deletions still need a click, whatever was said.
+- A cold, a tired voice, a different microphone, or a noisy room lowers your score. If you get ignored, add samples in that setting, or move to Relaxed.
+- The numbers above come from synthetic voices, which are easier to tell apart than real people in some ways and harder in others. Check on your own voice with *Test my voice*.
+- Someone loud can still interrupt the builder while it is speaking, because interrupting is detected by loudness before the voice is checked.
+- English only for now. Other languages may score lower.
+- LiveKit rooms do not use the voiceprint: each person there is a separate signed-in participant, and the worker listens only to the participant AgentForge made the token for (a name starting `user-`), not to guests. An older `livekit-agents` that cannot be told whose audio to hear falls back to answering anyone in the room, with a warning in the worker's output.
+
 ## Talk to a team from Facebook Messenger
 
 Uses Meta's Messenger Platform. Unlike Telegram, Messenger pushes messages to

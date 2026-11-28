@@ -103,6 +103,10 @@ Limits of this test: the "speakers" are synthetic, which is easier than real peo
 - V7: last ten checks per user in memory (`GET /api/voice/id/recent`), and a strictness suggestion after three tests in the dialog.
 - V8: `agentforge voice status | enroll | test | strictness | recent | delete`; LiveKit rooms are owner-only by participant identity (the worker listens to the first `user-...` participant only), no voiceprint there.
 
+### V10 – docs (done)
+
+`docs/INTEGRATIONS.md`, section "Make the builder answer only you (Voice ID)": install, enrolment, behaviour, strictness table, privacy and limits.
+
 ### V9 – benchmark (done)
 
 `python scripts/voiceid_bench.py --voice en_US-libritts_r-medium.onnx` (needs piper-tts and the speaker model). 40 synthetic people (random LibriTTS-R voices), each enrolled on 5 clips, tested with 3 other sentences cut to 0.8 / 1.5 / 3 s, with 4 other people as impostors per person, through the same `speaker.verify()` the server uses.
