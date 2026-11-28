@@ -110,6 +110,7 @@ function vidClose() {
   if (!VID.root) return;
   if (VID.rec) { VID.rec.cancel(); VID.rec = null; }
   VID.root.remove(); VID.root = null; VID.box = null;
+  if (typeof vgChanged === "function") vgChanged();
   if (VID.opener && VID.opener.focus) VID.opener.focus();
 }
 

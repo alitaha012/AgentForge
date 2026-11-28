@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from ..auth.dependencies import current_user
 from ..workspace.uploads import MULTIPART, NO_MULTIPART
-from . import live, service
+from . import gate, live, service
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -32,6 +32,7 @@ def narrate(body: Dict[str, Any],
 
 async def transcribe(clip: UploadFile = File(...),
                      language: str = Form(default=""),
+                     verify: str = Form(default=""),
                      user: dict = Depends(current_user)) -> Dict[str, Any]:
     if not service.available():
         raise HTTPException(501, service.how_to_install())
@@ -42,8 +43,17 @@ async def transcribe(clip: UploadFile = File(...),
         tmp.write_bytes(await clip.read())
         if tmp.stat().st_size == 0:
             raise HTTPException(400, "the recording was empty")
+        who = None
+        if verify == "1":
+            who = await asyncio.to_thread(gate.check, user["id"], str(tmp))
+            if not gate.readable(who):
+                return {"text": "", "language": "", "language_probability": 0.0,
+                        "seconds": 0.0, "speaker": who}
         try:
-            return service.transcribe(str(tmp), language or None)
+            out = service.transcribe(str(tmp), language or None)
+            if who is not None:
+                out["speaker"] = who
+            return out
         except HTTPException:
             raise
         except Exception as e:

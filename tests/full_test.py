@@ -5381,6 +5381,40 @@ def test_voice_id():
         v = up(client, "/api/voice/id/verify", wav(tone(300, 0.4))).json()
         check("a very short turn is 'too short to tell'", (v["band"], v["match"]), ("short", False))
 
+        # --- the gate on ordinary speech-to-text: other voices never become words
+        from backend.features.voice import service as _vs
+        real_tr, real_va = _vs.transcribe, _vs.available
+        heard = []
+        def fake_tr(path, language=None):
+            heard.append(path)
+            return {"text": "hello builder", "language": "en", "language_probability": 1.0, "seconds": 1.6}
+        _vs.transcribe, _vs.available = fake_tr, lambda: True
+        try:
+            def say(c, data, verify=True):
+                form = {"verify": "1"} if verify else {}
+                return c.post("/api/voice", files={"clip": ("clip.wav", data, "audio/wav")}, data=form).json()
+            heard.clear()
+            r = say(client, wav(tone(301)))
+            check("the owner is read", (r["text"], r["speaker"]["band"]), ("hello builder", "match"))
+            heard.clear()
+            r = say(client, wav(tone(900)))
+            check("another voice gets no words", (r["text"], r["speaker"]["band"]), ("", "other"))
+            check("and the speech model is never run on it", heard, [])
+            r = say(client, wav(tone(300, 0.4)))
+            check("a very short turn is read, marked short", (r["text"], r["speaker"]["band"]), ("hello builder", "short"))
+            r = say(client, wav(tone(900)), verify=False)
+            check("without verify there is no check", ("speaker" in r, r["text"]), (False, "hello builder"))
+            r = say(other, wav(tone(900)))
+            check("a user with no voice enrolled is not gated", (r["text"], r["speaker"]["band"]), ("hello builder", "off"))
+            def boom(pcm): raise RuntimeError("model missing")
+            speaker.embed = boom
+            heard.clear()
+            r = say(client, wav(tone(301)))
+            check("if the check cannot run, nothing is read", (r["text"], r["speaker"]["band"], heard), ("", "other", []))
+            speaker.embed = fake_embed
+        finally:
+            _vs.transcribe, _vs.available = real_tr, real_va
+
         check("an unknown strictness is refused", client.put("/api/voice/id/strictness", json={"level": "x"}).status_code, 400)
         check("a known one is kept", client.put("/api/voice/id/strictness", json={"level": "strict"}).json()["strictness"], "strict")
         check("too big a recording is refused", up(client, "/api/voice/id/verify", b"\0" * 5_100_000).status_code, 413)
