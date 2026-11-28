@@ -84,17 +84,67 @@ TitaNet-small is the default (best on short turns, smallest vector, fastest). It
 | 20 dB noise | 0.68 | 0.32 (0.58) | 0.57 |
 | 10 dB noise | 0.59 | 0.27 (0.54) | 0.48 |
 
-Noise lowers the owner's score a lot, so thresholds are set below the clean equal-error point: **strict 0.65 · normal 0.55 · relaxed 0.45**, with an "uncertain" band 0.08 under the threshold. At 0.55 on clean 1.5 s clips the other voices stay far below it; at 10 dB the owner is mostly still accepted (V7 adds per-user calibration).
+Levels first set below the clean equal-error point to leave room for noise: strict 0.65 · normal 0.55 · relaxed 0.45. **The V9 run below showed that was too lenient, so they are now strict 0.70 · normal 0.60 · relaxed 0.50**, with an "uncertain" band 0.08 under the threshold (treated as not you).
 
 Limits of this test: the "speakers" are synthetic, which is easier than real people, and it covers English only. Real numbers on your own microphone come from the V5 test step and the V7 calibration. The TitaNet licence should be checked before any redistribution; the model is downloaded by the user's own machine on first use, not shipped in the repository.
 
-### V2–V4 (done)
+### V2–V4 (done, commit af5afd9)
 
 - `backend/features/voice/speaker.py`: model download (once, into `voices/speaker/`), `embed`, `verify`, clip checks (too short, quiet, loud).
 - `backend/features/voice/voiceprints.py` + table `voiceprints`: vectors only, one row per user, capped at 12 samples, enrolled from 3.
 - `backend/features/voice/id_router.py`: `GET /api/voice/id`, `POST /enroll`, `POST /verify`, `PUT /strictness`, `DELETE`.
 - Deviation from section 3: `/transcribe` does not get `verify=1` yet, because `router.py` has uncommitted voice work; V6 adds it (the function `speaker.verify` is ready). The listener can call `/api/voice/id/verify` meanwhile.
 - Real check through the API with two different voices: owner 0.83 (2.2 s turn) and 0.72 (0.8 s turn); another voice 0.36 and 0.27; about 10–27 ms per turn on CPU.
+
+### V5–V8 (done)
+
+- V5 `frontend/js/features/voiceid.js`: enrolment dialog (five phrases, meter, test, strictness, delete), commit acacf31.
+- V6 `backend/features/voice/gate.py` + `verify=1` on `POST /api/voice`: another voice gets no transcription; a short turn is read and marked short. `frontend/js/features/voicegate.js`: match reads, short reads only within 8 s of your last matched turn, standby wake needs a match, no short wake. The `listener.js` / `live.js` wiring is in the working tree with the other voice work (those files are not committed yet).
+- V7: last ten checks per user in memory (`GET /api/voice/id/recent`), and a strictness suggestion after three tests in the dialog.
+- V8: `agentforge voice status | enroll | test | strictness | recent | delete`; LiveKit rooms are owner-only by participant identity (the worker listens to the first `user-...` participant only), no voiceprint there.
+
+### V9 – benchmark (done)
+
+`python scripts/voiceid_bench.py --voice en_US-libritts_r-medium.onnx` (needs piper-tts and the speaker model). 40 synthetic people (random LibriTTS-R voices), each enrolled on 5 clips, tested with 3 other sentences cut to 0.8 / 1.5 / 3 s, with 4 other people as impostors per person, through the same `speaker.verify()` the server uses.
+
+| clip | level (needs) | own voice rejected | other voice accepted | genuine trials | impostor trials |
+|---|---|---|---|---|---|
+| 0.8 s | strict (0.7) | 10.0% | 0.0% | 120 | 480 |
+| 0.8 s | normal (0.6) | 0.0% | 3.5% | 120 | 480 |
+| 0.8 s | relaxed (0.5) | 0.0% | 13.1% | 120 | 480 |
+| 1.5 s | strict (0.7) | 0.0% | 1.2% | 120 | 480 |
+| 1.5 s | normal (0.6) | 0.0% | 8.8% | 120 | 480 |
+| 1.5 s | relaxed (0.5) | 0.0% | 21.5% | 120 | 480 |
+| 3 s | strict (0.7) | 0.0% | 2.3% | 120 | 480 |
+| 3 s | normal (0.6) | 0.0% | 10.4% | 120 | 480 |
+| 3 s | relaxed (0.5) | 0.0% | 24.6% | 120 | 480 |
+| 1.5 s at 20 dB | strict (0.7) | 11.7% | 0.2% | 120 | 480 |
+| 1.5 s at 20 dB | normal (0.6) | 0.0% | 1.9% | 120 | 480 |
+| 1.5 s at 20 dB | relaxed (0.5) | 0.0% | 10.0% | 120 | 480 |
+| 1.5 s at 10 dB | strict (0.7) | 62.5% | 0.0% | 120 | 480 |
+| 1.5 s at 10 dB | normal (0.6) | 9.2% | 1.0% | 120 | 480 |
+| 1.5 s at 10 dB | relaxed (0.5) | 0.8% | 7.1% | 120 | 480 |
+
+Where the bar could sit (own voice rejected / other voice accepted):
+
+| clip | 0.45 | 0.50 | 0.55 | 0.60 | 0.65 | 0.70 | 0.75 |
+|---|---|---|---|---|---|---|---|
+| 0.8 s | 0% / 24.0% | 0% / 13.1% | 0% / 8.5% | 0% / 3.5% | 2% / 1.0% | 10% / 0.0% | 46% / 0.0% |
+| 1.5 s | 0% / 32.5% | 0% / 21.5% | 0% / 14.0% | 0% / 8.8% | 0% / 5.4% | 0% / 1.2% | 0% / 0.4% |
+| 3 s | 0% / 38.3% | 0% / 24.6% | 0% / 16.0% | 0% / 10.4% | 0% / 6.2% | 0% / 2.3% | 0% / 0.8% |
+| 1.5 s at 20 dB | 0% / 16.5% | 0% / 10.0% | 0% / 5.4% | 0% / 1.9% | 2% / 0.2% | 12% / 0.2% | 41% / 0.0% |
+| 1.5 s at 10 dB | 1% / 12.7% | 1% / 7.1% | 4% / 2.7% | 9% / 1.0% | 34% / 0.0% | 62% / 0.0% | 92% / 0.0% |
+
+Latency per spoken turn (one check, CPU): median 15 ms, p95 33 ms, over 3000 turns.
+
+What it says:
+
+- Latency is not a problem: a check takes about 15 ms (p95 33 ms) on CPU.
+- Quiet-room speech: at **normal (0.60)** your own voice is never rejected on 0.8–3 s clips, and 4–10 % of other voices get through. At **strict (0.70)** that falls to 0–2 % but a short wake phrase (0.8 s) loses 10 % of your own turns and noise at 20 dB loses 12 %.
+- Noise is the real enemy: at 10 dB, strict rejects 62 % of your own turns, normal 9 %, relaxed 1 %.
+- Longer clips do not help against other voices here (they score a little higher too). Equal-error is near 0.65–0.70 for clean speech.
+- Other voices that get through at normal are mostly synthetic voices that sound alike; real people are usually further apart than LibriTTS-R voices, but this is not measured. Treat the false-accept column as a pessimistic figure and check on real voices with the Test step.
+- Voice ID is a convenience filter, not security: a recording of you replayed near the microphone will pass.
 
 ## Sources
 - SpeechBrain ECAPA-TDNN speaker verification: https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb

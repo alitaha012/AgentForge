@@ -5430,11 +5430,11 @@ def test_voice_id():
 
     # --- the decision rule, with no model involved
     d = speaker.decide
-    check("a score above the threshold is a match", d(0.60)["band"], "match")
-    check("just under it is 'uncertain', not a match", (d(0.50)["band"], d(0.50)["match"]), ("uncertain", False))
+    check("a score above the threshold is a match", d(0.65)["band"], "match")
+    check("just under it is 'uncertain', not a match", (d(0.55)["band"], d(0.55)["match"]), ("uncertain", False))
     check("far under it is someone else", d(0.30)["band"], "other")
-    check("strict asks for more", d(0.60, "strict")["band"], "uncertain")
-    check("relaxed asks for less", d(0.46, "relaxed")["band"], "match")
+    check("strict asks for more", d(0.65, "strict")["band"], "uncertain")
+    check("relaxed asks for less", d(0.51, "relaxed")["band"], "match")
     check("an unknown level falls back to normal", speaker.threshold("nonsense"), speaker.THRESHOLDS["normal"])
     prev_env = os.environ.pop("AGENTFORGE_SPEAKER_THRESHOLD", None)
     os.environ["AGENTFORGE_SPEAKER_THRESHOLD"] = "0.7"

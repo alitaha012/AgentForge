@@ -40,7 +40,9 @@ CLIP_LEVEL = 0.985           # samples at or above this count as clipped
 # Scores from the benchmark in docs/VOICE-ID-PLAN.md (40 synthetic English
 # speakers, clean and noisy). One person's microphone can differ, which is why
 # the level is a setting and not a constant.
-THRESHOLDS = {"strict": 0.65, "normal": 0.55, "relaxed": 0.45}
+# Set from scripts/voiceid_bench.py (see docs/VOICE-ID-PLAN.md, V9): below 0.60
+# other voices start to get through; above 0.70 your own voice is lost in noise.
+THRESHOLDS = {"strict": 0.70, "normal": 0.60, "relaxed": 0.50}
 UNCERTAIN_BAND = 0.08        # just under the threshold: "not sure it was you"
 DEFAULT_LEVEL = "normal"
 
