@@ -15,6 +15,7 @@ const CAM = {
   video: null,         // the <video> showing the stream (read by later steps)
   deviceId: "",        // the chosen camera, this page session only
   showPreview: true,
+  status: "",          // what the detector is doing (set by cuesdetect.js)
   root: null, opener: null, pill: null, panel: null,
   listeners: [],
 };
@@ -128,6 +129,7 @@ async function camStart() {
 
 // Stop every track so the camera light and the browser indicator go out.
 function camStop(note) {
+  CAM.status = "";
   camReleaseStream();
   CAM.state = "off";
   CAM.error = note || "";
@@ -230,7 +232,7 @@ function camRender() {
   p.dataset.state = CAM.state;
   if (live) {
     p.append(camH("span", "cam-dot"));
-    p.append(camH("span", "cam-text", CAM.state === "asking" ? "Waiting for the camera…" : "Camera on · only notes are shared"));
+    p.append(camH("span", "cam-text", CAM.state === "asking" ? "Waiting for the camera…" : "Camera on · only notes are shared" + (CAM.status ? " · " + CAM.status : "")));
     if (CAM.state === "on") {
       const pv = camH("button", "cam-stop", CAM.showPreview ? "Hide preview" : "Show preview"); pv.type = "button";
       pv.setAttribute("aria-pressed", String(CAM.showPreview));

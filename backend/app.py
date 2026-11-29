@@ -30,6 +30,7 @@ from .features.teams.router import router as teams_router
 from .features.teams.webhook_router import router as webhook_router
 from .features.voice.router import router as voice_router
 from .features.voice.id_router import router as voice_id_router
+from .features.vision.router import router as vision_router
 from .features.workspace.router import router as workspace_router
 from .security import headers
 
@@ -104,7 +105,7 @@ def create_app() -> FastAPI:
 
     for r in (auth_router, system_router, admin_router, interview_router,
               teams_router, agents_router, webhook_router, runs_router,
-              workspace_router, voice_router, voice_id_router, mcp_router, memory_router,
+              workspace_router, voice_router, voice_id_router, vision_router, mcp_router, memory_router,
               knowledge_router, audit_router, models_router, channels_router, livekit_router,
               messenger_hook_router, messenger_router, builder_bot_router):
         app.include_router(r)

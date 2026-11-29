@@ -5142,6 +5142,81 @@ def test_knowledge_base():
            DB.execute("SELECT COUNT(*) c FROM kb_chunks WHERE team_id=?", (tid,)).fetchone()["c"], n_before > 0), (0, 0, True))
 
 
+def test_vision_models():
+    section("24a. Camera models (downloaded once, served to the signed-in page)")
+    import os as _os
+    import tempfile as _tf
+    import time as _time
+    from fastapi.testclient import TestClient
+    from backend.features.vision import models
+    import backend.app as app_module
+
+    src = Path(_tf.mkdtemp(prefix="vis-src-"))
+    dst = Path(_tf.mkdtemp(prefix="vis-dst-"))
+    for rel, floor in models.MODELS.values():
+        f = src / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"\x01" * (floor + 1000))
+    old = {k: _os.environ.get(k) for k in ("AGENTFORGE_VISION_BASE", "AGENTFORGE_VISION_MODEL_DIR")}
+    _os.environ["AGENTFORGE_VISION_BASE"] = src.as_uri()
+    _os.environ["AGENTFORGE_VISION_MODEL_DIR"] = str(dst)
+    try:
+        check("the models are the face and the body landmarkers", sorted(models.MODELS), ["face_landmarker.task", "pose_landmarker_lite.task"])
+        st = models.status()
+        check("nothing is ready at first", (st["ready"], [m["ready"] for m in st["models"].values()]), (False, [False, False]))
+        st = models.prepare(wait=True)
+        check("prepare downloads both", (st["ready"], [m["error"] for m in st["models"].values()]), (True, ["", ""]))
+        check("they land in the models folder", sorted(p.name for p in dst.iterdir()), ["face_landmarker.task", "pose_landmarker_lite.task"])
+        check("no half-downloaded file is left", [p.name for p in dst.iterdir() if p.suffix == ".part"], [])
+        before = {p.name: p.stat().st_mtime_ns for p in dst.iterdir()}
+        models.prepare(wait=True)
+        check("a second prepare does not download again", {p.name: p.stat().st_mtime_ns for p in dst.iterdir()}, before)
+
+        # a cut-short download is refused, cleaned up and explained
+        for p in dst.iterdir():
+            p.unlink()
+        (src / models.MODELS["face_landmarker.task"][0]).write_bytes(b"x" * 100)
+        st = models.prepare(wait=True)
+        check("a truncated model is not accepted", (st["models"]["face_landmarker.task"]["ready"], st["ready"]), (False, False))
+        check("the error says what to do", "internet once" in st["models"]["face_landmarker.task"]["error"] and "put it at" in st["models"]["face_landmarker.task"]["error"], True)
+        check("and no partial file stays", [p.name for p in dst.iterdir() if p.name.startswith("face")], [])
+        check("the good model still downloaded", st["models"]["pose_landmarker_lite.task"]["ready"], True)
+        (src / models.MODELS["face_landmarker.task"][0]).write_bytes(b"\x01" * (models.MODELS["face_landmarker.task"][1] + 1000))
+        check("a retry succeeds once the source is fixed", models.prepare(wait=True)["ready"], True)
+
+        # the API
+        client = TestClient(app_module.app)
+        anon = TestClient(app_module.app)
+        client.post("/api/auth/signup", json={"username": f"vis-{_time.time_ns()}", "password": "owner-strong-pw-1"})
+        check("signed-out people cannot read the status", anon.get("/api/vision/models").status_code, 401)
+        check("nor start a download", anon.post("/api/vision/models/prepare").status_code, 401)
+        check("nor fetch a model", anon.get("/api/vision/models/face_landmarker.task").status_code, 401)
+        r = client.get("/api/vision/models").json()
+        check("the status is published", (r["ready"], sorted(r["models"])), (True, ["face_landmarker.task", "pose_landmarker_lite.task"]))
+        got = client.get("/api/vision/models/pose_landmarker_lite.task")
+        check("a model is served to the signed-in page", (got.status_code, len(got.content) > 2_000_000), (200, True))
+        check("it is cached privately, never by shared caches", "private" in got.headers.get("cache-control", ""), True)
+        check("an unknown name is not found", client.get("/api/vision/models/passwd").status_code, 404)
+        check("a path trick is not found", client.get("/api/vision/models/..%2F..%2Fsecret").status_code, 404)
+        models.path("face_landmarker.task").unlink()
+        check("a model that is not downloaded says so", client.get("/api/vision/models/face_landmarker.task").status_code, 409)
+        r = client.post("/api/vision/models/prepare").json()
+        check("prepare through the API starts the download", "models" in r, True)
+        for _ in range(100):
+            if models.ready("face_landmarker.task"):
+                break
+            _time.sleep(0.05)
+        check("and it finishes", models.ready("face_landmarker.task"), True)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v
+        shutil.rmtree(src, ignore_errors=True)
+        shutil.rmtree(dst, ignore_errors=True)
+
+
 def test_voice_cli():
     section("23j. Voice ID from the command line")
     import json as _json
@@ -7996,6 +8071,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_voice_id()
     test_livekit()
     test_voice_cli()
+    test_vision_models()
     test_replay_compare_memory()
     test_knowledge_base()
     test_run_limits()
