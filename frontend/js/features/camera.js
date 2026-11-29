@@ -1,0 +1,191 @@
+// Camera awareness, step C1: consent, the on/off switch and the live indicator.
+// The plan is in the project doc "camera-awareness-plan". Rules this file keeps:
+//   - off by default, and off again after a reload (consent is per session);
+//   - nothing opens the camera until the person agrees in our own dialog;
+//   - while it is on, a visible pill says so and has a Stop button;
+//   - stopping stops every track, so the browser releases the camera;
+//   - the picture never leaves the browser (later steps send only cue text).
+// Later steps (C2+) read the stream from CAM.stream.
+
+const CAM = {
+  state: "off",        // off | asking | on | error
+  stream: null,
+  error: "",
+  agreed: false,       // consent given in this page session
+  root: null, opener: null, pill: null,
+  listeners: [],
+};
+
+function camOn(fn) { CAM.listeners.push(fn); }
+function camEmit() { for (const f of CAM.listeners) { try { f(CAM.state); } catch { /* a listener must not break the switch */ } } }
+
+function camH(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// Plain-language reasons, from the browser's own error names.
+function camReason(err) {
+  const n = (err && err.name) || "";
+  if (n === "NotAllowedError" || n === "SecurityError")
+    return "The browser did not allow the camera. Click the camera icon in the address bar, allow it, then try again.";
+  if (n === "NotFoundError" || n === "OverconstrainedError")
+    return "No camera was found. Plug one in or check that another app is not using it.";
+  if (n === "NotReadableError" || n === "AbortError")
+    return "The camera is busy or not responding. Close other apps that use it, then try again.";
+  return "The camera could not be started" + (err && err.message ? ": " + err.message : ".");
+}
+
+async function camOpenStream() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const e = new Error("This browser will not give the page a camera. On Chrome that usually means the page is not on localhost or https.");
+    e.name = "NotSupported";
+    throw e;
+  }
+  return navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 } },
+  });
+}
+
+// Start only after the person agreed in this page session.
+async function camStart() {
+  if (CAM.state === "on" || CAM.state === "asking") return CAM.state === "on";
+  if (!CAM.agreed) return false;
+  CAM.state = "asking"; CAM.error = ""; camRender(); camEmit();
+  try {
+    const stream = await camOpenStream();
+    // Stopped while the browser prompt was open: release at once.
+    if (CAM.state !== "asking") { stream.getTracks().forEach(t => t.stop()); return false; }
+    CAM.stream = stream;
+    for (const t of stream.getVideoTracks()) {
+      // Unplugged, or revoked from the address bar: switch off and say so.
+      t.addEventListener("ended", () => { if (CAM.stream === stream) camStop("The camera stopped, so it is off."); });
+    }
+    CAM.state = "on";
+  } catch (err) {
+    CAM.state = "error"; CAM.error = err && err.name === "NotSupported" ? err.message : camReason(err);
+    CAM.stream = null;
+  }
+  camRender(); camEmit();
+  return CAM.state === "on";
+}
+
+// Stop every track so the camera light and the browser indicator go out.
+function camStop(note) {
+  const s = CAM.stream;
+  CAM.stream = null;
+  if (s) for (const t of s.getTracks()) { try { t.stop(); } catch { /* already ended */ } }
+  CAM.state = "off";
+  CAM.error = note || "";
+  camRender(); camEmit();
+}
+
+// Our own consent dialog comes first; the browser prompt only after "Turn on".
+function camConsent(opener) {
+  if (CAM.root) return;
+  CAM.opener = opener || document.activeElement;
+  const scrim = camH("div", "vid-scrim cam-scrim");
+  const box = camH("div", "vid");
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-labelledby", "cam-title"); box.tabIndex = -1;
+  const head = camH("div", "vid-head");
+  const h = camH("h2", "", "Let the agent see you?"); h.id = "cam-title";
+  const x = camH("button", "vid-x ghost", "×"); x.type = "button"; x.setAttribute("aria-label", "Close");
+  x.onclick = () => camCloseDialog();
+  head.append(h, x);
+  const lead = camH("p", "vid-lead",
+    "While this is on, the agent can notice how you look as you talk, such as a frown, a nod, looking away, or leaning back, together with your voice. It uses that to answer more helpfully.");
+  const facts = camH("ul", "cam-facts");
+  for (const t of [
+    "Your picture stays in this browser. Only a short text note about what was noticed is sent.",
+    "Nothing is recorded or saved.",
+    "It can be wrong. The agent treats it as a hint and may ask you instead of assuming.",
+    "It only looks at you. Do not use it on employees or students.",
+    "Turn it off any time with Stop. It is also off after you reload the page.",
+  ]) facts.append(camH("li", "", t));
+  const a = camH("div", "vid-actions");
+  const yes = camH("button", "primary", "Turn on camera"); yes.type = "button";
+  yes.onclick = async () => { CAM.agreed = true; camCloseDialog(true); await camStart(); };
+  const no = camH("button", "ghost", "Not now"); no.type = "button"; no.onclick = () => camCloseDialog();
+  a.append(yes, no);
+  box.append(head, lead, facts, a);
+  scrim.append(box);
+  scrim.addEventListener("mousedown", e => { if (e.target === scrim) camCloseDialog(); });
+  scrim.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.stopPropagation(); camCloseDialog(); return; }
+    if (e.key !== "Tab") return;
+    const f = [...box.querySelectorAll("button:not([disabled])")];
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  });
+  document.body.append(scrim);
+  CAM.root = scrim;
+  if (typeof closePop === "function") closePop();
+  yes.focus();
+}
+
+function camCloseDialog(keepFocus) {
+  if (!CAM.root) return;
+  CAM.root.remove(); CAM.root = null;
+  if (!keepFocus && CAM.opener && CAM.opener.focus) CAM.opener.focus();
+}
+
+// The indicator pill: always visible while the camera is on or starting.
+function camRender() {
+  let p = CAM.pill;
+  const live = CAM.state === "on" || CAM.state === "asking";
+  const msg = CAM.state === "error" || (CAM.state === "off" && CAM.error);
+  if (!live && !msg) { if (p) { p.remove(); CAM.pill = null; } camMenuLabel(); return; }
+  if (!p) {
+    p = camH("div", "cam-pill"); p.id = "cam-pill";
+    p.setAttribute("role", "status"); p.setAttribute("aria-live", "polite");
+    document.body.append(p); CAM.pill = p;
+  }
+  p.replaceChildren();
+  p.dataset.state = CAM.state;
+  if (live) {
+    p.append(camH("span", "cam-dot"));
+    p.append(camH("span", "cam-text", CAM.state === "asking" ? "Waiting for the camera…" : "Camera on · only notes are shared"));
+    const stop = camH("button", "cam-stop", "Stop"); stop.type = "button"; stop.onclick = () => camStop();
+    p.append(stop);
+  } else {
+    p.append(camH("span", "cam-text", CAM.error));
+    const ok = camH("button", "cam-stop", "OK"); ok.type = "button";
+    ok.onclick = () => { CAM.error = ""; if (CAM.state === "error") CAM.state = "off"; camRender(); };
+    p.append(ok);
+  }
+  camMenuLabel();
+}
+
+function camMenuLabel() {
+  const b = document.getElementById("acct-camera");
+  if (!b) return;
+  const on = CAM.state === "on" || CAM.state === "asking";
+  b.textContent = on ? "Camera on · turn off" : "Camera awareness…";
+  b.setAttribute("aria-pressed", String(on));
+}
+
+function camToggle(opener) {
+  if (CAM.state === "on" || CAM.state === "asking") { camStop(); return; }
+  if (CAM.state === "error") { CAM.state = "off"; CAM.error = ""; }
+  if (CAM.agreed) { camStart(); return; }
+  camConsent(opener);
+}
+
+// Release the camera when the page goes away or the person signs out.
+window.addEventListener("pagehide", () => { if (CAM.stream) camStop(); });
+
+// A row in the account menu switches it.
+(function camMount() {
+  const anchor = document.getElementById("acct-voiceid") || document.getElementById("acct-add");
+  if (!anchor || document.getElementById("acct-camera")) return;
+  const b = camH("button", "row", "Camera awareness…");
+  b.type = "button"; b.id = "acct-camera"; b.setAttribute("role", "menuitem");
+  b.onclick = () => camToggle(document.getElementById("rail-acct"));
+  anchor.after(b);
+})();
