@@ -1,18 +1,20 @@
 /* Camera awareness: consent list and the live indicator. Only DESIGN.md tokens. */
 .cam-facts { margin: 0; padding-left: var(--s5); display: grid; gap: var(--s2); font-size: var(--t-sm); line-height: 20px; color: var(--ink-soft); }
-.cam-pill { position: fixed; left: var(--s4); bottom: var(--s4); z-index: 40; display: flex; align-items: center; gap: var(--s3);
-  max-width: min(420px, calc(100vw - var(--s6))); padding: var(--s2) var(--s3); background: var(--surface); color: var(--ink);
+.cam-dock { position: fixed; left: var(--s4); bottom: var(--s4); z-index: 40; display: grid; align-items: end; gap: var(--s2) var(--s3);
+  grid-template-columns: auto auto; grid-template-areas: "panel cues" "pill pill"; max-width: calc(100vw - var(--s6)); }
+.cam-pill { grid-area: pill; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
+  width: max-content; max-width: 100%; padding: var(--s2) var(--s3); background: var(--surface); color: var(--ink);
   border: 1px solid var(--rule-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); font-size: var(--t-sm); line-height: 20px; }
 .cam-pill[data-state="error"], .cam-pill[data-state="off"] { border-color: var(--fault); }
 .cam-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--fault); }
 .cam-pill[data-state="asking"] .cam-dot { background: var(--pending); }
 @media (prefers-reduced-motion: no-preference) { .cam-pill[data-state="on"] .cam-dot { animation: cam-pulse 2s ease-in-out infinite; } }
 @keyframes cam-pulse { 50% { opacity: .45; } }
-.cam-text { flex: 1; min-width: 0; }
+.cam-text { flex: 1 1 200px; min-width: 0; }
 .cam-stop { flex: none; min-height: 32px; padding: 0 var(--s3); border-radius: var(--r-sm); font-size: var(--t-sm); cursor: pointer; }
 .cam-pill button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 640px) { .cam-stop { min-height: 44px; } .cam-pill { left: var(--s3); right: var(--s3); bottom: var(--s3); max-width: none; } }
-.cam-panel { position: fixed; left: var(--s4); bottom: calc(var(--s4) + 56px); z-index: 40; display: grid; gap: var(--s2); width: 240px; padding: var(--s2);
+@media (max-width: 640px) { .cam-stop { min-height: 44px; } .cam-dock { left: var(--s3); right: var(--s3); bottom: var(--s3); grid-template-columns: 1fr; grid-template-areas: "cues" "panel" "pill"; } .cam-pill { width: auto; } }
+.cam-panel { grid-area: panel; display: grid; gap: var(--s2); width: 240px; padding: var(--s2);
   background: var(--surface); border: 1px solid var(--rule-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); }
 .cam-video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--sunk); border-radius: var(--r-sm); transform: scaleX(-1); }
 .cam-pick { display: grid; gap: var(--s1); font-size: var(--t-xs); line-height: 16px; color: var(--muted); }
@@ -22,4 +24,19 @@
 .cam-collapsed { padding: 0; border: 0; box-shadow: none; background: none; width: 0; height: 0; overflow: visible; }
 .cam-collapsed .cam-video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .cam-collapsed .cam-pick { display: none; }
-@media (max-width: 640px) { .cam-panel { left: var(--s3); bottom: calc(var(--s3) + 96px); width: 160px; } .cam-pick select { min-height: 44px; } }
+@media (max-width: 640px) { .cam-panel { width: 160px; } .cam-pick select { min-height: 44px; } }
+/* Live cue test panel */
+.cam-cues { grid-area: cues; display: grid; gap: var(--s1);
+  width: 300px; max-height: calc(100vh - 220px); overflow: auto; padding: var(--s3); background: var(--surface); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); }
+.cam-cues-head { margin: 0; font-size: var(--t-sm); font-weight: 600; line-height: 20px; }
+.cam-cues-note { margin: 0 0 var(--s2); font-size: var(--t-xs); line-height: 16px; color: var(--muted); }
+.cam-cue { display: grid; grid-template-columns: 1fr 72px 56px; align-items: center; gap: var(--s2); font-size: var(--t-xs); line-height: 16px; }
+.cam-cue-name { min-width: 0; color: var(--ink-soft); }
+.cam-cue-bar { height: 6px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
+.cam-cue-bar span { display: block; height: 100%; background: var(--ember); transform-origin: left; transform: scaleX(var(--lv, 0)); }
+.cam-cue[data-level="unknown"] .cam-cue-name, .cam-cue[data-level="unknown"] .cam-cue-level { color: var(--muted); }
+.cam-cue[data-level="strong"] .cam-cue-bar span, .cam-cue[data-level="medium"] .cam-cue-bar span { background: var(--accent); }
+.cam-cue-level { text-align: right; color: var(--ink-soft); }
+@media (prefers-reduced-motion: no-preference) { .cam-cue-bar span { transition: transform var(--d-fast) var(--ease-out); } }
+@media (max-width: 640px) { .cam-cues { width: auto; max-height: 36vh; } }

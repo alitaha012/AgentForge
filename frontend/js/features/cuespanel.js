@@ -1,0 +1,61 @@
+// Camera awareness C4: a small live panel that shows every cue as it is read,
+// so the cut-off numbers can be checked against a real face. Off by default;
+// the pill has a "Show cues" button while the camera is on. Shows words and
+// bars only. No picture, no history, nothing is sent anywhere.
+
+const CUEP = { open: false, el: null, rows: {}, head: null };
+
+const CUE_LABELS = {
+  smile: "Smile", frown: "Mouth turned down", brow_furrow: "Brows drawn together", brow_raise: "Brows raised",
+  eyes_heavy: "Eyes heavy or closing", looking_away: "Looking away", looking_down: "Looking down", head_tilt: "Head tilted",
+  head_nod: "Nodding", head_shake: "Shaking head", lean_in: "Leaning in", lean_back: "Leaning back",
+  slump: "Slumped", hand_to_face: "Hand near face", fidget: "Fidgeting",
+};
+
+function cuesPillButton() {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "cam-stop";
+  b.textContent = CUEP.open ? "Hide cues" : "Show cues";
+  b.setAttribute("aria-pressed", String(CUEP.open));
+  b.onclick = () => { CUEP.open = !CUEP.open; cuesPanelRender(); if (typeof camRender === "function") camRender(); };
+  return b;
+}
+
+function cuesPanelRender() {
+  const on = CUEP.open && typeof CAM !== "undefined" && CAM.state === "on";
+  if (!on) { if (CUEP.el) { CUEP.el.remove(); CUEP.el = null; CUEP.rows = {}; if (typeof camDockTidy === "function") camDockTidy(); } return; }
+  if (CUEP.el) return;
+  const el = document.createElement("div");
+  el.className = "cam-cues"; el.setAttribute("role", "group"); el.setAttribute("aria-label", "Live camera cues");
+  const head = document.createElement("p"); head.className = "cam-cues-head"; head.textContent = "Looking for a face…";
+  const note = document.createElement("p"); note.className = "cam-cues-note";
+  note.textContent = "Test view. These numbers are first estimates and are only a hint about what the body is doing.";
+  el.append(head, note);
+  for (const n of CUE_NAMES) {
+    const row = document.createElement("div"); row.className = "cam-cue";
+    const name = document.createElement("span"); name.className = "cam-cue-name"; name.textContent = CUE_LABELS[n] || n;
+    const bar = document.createElement("span"); bar.className = "cam-cue-bar"; bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("span"); bar.append(fill);
+    const lvl = document.createElement("span"); lvl.className = "cam-cue-level"; lvl.textContent = "–";
+    row.append(name, bar, lvl); el.append(row);
+    CUEP.rows[n] = { row, fill, lvl };
+  }
+  (typeof camDock === "function" ? camDock() : document.body).append(el);
+  CUEP.el = el; CUEP.head = head;
+  if (typeof cuesSnapshot === "function" && cuesSnapshot()) cuesPanelUpdate(cuesSnapshot());
+}
+
+function cuesPanelUpdate(snap) {
+  if (!CUEP.el) return;
+  CUEP.head.textContent = !snap.present ? "No face in view"
+    : "Face found" + (snap.provisional ? " · body cues compared with the last minute" : "") + " · blinks " + snap.blinkPerMin + "/min";
+  for (const n of CUE_NAMES) {
+    const r = CUEP.rows[n], c = snap.cues[n];
+    r.fill.style.setProperty("--lv", c ? String(c.v) : "0");
+    r.lvl.textContent = c ? c.level : "–";
+    r.row.dataset.level = c ? c.level : "unknown";
+  }
+}
+
+if (typeof cuesOn === "function") cuesOn(cuesPanelUpdate);
+if (typeof camOn === "function") camOn(() => cuesPanelRender());

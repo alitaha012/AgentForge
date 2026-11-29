@@ -23,6 +23,18 @@ const CAM = {
 function camOn(fn) { CAM.listeners.push(fn); }
 function camEmit() { for (const f of CAM.listeners) { try { f(CAM.state); } catch { /* a listener must not break the switch */ } } }
 
+// One fixed corner holding the preview, the cue panel and the indicator, so they
+// stack instead of covering each other.
+function camDock() {
+  let d = document.getElementById("cam-dock");
+  if (!d) { d = document.createElement("div"); d.id = "cam-dock"; d.className = "cam-dock"; document.body.append(d); }
+  return d;
+}
+function camDockTidy() {
+  const d = document.getElementById("cam-dock");
+  if (d && !d.children.length) d.remove();
+}
+
 function camH(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -194,11 +206,11 @@ function camCloseDialog(keepFocus) {
 // so the later steps still get frames.
 async function camPanel() {
   if (CAM.state !== "on" || !CAM.video) {
-    if (CAM.panel) { CAM.panel.remove(); CAM.panel = null; }
+    if (CAM.panel) { CAM.panel.remove(); CAM.panel = null; camDockTidy(); }
     return;
   }
   let panel = CAM.panel;
-  if (!panel) { panel = camH("div", "cam-panel"); CAM.panel = panel; document.body.append(panel); }
+  if (!panel) { panel = camH("div", "cam-panel"); CAM.panel = panel; camDock().append(panel); }
   panel.className = "cam-panel" + (CAM.showPreview ? "" : " cam-collapsed");
   if (CAM.video.parentNode !== panel) panel.prepend(CAM.video);
   const devs = await camDevices();
@@ -222,11 +234,11 @@ function camRender() {
   const live = CAM.state === "on" || CAM.state === "asking";
   const msg = CAM.state === "error" || (CAM.state === "off" && CAM.error);
   camPanel();
-  if (!live && !msg) { if (p) { p.remove(); CAM.pill = null; } camMenuLabel(); return; }
+  if (!live && !msg) { if (p) { p.remove(); CAM.pill = null; camDockTidy(); } camMenuLabel(); return; }
   if (!p) {
     p = camH("div", "cam-pill"); p.id = "cam-pill";
     p.setAttribute("role", "status"); p.setAttribute("aria-live", "polite");
-    document.body.append(p); CAM.pill = p;
+    camDock().append(p); CAM.pill = p;
   }
   p.replaceChildren();
   p.dataset.state = CAM.state;
@@ -238,6 +250,7 @@ function camRender() {
       pv.setAttribute("aria-pressed", String(CAM.showPreview));
       pv.onclick = () => { CAM.showPreview = !CAM.showPreview; camRender(); };
       p.append(pv);
+      if (typeof cuesPillButton === "function") p.append(cuesPillButton());
     }
     const stop = camH("button", "cam-stop", "Stop"); stop.type = "button"; stop.onclick = () => camStop();
     p.append(stop);
