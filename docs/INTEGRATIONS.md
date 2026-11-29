@@ -90,7 +90,7 @@ microphone --> whisper only runs if the voice matches yours --> builder
 1. `pip install -r requirements/voice.txt` (adds `sherpa-onnx`; the speech package `faster-whisper` is in the same file).
 2. Restart the server. The first Voice ID use downloads the speaker model (about 40 MB, NeMo TitaNet-small) into `voices/speaker/`; after that it is local. To use your own copy set `AGENTFORGE_SPEAKER_MODEL` (file) or `AGENTFORGE_SPEAKER_MODEL_DIR` (folder).
 
-**Teach it your voice:** account menu, then *Voice ID…*. Read five short phrases (three are enough, five or more work better). *Test my voice* shows whether a sentence would be accepted and the match score. After three tests it suggests the strictest level your own voice clears. From a terminal: `agentforge voice enroll clip1.wav clip2.wav clip3.wav`, then `agentforge voice status`.
+**Teach it your voice:** account menu, then *Voice ID…*. Read ten short phrases (six are enough, ten work best). *Test my voice* shows whether a sentence would be accepted and the match score. After three tests it suggests the strictest level your own voice clears. From a terminal: `agentforge voice enroll clip1.wav ... clip6.wav`, then `agentforge voice status`.
 
 **How it behaves once a voice is saved**
 
@@ -112,7 +112,7 @@ Use Strict in a quiet room where you want to be sure, Relaxed in a noisy one. Th
 
 **Privacy**
 
-- Only a list of numbers (a voiceprint, 192 values per sample, at most 12 samples) is stored, in the AgentForge database. Recordings are measured and thrown away; nothing is kept as audio.
+- Only a list of numbers (a voiceprint, 192 values per sample, at most 20 samples) is stored, in the AgentForge database. Recordings are measured and thrown away; nothing is kept as audio.
 - The voiceprint and the recent scores are never sent to a model provider and the API never returns the numbers, only counts and scores.
 - *Delete my voice* (or `agentforge voice delete`) removes the voiceprint and the recent scores.
 - The speaker model's licence has not been checked for redistribution; it is downloaded by your own machine and is not part of the repository.

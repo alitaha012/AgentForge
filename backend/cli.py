@@ -1280,7 +1280,7 @@ def voice_status(ctx: click.Context) -> None:
 @click.pass_context
 def voice_enroll(ctx: click.Context, clips) -> None:
     """Add recordings of you speaking (2 to 9 seconds each, wav, mp3, m4a or
-    webm). Three are needed, five or more work best."""
+    webm). Six are needed, ten work best."""
     api = _api(ctx)
     results, last = [], {}
     for c in clips:

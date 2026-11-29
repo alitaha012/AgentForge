@@ -1,16 +1,41 @@
 // Voice ID: teach the builder your voice so it answers only you.
-// A dialog opened from the account menu: record five short phrases, test it,
+// A dialog opened from the account menu: record ten short phrases, test it,
 // pick how strict it is, or delete it. Only the server-side voiceprint (numbers)
 // is kept, never the recordings. The engine and thresholds are in
 // backend/features/voice/speaker.py; the plan is docs/VOICE-ID-PLAN.md.
 
+// Ten phrases, each asked a little differently (closer, softer, faster, as a
+// question) so the voiceprint covers how you really sound, not one read-out.
+// The wake word is spoken inside a sentence because a clip needs 1.2 s.
+function vidWake() {
+  const w = (typeof liveWakePhrase !== "undefined" && liveWakePhrase) || "let start build";
+  return w[0].toUpperCase() + w.slice(1);
+}
 const VID_PHRASES = [
   "Hey builder, open the dashboard and show me the running tasks.",
   "Please ask the team to prepare a short plan for tomorrow.",
   "I would like a summary of the latest report, please.",
   "Can you check what is still waiting for my approval?",
   "Stop there for now, and thanks for your help today.",
+  () => vidWake() + ", and make a new team for me.",
+  "Show me what the team finished this morning.",
+  "What is the status of the research task?",
+  "Add a writer to the team, and keep the reply short.",
+  "Thank you, that is all I needed for now.",
 ];
+const VID_TIPS = [
+  "Your normal voice, about an arm's length from the microphone.",
+  "Your normal voice.",
+  "A little quieter, as if it were late in the evening.",
+  "Say it as a question.",
+  "Your normal voice.",
+  "This is your wake word. Say it the way you will say it for real.",
+  "A little faster.",
+  "Lean back a little, so you are farther from the microphone.",
+  "Move a little closer to the microphone.",
+  "Relaxed, as if you were tired.",
+];
+function vidPhrase(i) { const p = VID_PHRASES[i]; return typeof p === "function" ? p() : p; }
 const VID_MAX_MS = 9000;
 const VID_LEVEL_HELP = {
   strict: "Fewer mistakes about who is speaking. You may need to repeat yourself in a noisy room.",
@@ -208,22 +233,22 @@ function vidEnroll(box, st) {
     li.setAttribute("aria-label", `Phrase ${i + 1} of ${n}${i < have ? ", saved" : ""}`);
     dots.append(li);
   });
-  box.append(vidH("p", "vid-step", `Phrase ${step + 1} of ${n}. Read it aloud in your normal voice.`), dots);
-  box.append(vidH("blockquote", "vid-phrase", VID_PHRASES[step]));
+  box.append(vidH("p", "vid-step", `Phrase ${step + 1} of ${n}. Read it aloud.`), dots);
+  box.append(vidH("blockquote", "vid-phrase", vidPhrase(step)), vidH("p", "vid-hint", VID_TIPS[step] || ""));
   box.append(vidRecordRow("Record", async (blob) => {
     const r = await (await api("/api/voice/id/enroll", { method: "POST", body: vidForm(blob) })).json();
     VID.st = r;
     if (!r.ok) { VID.note = r.reason; return; }
     VID.note = "Saved.";
-    if (VID.step < n - 1) VID.step += 1;
+    VID.step = (VID.step + 1) % n;
     if (r.samples >= r.target) { VID.mode = "ready"; VID.note = "Your voice is saved. Try it below."; }
   }));
-  if (have >= (st.needed || 3)) {
+  if (have >= (st.needed || 6)) {
     const a = vidH("div", "vid-actions");
     a.append(vidBtn("Done for now", "ghost", () => { VID.mode = "ready"; VID.note = ""; vidRender(); }));
     box.append(a);
   } else {
-    box.append(vidH("p", "vid-hint", `Record at least ${st.needed || 3} phrases. Five works best.`));
+    box.append(vidH("p", "vid-hint", `Record at least ${st.needed || 6} phrases. Ten works best, because it learns how you sound in different moods and distances.`));
   }
 }
 
@@ -314,7 +339,7 @@ function vidReady(box, st) {
   }
 
   const a = vidH("div", "vid-actions");
-  a.append(vidBtn("Add more samples", "ghost", () => { VID.mode = "enroll"; VID.step = Math.min(st.samples, VID_PHRASES.length - 1); VID.note = ""; vidRender(); }));
+  a.append(vidBtn("Add more samples", "ghost", () => { VID.mode = "enroll"; VID.step = st.samples % VID_PHRASES.length; VID.note = ""; vidRender(); }));
   if (!VID.confirm) {
     a.append(vidBtn("Delete my voice", "ghost vid-danger", () => { VID.confirm = true; vidRender(); }));
   } else {

@@ -41,6 +41,31 @@ def create_app() -> FastAPI:
     app = FastAPI(title="AgentForge", version="0.3")
 
     @app.on_event("startup")
+    def _warm_models() -> None:
+        # The first model call after a start loads the model, and a local one
+        # can take a minute. Do that now, in the background, so the first
+        # message you send or say is not the one that pays for it.
+        import os
+        import threading
+        if os.getenv("AGENTFORGE_WARM_MODELS", "1") != "1":
+            return
+
+        def go() -> None:
+            try:
+                from .container import RUNTIME
+                if getattr(RUNTIME, "name", "") != "mock":
+                    RUNTIME.probe()
+            except Exception:
+                pass
+            try:
+                from .features.voice import speaker
+                if speaker.available() and speaker.model_ready():
+                    speaker.warm()
+            except Exception:
+                pass
+        threading.Thread(target=go, name="warm-models", daemon=True).start()
+
+    @app.on_event("startup")
     def _reconcile_runs() -> None:
         # A run still marked "running" at process start means the process
         # that was driving it is gone (crash, restart, deploy) -- without

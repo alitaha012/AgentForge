@@ -25,13 +25,13 @@ let micError = null;
 window.navigator.mediaDevices = { getUserMedia: async () => { if (micError) throw micError; return { getTracks: () => [{ stop() {} }] }; } };
 
 // a fake server
-let st = { available: true, install: "", model_ready: true, enrolled: false, samples: 0, needed: 3, target: 5, strictness: "normal", threshold: 0.55, levels: { strict: 0.65, normal: 0.55, relaxed: 0.45 } };
+let st = { available: true, install: "", model_ready: true, enrolled: false, samples: 0, needed: 6, target: 10, strictness: "normal", threshold: 0.55, levels: { strict: 0.65, normal: 0.55, relaxed: 0.45 } };
 let enrolReplies = [], verifyReply = { band: "match", match: true, score: 0.8, threshold: 0.55 }, calls = [], recentChecks = [{ at: Math.floor(Date.now() / 1000) - 5, band: "match", score: 0.81, threshold: 0.55 }, { at: Math.floor(Date.now() / 1000) - 40, band: "other", score: 0.31, threshold: 0.55 }];
 window.API = "";
 window.api = async (path, opt = {}) => {
   calls.push({ path, method: opt.method || "GET" });
   if (path === "/api/voice/id" && !opt.method) return { json: async () => st };
-  if (path === "/api/voice/id/enroll") { const r = enrolReplies.shift() || { ok: true, reason: "" }; if (r.ok) st = { ...st, samples: st.samples + 1, enrolled: st.samples + 1 >= 3 }; return { json: async () => ({ ...st, ...r }) }; }
+  if (path === "/api/voice/id/enroll") { const r = enrolReplies.shift() || { ok: true, reason: "" }; if (r.ok) st = { ...st, samples: st.samples + 1, enrolled: st.samples + 1 >= 6 }; return { json: async () => ({ ...st, ...r }) }; }
   if (path === "/api/voice/id/recent") return { json: async () => ({ checks: recentChecks }) };
   if (path === "/api/voice/id/verify") return { json: async () => verifyReply };
   if (path === "/api/voice/id/strictness") { st = { ...st, strictness: JSON.parse(opt.body).level }; return { json: async () => st }; }
@@ -49,22 +49,24 @@ check("the account menu gets a Voice ID row", window.document.getElementById("ac
 console.log("\n=== enrolment ===");
 window.document.getElementById("acct-voiceid").click(); await tick();
 check("a dialog opens, labelled", [$(".vid").getAttribute("role"), $(".vid").getAttribute("aria-modal")], ["dialog", "true"]);
-check("it starts at phrase 1 of 5", $(".vid-step").textContent.startsWith("Phrase 1 of 5"), true);
+check("it starts at phrase 1 of 10", $(".vid-step").textContent.startsWith("Phrase 1 of 10"), true);
+check("each phrase says how to say it", $$(".vid-hint")[0].textContent.length > 10, true);
 check("the phrase to read is shown", $(".vid-phrase").textContent.length > 20, true);
-check("five progress marks", $$(".vid-dots li").length, 5);
+check("ten progress marks", $$(".vid-dots li").length, 10);
 enrolReplies = [{ ok: false, reason: "That was too short (0.4s). Say the whole phrase." }];
 await clickRecord();
 check("a refused clip shows the reason", $(".vid-status").textContent, "That was too short (0.4s). Say the whole phrase.");
-check("and stays on the same phrase", $(".vid-step").textContent.startsWith("Phrase 1 of 5"), true);
+check("and stays on the same phrase", $(".vid-step").textContent.startsWith("Phrase 1 of 10"), true);
 await clickRecord();
-check("a good clip moves to the next phrase", $(".vid-step").textContent.startsWith("Phrase 2 of 5"), true);
+check("a good clip moves to the next phrase", $(".vid-step").textContent.startsWith("Phrase 2 of 10"), true);
 check("it was uploaded as a multipart form", calls.filter(c => c.path.endsWith("/enroll")).length, 2);
-check("before three samples there is no way to skip", $$(".vid-actions button").length, 0);
-await clickRecord(); await clickRecord();
-check("after three samples 'Done for now' appears", $$(".vid-actions button").map(b => b.textContent), ["Done for now"]);
-check("the dots mark saved phrases", $$(".vid-dots li.done").length, 3);
-await clickRecord(); await clickRecord();
-check("five samples finish and show the saved view", $(".vid-ok").textContent, "Your voice is saved (5 samples).");
+check("before six samples there is no way to skip", $$(".vid-actions button").length, 0);
+await clickRecord(); await clickRecord(); await clickRecord(); await clickRecord(); await clickRecord();
+check("after six samples 'Done for now' appears", $$(".vid-actions button").map(b => b.textContent), ["Done for now"]);
+check("the dots mark saved phrases", $$(".vid-dots li.done").length, 6);
+check("the wake word phrase uses the saved wake word", (() => { window.liveWakePhrase = "hey vigil"; return ev("vidPhrase(5)"); })(), "Hey vigil, and make a new team for me.");
+await clickRecord(); await clickRecord(); await clickRecord(); await clickRecord();
+check("ten samples finish and show the saved view", $(".vid-ok").textContent, "Your voice is saved (10 samples).");
 
 console.log("\n=== test, strictness, delete ===");
 await clickRecord();

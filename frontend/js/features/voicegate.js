@@ -1,13 +1,14 @@
 // Owner-only listening. When a voice is enrolled, the server checks every
 // spoken clip (see backend/features/voice/gate.py) and this file decides what
 // to do with the answer. Only the signed-in user's voice is read.
-const VG = { on: false, lastOwnerAt: 0, windowMs: 8000 };
+const VG = { on: false, loaded: false, lastOwnerAt: 0, windowMs: 8000 };
 
 async function vgLoad() {
   try {
     const st = await (await api("/api/voice/id")).json();
     VG.on = !!(st && st.available && st.enrolled);
   } catch { VG.on = false; }
+  VG.loaded = true;
   return VG.on;
 }
 
@@ -21,6 +22,14 @@ function vgDecide(sp, now, strict) {
     return { accept: true, owner: false, why: "short follow-up" };
   }
   return { accept: false, owner: false, why: sp.band === "short" ? "too short" : "other voice" };
+}
+
+// Button-press voice input (builder and teams): a deliberate press accepts a
+// short clip, but another person's voice is refused. Returns a message or "".
+function vgRefusal(out) {
+  const sp = out && out.speaker;
+  if (!sp || (sp.band !== "other" && sp.band !== "uncertain")) return "";
+  return "That did not sound like you, so it was not typed.";
 }
 
 function vgNote(now) { VG.lastOwnerAt = now; }

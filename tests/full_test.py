@@ -1454,7 +1454,7 @@ def test_voice_backend_changes():
             await t
             return out, ticks
         out, ticks = asyncio.run(go())
-        check("transcription returns its result", out, {"text": "x"})
+        check("transcription returns its result", out["text"], "x")
         check("and runs off the event loop",
               seen.get("thread") != threading.main_thread().name
               and seen.get("thread") is not None, True, str(seen))
@@ -5456,11 +5456,11 @@ def test_voice_id():
     # --- storage
     uid = f"vp-unit-{_time.time_ns()}"
     n = 0
-    for i in range(15):
+    for i in range(25):
         n = voiceprints.add_sample(uid, "m1", [float(i), 1.0, 0.0])
     check("samples are capped", n, voiceprints.MAX_SAMPLES)
     row = voiceprints.get(uid)
-    check("vectors survive packing", row["vectors"][-1], [14.0, 1.0, 0.0])
+    check("vectors survive packing", row["vectors"][-1], [24.0, 1.0, 0.0])
     check("a different model starts over", voiceprints.add_sample(uid, "m2", [1.0, 0.0]), 1)
     check("and the view never carries the vectors", "vectors" in voiceprints.view(voiceprints.get(uid)), False)
     voiceprints.delete(uid)
@@ -5495,9 +5495,9 @@ def test_voice_id():
         check("a too-short clip is refused with the reason", (r["ok"], "short" in r["reason"], r["samples"]), (False, True, 0))
         r = up(client, "/api/voice/id/enroll", wav(np.zeros(32000))).json()
         check("a silent clip is refused", (r["ok"], r["samples"]), (False, 0))
-        for i, f in enumerate((300, 302, 298)):
+        for i, f in enumerate((300, 302, 298, 301, 299, 303)):
             r = up(client, "/api/voice/id/enroll", wav(tone(f))).json()
-        check("three good clips enrol the voice", (r["ok"], r["samples"], r["enrolled"]), (True, 3, True))
+        check("six good clips enrol the voice", (r["ok"], r["samples"], r["enrolled"]), (True, 6, True))
         check("the response never contains the vectors", "vectors" in _json_text(r), False)
 
         v = up(client, "/api/voice/id/verify", wav(tone(301))).json()

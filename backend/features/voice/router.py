@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Dict
 
@@ -10,6 +13,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from ..auth.dependencies import current_user
 from ..workspace.uploads import MULTIPART, NO_MULTIPART
 from . import gate, live, service
+
+_log = logging.getLogger("agentforge.voice")
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -44,13 +49,22 @@ async def transcribe(clip: UploadFile = File(...),
         if tmp.stat().st_size == 0:
             raise HTTPException(400, "the recording was empty")
         who = None
+        check_ms = 0
         if verify == "1":
+            t0 = time.perf_counter()
             who = await asyncio.to_thread(gate.check, user["id"], str(tmp))
+            check_ms = int((time.perf_counter() - t0) * 1000)
             if not gate.readable(who):
+                _log.info("voice turn ignored (%s, score %s): check %d ms",
+                          who.get("band"), who.get("score"), check_ms)
                 return {"text": "", "language": "", "language_probability": 0.0,
-                        "seconds": 0.0, "speaker": who}
+                        "seconds": 0.0, "speaker": who, "ms": {"check": check_ms}}
         try:
+            t1 = time.perf_counter()
             out = service.transcribe(str(tmp), language or None)
+            words_ms = int((time.perf_counter() - t1) * 1000)
+            out["ms"] = {"check": check_ms, "words": words_ms}
+            _log.info("voice turn: check %d ms, words %d ms", check_ms, words_ms)
             if who is not None:
                 out["speaker"] = who
             return out

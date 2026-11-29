@@ -13,9 +13,9 @@ from typing import Any, Dict, List, Optional
 
 from ...core.db import DB, LOCK
 
-MAX_SAMPLES = 12
-MIN_SAMPLES = 3       # enough to count as enrolled
-TARGET_SAMPLES = 5    # what the enrolment screen asks for
+MAX_SAMPLES = 20
+MIN_SAMPLES = 6       # enough to count as enrolled
+TARGET_SAMPLES = 10   # what the enrolment screen asks for
 
 
 def _pack(vectors: List[List[float]]) -> bytes:
