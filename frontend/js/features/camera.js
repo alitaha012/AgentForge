@@ -12,7 +12,10 @@ const CAM = {
   stream: null,
   error: "",
   agreed: false,       // consent given in this page session
-  root: null, opener: null, pill: null,
+  video: null,         // the <video> showing the stream (read by later steps)
+  deviceId: "",        // the chosen camera, this page session only
+  showPreview: true,
+  root: null, opener: null, pill: null, panel: null,
   listeners: [],
 };
 
@@ -38,16 +41,68 @@ function camReason(err) {
   return "The camera could not be started" + (err && err.message ? ": " + err.message : ".");
 }
 
-async function camOpenStream() {
+async function camOpenStream(deviceId) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     const e = new Error("This browser will not give the page a camera. On Chrome that usually means the page is not on localhost or https.");
     e.name = "NotSupported";
     throw e;
   }
-  return navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 } },
-  });
+  const video = { width: { ideal: 640 }, height: { ideal: 480 } };
+  if (deviceId) video.deviceId = { exact: deviceId };
+  else video.facingMode = { ideal: "user" };
+  return navigator.mediaDevices.getUserMedia({ audio: false, video });
+}
+
+// The picture the later steps read. The preview is only mirrored with CSS, so
+// the pixels (and left/right expressions) stay true to the person's own face.
+function camAttach(stream) {
+  const v = camH("video", "cam-video");
+  v.muted = true; v.autoplay = true; v.setAttribute("playsinline", "");
+  v.setAttribute("aria-label", "Your camera preview");
+  v.srcObject = stream;
+  CAM.video = v;
+  const p = v.play && v.play(); if (p && p.catch) p.catch(() => {});
+}
+
+async function camDevices() {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter(d => d.kind === "videoinput");
+  } catch { return []; }
+}
+
+// Switch cameras: the old one is released before the new one is asked for, so
+// two cameras are never held at once.
+async function camSwitch(deviceId) {
+  if (CAM.state !== "on" || !deviceId || deviceId === CAM.deviceId) return;
+  const prev = CAM.deviceId;
+  camReleaseStream();
+  CAM.state = "asking"; camRender(); camEmit();
+  try {
+    const stream = await camOpenStream(deviceId);
+    if (CAM.state !== "asking") { stream.getTracks().forEach(t => t.stop()); return; }
+    camHold(stream); CAM.deviceId = deviceId; CAM.state = "on";
+  } catch (err) {
+    CAM.state = "error"; CAM.error = camReason(err) + " Choose another camera or turn it on again.";
+    CAM.deviceId = prev;
+  }
+  camRender(); camEmit();
+}
+
+function camHold(stream) {
+  CAM.stream = stream;
+  camAttach(stream);
+  for (const t of stream.getVideoTracks()) {
+    // Unplugged, or revoked from the address bar: switch off and say so.
+    t.addEventListener("ended", () => { if (CAM.stream === stream) camStop("The camera stopped, so it is off."); });
+  }
+}
+
+function camReleaseStream() {
+  const s = CAM.stream;
+  CAM.stream = null;
+  if (CAM.video) { try { CAM.video.srcObject = null; } catch { /* gone */ } CAM.video = null; }
+  if (s) for (const t of s.getTracks()) { try { t.stop(); } catch { /* already ended */ } }
 }
 
 // Start only after the person agreed in this page session.
@@ -59,11 +114,9 @@ async function camStart() {
     const stream = await camOpenStream();
     // Stopped while the browser prompt was open: release at once.
     if (CAM.state !== "asking") { stream.getTracks().forEach(t => t.stop()); return false; }
-    CAM.stream = stream;
-    for (const t of stream.getVideoTracks()) {
-      // Unplugged, or revoked from the address bar: switch off and say so.
-      t.addEventListener("ended", () => { if (CAM.stream === stream) camStop("The camera stopped, so it is off."); });
-    }
+    camHold(stream);
+    const st = stream.getVideoTracks()[0];
+    CAM.deviceId = (st && st.getSettings && st.getSettings().deviceId) || CAM.deviceId;
     CAM.state = "on";
   } catch (err) {
     CAM.state = "error"; CAM.error = err && err.name === "NotSupported" ? err.message : camReason(err);
@@ -75,9 +128,7 @@ async function camStart() {
 
 // Stop every track so the camera light and the browser indicator go out.
 function camStop(note) {
-  const s = CAM.stream;
-  CAM.stream = null;
-  if (s) for (const t of s.getTracks()) { try { t.stop(); } catch { /* already ended */ } }
+  camReleaseStream();
   CAM.state = "off";
   CAM.error = note || "";
   camRender(); camEmit();
@@ -136,10 +187,39 @@ function camCloseDialog(keepFocus) {
 }
 
 // The indicator pill: always visible while the camera is on or starting.
+// The preview panel: the mirrored picture and, with more than one camera, a
+// picker. Hiding the preview keeps the picture running off-screen (1 px, clear)
+// so the later steps still get frames.
+async function camPanel() {
+  if (CAM.state !== "on" || !CAM.video) {
+    if (CAM.panel) { CAM.panel.remove(); CAM.panel = null; }
+    return;
+  }
+  let panel = CAM.panel;
+  if (!panel) { panel = camH("div", "cam-panel"); CAM.panel = panel; document.body.append(panel); }
+  panel.className = "cam-panel" + (CAM.showPreview ? "" : " cam-collapsed");
+  if (CAM.video.parentNode !== panel) panel.prepend(CAM.video);
+  const devs = await camDevices();
+  if (CAM.panel !== panel || CAM.state !== "on") return;
+  let row = panel.querySelector(".cam-pick");
+  if (devs.length < 2) { if (row) row.remove(); return; }
+  if (!row) { row = camH("label", "cam-pick"); panel.append(row); }
+  row.replaceChildren(camH("span", "", "Camera"));
+  const sel = camH("select", "");
+  devs.forEach((d, i) => {
+    const o = camH("option", "", d.label || "Camera " + (i + 1));
+    o.value = d.deviceId; if (d.deviceId === CAM.deviceId) o.selected = true;
+    sel.append(o);
+  });
+  sel.onchange = () => camSwitch(sel.value);
+  row.append(sel);
+}
+
 function camRender() {
   let p = CAM.pill;
   const live = CAM.state === "on" || CAM.state === "asking";
   const msg = CAM.state === "error" || (CAM.state === "off" && CAM.error);
+  camPanel();
   if (!live && !msg) { if (p) { p.remove(); CAM.pill = null; } camMenuLabel(); return; }
   if (!p) {
     p = camH("div", "cam-pill"); p.id = "cam-pill";
@@ -151,6 +231,12 @@ function camRender() {
   if (live) {
     p.append(camH("span", "cam-dot"));
     p.append(camH("span", "cam-text", CAM.state === "asking" ? "Waiting for the camera…" : "Camera on · only notes are shared"));
+    if (CAM.state === "on") {
+      const pv = camH("button", "cam-stop", CAM.showPreview ? "Hide preview" : "Show preview"); pv.type = "button";
+      pv.setAttribute("aria-pressed", String(CAM.showPreview));
+      pv.onclick = () => { CAM.showPreview = !CAM.showPreview; camRender(); };
+      p.append(pv);
+    }
     const stop = camH("button", "cam-stop", "Stop"); stop.type = "button"; stop.onclick = () => camStop();
     p.append(stop);
   } else {

@@ -14,17 +14,20 @@ function boot() {
   const dom = new JSDOM(`<!doctype html><button id="rail-acct">a</button><div id="acct-menu"><button id="acct-add">add</button></div>`,
     { url: "http://localhost", runScripts: "dangerously", pretendToBeVisual: true });
   const { window } = dom;
-  const w = { calls: [], tracks: [], fail: null };
+  const w = { calls: [], tracks: [], fail: null, devices: [{ kind: "videoinput", deviceId: "cam1", label: "Front camera" }] };
   window.navigator.mediaDevices = {
     getUserMedia: async (c) => {
       w.calls.push(c);
       if (w.fail) { const e = new Error("x"); e.name = w.fail; throw e; }
       const listeners = {};
-      const t = { stopped: false, stop() { this.stopped = true; }, addEventListener(n, f) { listeners[n] = f; }, end() { listeners.ended && listeners.ended(); } };
+      const id = (c.video && c.video.deviceId && c.video.deviceId.exact) || "cam1";
+      const t = { stopped: false, id, stop() { this.stopped = true; }, getSettings() { return { deviceId: id }; }, addEventListener(n, f) { listeners[n] = f; }, end() { listeners.ended && listeners.ended(); } };
       w.tracks.push(t);
       return { getTracks: () => [t], getVideoTracks: () => [t] };
     },
   };
+  window.navigator.mediaDevices.enumerateDevices = async () => w.devices;
+  window.HTMLMediaElement.prototype.play = async function () {};
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(`${ROOT}/js/features/camera.js`, "utf8") + "\nwindow.CAM = CAM; window.camToggle = camToggle; window.camStop = camStop;";
   window.document.body.appendChild(s);
@@ -147,6 +150,51 @@ console.log("\n-- stopped while the browser prompt is open");
   btn(doc, "Stop").click();
   release(); await tick();
   check("a stream that arrives after Stop is released at once", [window.CAM.state, w.tracks[0].stopped], ["off", true]);
+}
+
+console.log("\n-- C2: preview and camera picker");
+{
+  const { window, doc, w } = boot();
+  doc.getElementById("acct-camera").click(); btn(doc, "Turn on camera").click(); await tick();
+  const panel = doc.querySelector(".cam-panel");
+  check("a preview panel appears when the camera is on", !!panel, true);
+  check("it holds the video", !!panel.querySelector("video.cam-video"), true);
+  const v = window.CAM.video;
+  check("the video is muted, inline and plays the stream", [v.muted, v.hasAttribute("playsinline"), !!v.srcObject], [true, true, true]);
+  check("the video is labelled for screen readers", v.getAttribute("aria-label"), "Your camera preview");
+  check("the preview is mirrored by CSS only (the picture itself is not flipped)", fs.readFileSync(`${ROOT}/styles/camera.css`, "utf8").includes("transform: scaleX(-1)"), true);
+  check("with one camera there is no picker", panel.querySelector(".cam-pick"), null);
+  check("the chosen camera is remembered for the session", window.CAM.deviceId, "cam1");
+  btn(doc, "Hide preview").click();
+  check("Hide preview collapses the panel", doc.querySelector(".cam-panel").classList.contains("cam-collapsed"), true);
+  check("but the picture keeps running for later steps", [window.CAM.state, !!window.CAM.video, !!window.CAM.video.srcObject], ["on", true, true]);
+  check("the button now offers to show it", !!btn(doc, "Show preview"), true);
+  btn(doc, "Show preview").click();
+  check("Show preview brings it back", doc.querySelector(".cam-panel").classList.contains("cam-collapsed"), false);
+  btn(doc, "Stop").click();
+  check("Stop removes the panel and the video", [doc.querySelector(".cam-panel"), window.CAM.video], [null, null]);
+  check("and clears the video source", w.tracks[0].stopped, true);
+}
+{
+  const { window, doc, w } = boot();
+  w.devices = [{ kind: "videoinput", deviceId: "cam1", label: "Front camera" }, { kind: "videoinput", deviceId: "cam2", label: "USB camera" }, { kind: "audioinput", deviceId: "mic", label: "Mic" }];
+  doc.getElementById("acct-camera").click(); btn(doc, "Turn on camera").click(); await tick(30);
+  const sel = doc.querySelector(".cam-pick select");
+  check("two cameras show a picker", !!sel, true);
+  check("only cameras are listed, with their names", [...sel.options].map(o => o.textContent), ["Front camera", "USB camera"]);
+  check("the current one is selected", sel.value, "cam1");
+  sel.value = "cam2"; sel.dispatchEvent(new window.Event("change"));
+  check("the old camera is released before the new one is asked for", w.tracks[0].stopped, true);
+  await tick(30);
+  check("the new camera is opened with its id", w.calls[1].video.deviceId.exact, "cam2");
+  check("it is on and remembered", [window.CAM.state, window.CAM.deviceId], ["on", "cam2"]);
+  check("the picker shows the new choice", doc.querySelector(".cam-pick select").value, "cam2");
+  w.fail = "NotReadableError";
+  const sel2 = doc.querySelector(".cam-pick select"); sel2.value = "cam1"; sel2.dispatchEvent(new window.Event("change"));
+  await tick(30);
+  check("a camera that cannot be opened gives a clear message", [window.CAM.state, pill(doc).textContent.includes("busy or not responding")], ["error", true]);
+  check("and the earlier choice is kept", window.CAM.deviceId, "cam2");
+  check("nothing is left running after a failed switch", [window.CAM.stream, window.CAM.video], [null, null]);
 }
 
 console.log("\n-- the stylesheet and page wiring");

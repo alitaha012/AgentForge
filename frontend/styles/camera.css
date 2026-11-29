@@ -12,3 +12,14 @@
 .cam-stop { flex: none; min-height: 32px; padding: 0 var(--s3); border-radius: var(--r-sm); font-size: var(--t-sm); cursor: pointer; }
 .cam-pill button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 640px) { .cam-stop { min-height: 44px; } .cam-pill { left: var(--s3); right: var(--s3); bottom: var(--s3); max-width: none; } }
+.cam-panel { position: fixed; left: var(--s4); bottom: calc(var(--s4) + 56px); z-index: 40; display: grid; gap: var(--s2); width: 240px; padding: var(--s2);
+  background: var(--surface); border: 1px solid var(--rule-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); }
+.cam-video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--sunk); border-radius: var(--r-sm); transform: scaleX(-1); }
+.cam-pick { display: grid; gap: var(--s1); font-size: var(--t-xs); line-height: 16px; color: var(--muted); }
+.cam-pick select { min-height: 32px; max-width: 100%; font-size: var(--t-sm); }
+.cam-panel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Preview hidden: no box, the picture keeps running off-screen for later steps. */
+.cam-collapsed { padding: 0; border: 0; box-shadow: none; background: none; width: 0; height: 0; overflow: visible; }
+.cam-collapsed .cam-video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.cam-collapsed .cam-pick { display: none; }
+@media (max-width: 640px) { .cam-panel { left: var(--s3); bottom: calc(var(--s3) + 96px); width: 160px; } .cam-pick select { min-height: 44px; } }
