@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import ALLOW_ORIGINS, FRONTEND_DIR
@@ -33,6 +33,7 @@ from .features.voice.id_router import router as voice_id_router
 from .features.vision.router import router as vision_router
 from .features.workspace.router import router as workspace_router
 from .security import headers
+from .security import versioned
 
 INDEX = FRONTEND_DIR / "index.html"
 
@@ -108,8 +109,9 @@ def create_app() -> FastAPI:
                   name="static")
 
         @app.get("/", include_in_schema=False)
-        def index() -> FileResponse:
-            return FileResponse(str(INDEX))
+        def index() -> HTMLResponse:
+            return HTMLResponse(versioned.render(INDEX, FRONTEND_DIR),
+                                headers={"Cache-Control": "no-cache"})
 
     return app
 
