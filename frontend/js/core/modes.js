@@ -1,8 +1,10 @@
 function setMode(m) {
   mode = m;
   savePref("mode", m);
+  if (m !== "dashboard") dashStop();
+  const sideHidden = m === "admin" || m === "dashboard";
   for (const [id, name] of [["tab-build", "build"], ["tab-run", "run"],
-                            ["tab-admin", "admin"]]) {
+                            ["tab-dashboard", "dashboard"], ["tab-admin", "admin"]]) {
     const on = m === name;
     $(id).classList.toggle("on", on);
     $(id).setAttribute("aria-selected", String(on));
@@ -10,16 +12,21 @@ function setMode(m) {
   $("buildbar").style.display = m === "build" ? "flex" : "none";
   $("runbar").style.display = m === "run" ? "flex" : "none";
   $("stage").style.display = m === "build" ? "flex" : "none";
-  $("crew").style.display = m === "admin" ? "none" : "flex";
-  $("files").style.display = (m === "admin") ? "none" : "block";
+  const chatOn = m === "build" || m === "run";
+  $("composer").style.display = chatOn ? "" : "none";
+  const wake = document.querySelector(".wakebar");
+  if (wake) wake.style.display = chatOn ? "" : "none";
+  $("crew").style.display = sideHidden ? "none" : "flex";
+  $("files").style.display = sideHidden ? "none" : "block";
 
 
-  $("crew-grip").style.display = m === "admin" ? "none" : "block";
-  $("files-grip").style.display = m === "admin" ? "none" : "block";
+  $("crew-grip").style.display = sideHidden ? "none" : "block";
+  $("files-grip").style.display = sideHidden ? "none" : "block";
   $("tfilter").hidden = m !== "run";
-  if (m === "admin") { loadAdmin(); return; }
-  $("left-title").textContent = m === "build" ? "Describe the work" : "Talk to your team";
   if (typeof syncMapView === "function") syncMapView();
+  if (m === "admin") { loadAdmin(); return; }
+  if (m === "dashboard") { loadDashboard(); return; }
+  $("left-title").textContent = m === "build" ? "Describe the work" : "Talk to your team";
   $("right-title").textContent = m === "build" ? "The team" : "Live trace";
   $("input").placeholder = m === "build"
     ? "Describe the work in your own words" : "Give your team something to do";
