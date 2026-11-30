@@ -111,7 +111,15 @@ def create_app() -> FastAPI:
         app.include_router(r)
 
     if FRONTEND_DIR.is_dir():
-        app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)),
+        class _Fresh(StaticFiles):
+            # Revalidate on every load (cheap, uses the file's ETag), so a changed
+            # script or style is picked up without a hard refresh.
+            def file_response(self, *args, **kw):
+                r = super().file_response(*args, **kw)
+                r.headers["Cache-Control"] = "no-cache"
+                return r
+
+        app.mount("/static", _Fresh(directory=str(FRONTEND_DIR)),
                   name="static")
 
         @app.get("/", include_in_schema=False)
