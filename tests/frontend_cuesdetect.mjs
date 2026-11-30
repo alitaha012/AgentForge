@@ -24,6 +24,7 @@ function bootWorker(opts = {}) {
         close() { log.closed.push(name); },
         detectForVideo(bmp, ts) {
           log.detects.push({ name, ts });
+          if (name === "face" && opts.twoFaces) return { faceLandmarks: [[{ x: 0.1, y: 0.1, z: 0 }, { x: 0.2, y: 0.2, z: 0 }], [{ x: 0.3, y: 0.2, z: 0 }, { x: 0.8, y: 0.9, z: 0 }]], faceBlendshapes: [{ categories: [{ categoryName: "mouthSmileLeft", score: 0.1 }] }, { categories: [{ categoryName: "mouthSmileLeft", score: 0.9 }] }], facialTransformationMatrixes: [{ data: new Float32Array(16).fill(2) }, { data: new Float32Array(16).fill(3) }] };
           if (name === "face") return { faceLandmarks: opts.noFace ? [] : [[{ x: 0.5, y: 0.5, z: 0 }]], faceBlendshapes: [{ categories: [{ categoryName: "mouthSmileLeft", score: 0.81234 }, { categoryName: "browDownLeft", score: 0.1 }] }], facialTransformationMatrixes: [{ data: new Float32Array(16).fill(1) }] };
           return { landmarks: [Array.from({ length: 33 }, (_, i) => ({ x: i / 100, y: 0.5, z: 0.1, visibility: 0.987 }))] };
         },
@@ -44,7 +45,7 @@ function bootWorker(opts = {}) {
   check("models are fetched from our own server with the session cookie", w.log.fetches.map(f => [f[0], f[1].credentials]), [["/f", "same-origin"], ["/p", "same-origin"]]);
   check("it says ready, with the GPU if it could", w.posted[0], { type: "ready", delegate: "GPU" });
   const face = w.log.created.find(c => c.name === "face").o;
-  check("face: video mode, one face, expressions and head pose asked for", [face.runningMode, face.numFaces, face.outputFaceBlendshapes, face.outputFacialTransformationMatrixes], ["VIDEO", 1, true, true]);
+  check("face: video mode, two faces looked for (to notice a second person), expressions and head pose asked for", [face.runningMode, face.numFaces, face.outputFaceBlendshapes, face.outputFacialTransformationMatrixes], ["VIDEO", 2, true, true]);
   check("pose: video mode, one person", [w.log.created.find(c => c.name === "pose").o.runningMode, w.log.created.find(c => c.name === "pose").o.numPoses], ["VIDEO", 1]);
   let closed = 0; const bmp = { close() { closed++; } };
   await w.send({ type: "frame", bitmap: bmp, t: 500 });
@@ -75,6 +76,10 @@ function bootWorker(opts = {}) {
   await n.send({ type: "init", base: "/b/", faceUrl: "/f", poseUrl: "/p" });
   await n.send({ type: "frame", bitmap: { close() {} }, t: 10 });
   check("no face in view: zero faces and no expression numbers, body still reported", [n.posted[1].faces, n.posted[1].face, n.posted[1].pose.length], [0, null, 33]);
+  const t2 = bootWorker({ twoFaces: true });
+  await t2.send({ type: "init", base: "/b/", faceUrl: "/f", poseUrl: "/p" });
+  await t2.send({ type: "frame", bitmap: { close() {} }, t: 10 });
+  check("two faces: the larger one is used, and the count says two", [t2.posted[1].faces, t2.posted[1].face.blend, t2.posted[1].face.matrix[0]], [2, { mouthSmileLeft: 0.9 }, 3]);
   const e = bootWorker();
   await e.send({ type: "frame", bitmap: { close() {} }, t: 10 });
   check("a frame before the models are ready gets an empty answer, not a crash", [e.posted[0].type, e.posted[0].faces], ["result", 0]);

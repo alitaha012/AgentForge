@@ -29,14 +29,26 @@ async function load(base, faceUrl, poseUrl) {
     }
   };
   const f = await make(V.FaceLandmarker, faceBuf,
-    { numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+    { numFaces: 2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
   const p = await make(V.PoseLandmarker, poseBuf, { numPoses: 1 });
   face = f.o; pose = p.o; delegate = f.d === "GPU" && p.d === "GPU" ? "GPU" : "CPU";
 }
 
-function blend(r) {
+// With several faces in view, the largest one (nearest the camera) is the person.
+function biggest(faces) {
+  let best = 0, area = -1;
+  (faces || []).forEach((lm, i) => {
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (const p of lm) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+    const a = (x1 - x0) * (y1 - y0);
+    if (a > area) { area = a; best = i; }
+  });
+  return best;
+}
+
+function blend(r, i) {
   const out = {};
-  const cats = r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
+  const cats = r.faceBlendshapes && r.faceBlendshapes[i] && r.faceBlendshapes[i].categories;
   if (cats) for (const c of cats) out[c.categoryName] = Math.round(c.score * 1000) / 1000;
   return out;
 }
@@ -46,12 +58,13 @@ function run(bitmap, t) {
   const t0 = performance.now();
   const fr = face.detectForVideo(bitmap, ts);
   const pr = pose.detectForVideo(bitmap, ts);
-  const m = fr.facialTransformationMatrixes && fr.facialTransformationMatrixes[0];
+  const fi = biggest(fr.faceLandmarks);
+  const m = fr.facialTransformationMatrixes && fr.facialTransformationMatrixes[fi];
   const lm = pr.landmarks && pr.landmarks[0];
   return {
     type: "result", t: ts, ms: Math.round(performance.now() - t0),
     faces: (fr.faceLandmarks || []).length,
-    face: (fr.faceLandmarks && fr.faceLandmarks[0]) ? { blend: blend(fr), matrix: m ? Array.from(m.data) : null } : null,
+    face: (fr.faceLandmarks && fr.faceLandmarks[fi]) ? { blend: blend(fr, fi), matrix: m ? Array.from(m.data) : null } : null,
     pose: lm ? lm.map(p => [Math.round(p.x * 1e4) / 1e4, Math.round(p.y * 1e4) / 1e4, Math.round(p.z * 1e4) / 1e4, Math.round((p.visibility || 0) * 100) / 100]) : null,
   };
 }
