@@ -264,6 +264,8 @@ function camRender() {
 }
 
 function camMenuLabel() {
+  const cb = document.getElementById("cam-btn");
+  if (cb) cb.setAttribute("aria-pressed", String(CAM.state === "on" || CAM.state === "asking"));
   const b = document.getElementById("acct-camera");
   if (!b) return;
   const on = CAM.state === "on" || CAM.state === "asking";
@@ -292,15 +294,24 @@ window.addEventListener("pagehide", () => { if (CAM.stream) camStop(); });
 })();
 
 // And a button beside the microphone, so it does not have to be found in a menu.
-(function camButton() {
-  const mic = document.getElementById("mic");
-  if (!mic || document.getElementById("cam-btn")) return;
+// It is tried again when the page has finished loading, in case the form was not
+// there yet, and it follows the camera's state like the menu row does.
+function camMountButton() {
+  if (document.getElementById("cam-btn")) return true;
+  const anchor = document.getElementById("mic") || document.getElementById("send");
+  if (!anchor) return false;
   const b = document.createElement("button");
-  b.type = "button"; b.id = "cam-btn"; b.className = mic.className;
+  b.type = "button"; b.id = "cam-btn"; b.className = "mic cam-btn";
   b.title = "Camera awareness (optional, off by default)";
   b.setAttribute("aria-label", "Camera awareness"); b.setAttribute("aria-pressed", "false");
   b.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm12 3.5 6-3v9l-6-3z" fill="currentColor"/></svg>';
   b.onclick = () => camToggle(b);
-  mic.before(b);
-  camOn(() => b.setAttribute("aria-pressed", String(CAM.state === "on" || CAM.state === "asking")));
-})();
+  anchor.before(b);
+  camMenuLabel();
+  return true;
+}
+camOn(() => {
+  const b = document.getElementById("cam-btn");
+  if (b) b.setAttribute("aria-pressed", String(CAM.state === "on" || CAM.state === "asking"));
+});
+if (!camMountButton()) window.addEventListener("load", camMountButton, { once: true });

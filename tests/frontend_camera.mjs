@@ -11,7 +11,7 @@ function check(what, got, want) {
 const tick = (ms = 15) => new Promise(r => setTimeout(r, ms));
 
 function boot() {
-  const dom = new JSDOM(`<!doctype html><button id="rail-acct">a</button><div id="acct-menu"><button id="acct-add">add</button></div>`,
+  const dom = new JSDOM(`<!doctype html><form id="composer"><button id="mic" class="mic" type="button">m</button><button id="send">s</button></form><button id="rail-acct">a</button><div id="acct-menu"><button id="acct-add">add</button></div>`,
     { url: "http://localhost", runScripts: "dangerously", pretendToBeVisual: true });
   const { window } = dom;
   const w = { calls: [], tracks: [], fail: null, devices: [{ kind: "videoinput", deviceId: "cam1", label: "Front camera" }] };
@@ -46,6 +46,21 @@ console.log("\n-- default state");
   const row = doc.getElementById("acct-camera");
   check("the account menu has a camera row", row && row.textContent, "Camera awareness…");
   check("the row sits after the existing rows", doc.getElementById("acct-add").nextElementSibling.id, "acct-camera");
+}
+
+console.log("\n-- the button beside the microphone");
+{
+  const { window, doc, w } = boot();
+  const b = doc.getElementById("cam-btn");
+  check("a camera button exists", !!b, true);
+  check("it sits right before the microphone", b && b.nextElementSibling.id, "mic");
+  check("it has a name for screen readers", b && b.getAttribute("aria-label"), "Camera awareness");
+  b.click();
+  check("clicking it asks for consent first", [!!dialog(doc), w.calls.length], [true, 0]);
+  btn(doc, "Turn on camera").click(); await tick(40);
+  check("after agreeing the camera is on and the button shows it", [window.CAM.state, b.getAttribute("aria-pressed")], ["on", "true"]);
+  b.click(); await tick();
+  check("clicking again turns it off", [window.CAM.state, b.getAttribute("aria-pressed"), w.tracks[0].stopped], ["off", "false", true]);
 }
 
 console.log("\n-- consent comes first");

@@ -50,3 +50,4 @@
 @media (max-width: 640px) { .cam-cues { width: auto; max-height: 36vh; } }
 
 .aware-badge { margin-top: var(--s1); font-size: var(--t-xs); line-height: 16px; color: var(--ink-soft); }
+.cam-btn[aria-pressed="true"] { color: var(--accent); }
