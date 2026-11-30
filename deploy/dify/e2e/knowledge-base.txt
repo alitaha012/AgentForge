@@ -1,0 +1,1 @@
+Weekly report rules for the desk. Every weekly report must begin with the code word ORCHID-17 and is due every Monday at 08:00. The report has three parts: what happened, what is blocked, and what is next. Keep it under one page.

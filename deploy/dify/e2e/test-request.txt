@@ -1,0 +1,1 @@
+Look up the weekly report rules in the knowledge base (code word and due time), then turn them into a one-line brief using the formatter. Reply with the brief.
