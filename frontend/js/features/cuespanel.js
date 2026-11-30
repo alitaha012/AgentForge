@@ -56,7 +56,8 @@ function cuesFuseUpdate(snap) {
   if (!CUEP.fuse || typeof fuseNow !== "function" || snap.t - CUEP.fuseAt < 1) return;
   CUEP.fuseAt = snap.t;
   const f = fuseNow(null);
-  CUEP.fuse.textContent = f.empty ? "Would tell the agent: nothing worth saying." : "Would tell the agent: " + f.line;
+  const gn = typeof guardNote === "function" ? guardNote() : "";
+  CUEP.fuse.textContent = gn ? gn : f.empty ? "Would tell the agent: nothing worth saying." : "Would tell the agent: " + f.line;
 }
 
 function cuesPanelUpdate(snap) {

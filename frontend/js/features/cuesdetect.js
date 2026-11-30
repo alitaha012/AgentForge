@@ -15,7 +15,11 @@ function detEmit() { for (const f of DET.listeners) { try { f(DET); } catch { } 
 
 function detStatus() {
   if (DET.state === "loading") return DET.note || "starting";
-  if (DET.state === "running") return DET.fps ? DET.fps.toFixed(0) + " fps" : "looking";
+  if (DET.state === "running") {
+    const g = typeof guardShort === "function" ? guardShort() : "";
+    if (g) return g;
+    return DET.fps ? DET.fps.toFixed(0) + " fps" : "looking";
+  }
   if (DET.state === "error") return DET.error;
   return "";
 }
@@ -115,6 +119,8 @@ function detStop() {
   DET.error = "";
   if (was !== "off") detPush("off");
 }
+
+if (typeof guardOn === "function") guardOn(() => { if (DET.state === "running") detPush("running"); });
 
 if (typeof camOn === "function") {
   camOn((state) => {

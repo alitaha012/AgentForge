@@ -92,6 +92,8 @@ function camHold(stream) {
   camAttach(stream);
   for (const t of stream.getVideoTracks()) {
     t.addEventListener("ended", () => { if (CAM.stream === stream) camStop("The camera stopped, so it is off."); });
+    t.addEventListener("mute", () => { if (CAM.stream === stream && typeof guardMute === "function") guardMute(true); });
+    t.addEventListener("unmute", () => { if (CAM.stream === stream && typeof guardMute === "function") guardMute(false); });
   }
 }
 

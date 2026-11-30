@@ -37,8 +37,9 @@ function awareBefore(path, opts) {
   if (path === "/api/voice" && opts.body && typeof FormData !== "undefined" && opts.body instanceof FormData) {
     if (!awareActive()) { AWARE.turn = null; return null; }
     opts.body.append("prosody", "1");
-    const w = typeof cuesWindow === "function" ? cuesWindow(FUSE_WINDOW_MS) : null;
-    const frames = typeof cuesCount === "function" ? cuesCount(FUSE_WINDOW_MS) : null;
+    const seen = typeof guardUsable !== "function" || guardUsable();
+    const w = seen && typeof cuesWindow === "function" ? cuesWindow(FUSE_WINDOW_MS) : null;
+    const frames = seen && typeof cuesCount === "function" ? cuesCount(FUSE_WINDOW_MS) : null;
     AWARE.turn = { at: Date.now(), win: w, frames, calibrated: !!(typeof CUES !== "undefined" && CUES.baseline && CUES.baseline.raw), prosody: null, pending: true };
     return null;
   }

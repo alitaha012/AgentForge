@@ -38,7 +38,7 @@ Dictation is optional and installed separately:
 backend/            the API
   app.py              creates the FastAPI app: middleware, routers, startup (warms the voice model)
   main.py             entry point (uvicorn)
-  cli.py              command line: users, teams, voice ID (voice group)
+  cli.py              command line: users, teams, voice ID (voice group), camera models
   config.py           every setting, read from the environment / .env
   container.py        wires the one global Runtime -> Orchestrator -> Architect
   core/               shared plumbing
@@ -83,7 +83,8 @@ frontend/           the page
     voice:              voice, dictation, listener, live, voiceid, voicegate
     camera:             camera (consent, switch, indicator), cuesdetect (runs the
                         worker), cues.worker (MediaPipe), cues (cue extractor),
-                        cuespanel (live cue panel)
+                        cuespanel (live cue panel), camguard (dark, blocked, low battery);
+                        guide: docs/CAMERA.md
     the rest:           account, admin, agents, auth, chat, connectors, dashboard,
                         drawer, figures, interview, knowledge, limits, memory,
                         office3d, rating, runs, studio, system, teambot,
