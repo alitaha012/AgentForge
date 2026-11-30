@@ -1,5 +1,11 @@
 # Dify and team test, by hand
 
+Files in this folder:
+- `knowledge-base.txt`: upload it in Dify (Knowledge > Create > upload a file).
+- `brief-formatter.yml`: import it in Dify (Studio > Create from DSL file). If your Dify says it cannot import it, build the workflow with the steps in section 2 instead.
+- `team-description.txt`: paste it as your first message in AgentForge's "Build a team" page, and answer its questions.
+- `team-spec.json`, `test-request.txt`: the same team as data, and the request to test with.
+
 Everything the script `scripts/e2e_dify_team.py` creates, so you can make it yourself.
 
 ## 1. Dify knowledge base
