@@ -25,6 +25,12 @@
 .cam-collapsed .cam-video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .cam-collapsed .cam-pick { display: none; }
 @media (max-width: 640px) { .cam-panel { width: 160px; } .cam-pick select { min-height: 44px; } }
+/* Calibration row in the cue panel */
+.cam-cal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+.cam-cal-text { flex: 1 1 100%; margin: 0; font-size: var(--t-xs); line-height: 16px; color: var(--ink-soft); }
+.cam-cal .cam-stop[hidden] { display: none; }
+.cam-cues[data-cal="failed"] .cam-cal-text { color: var(--fault); }
+
 /* Live cue test panel */
 .cam-cues { grid-area: cues; display: grid; gap: var(--s1);
   width: 300px; max-height: calc(100vh - 220px); overflow: auto; padding: var(--s3); background: var(--surface); color: var(--ink);

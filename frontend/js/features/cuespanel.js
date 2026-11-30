@@ -30,7 +30,15 @@ function cuesPanelRender() {
   const head = document.createElement("p"); head.className = "cam-cues-head"; head.textContent = "Looking for a face…";
   const note = document.createElement("p"); note.className = "cam-cues-note";
   note.textContent = "Test view. These numbers are first estimates and are only a hint about what the body is doing.";
-  el.append(head, note);
+  const cal = document.createElement("div"); cal.className = "cam-cal";
+  const calText = document.createElement("p"); calText.className = "cam-cal-text"; calText.setAttribute("role", "status");
+  const calBtn = document.createElement("button"); calBtn.type = "button"; calBtn.className = "cam-stop";
+  const calReset = document.createElement("button"); calReset.type = "button"; calReset.className = "cam-stop"; calReset.textContent = "Reset";
+  calBtn.onclick = () => { const s = typeof calStatus === "function" ? calStatus() : null; if (s && s.state === "running") calCancel("Stopped."); else if (typeof calStart === "function") calStart(); };
+  calReset.onclick = () => { if (typeof calClear === "function") calClear(); };
+  cal.append(calText, calBtn, calReset);
+  el.append(head, note, cal);
+  CUEP.cal = { text: calText, btn: calBtn, reset: calReset };
   for (const n of CUE_NAMES) {
     const row = document.createElement("div"); row.className = "cam-cue";
     const name = document.createElement("span"); name.className = "cam-cue-name"; name.textContent = CUE_LABELS[n] || n;
@@ -42,13 +50,14 @@ function cuesPanelRender() {
   }
   (typeof camDock === "function" ? camDock() : document.body).append(el);
   CUEP.el = el; CUEP.head = head;
+  cuesCalUpdate(typeof calStatus === "function" ? calStatus() : null);
   if (typeof cuesSnapshot === "function" && cuesSnapshot()) cuesPanelUpdate(cuesSnapshot());
 }
 
 function cuesPanelUpdate(snap) {
   if (!CUEP.el) return;
   CUEP.head.textContent = !snap.present ? "No face in view"
-    : "Face found" + (snap.provisional ? " · body cues compared with the last minute" : "") + " · blinks " + snap.blinkPerMin + "/min";
+    : "Face found" + (snap.calibrated ? " · compared with your own rest" : "") + (snap.provisional && !snap.calibrated ? " · body cues compared with the last minute" : "") + " · blinks " + snap.blinkPerMin + "/min";
   for (const n of CUE_NAMES) {
     const r = CUEP.rows[n], c = snap.cues[n];
     r.fill.style.setProperty("--lv", c ? String(c.v) : "0");
@@ -57,5 +66,16 @@ function cuesPanelUpdate(snap) {
   }
 }
 
+function cuesCalUpdate(st) {
+  if (!CUEP.el || !CUEP.cal || !st) return;
+  const c = CUEP.cal;
+  c.text.textContent = st.state === "running" ? "Calibrating… " + st.secondsLeft + " s left. " + st.message
+    : st.message || (st.calibrated ? "Calibrated to you." : "Not calibrated. Cues compare with an average face.");
+  c.btn.textContent = st.state === "running" ? "Cancel calibration" : st.calibrated ? "Calibrate again" : "Calibrate (20 s)";
+  c.reset.hidden = !st.calibrated || st.state === "running";
+  CUEP.el.dataset.cal = st.state;
+}
+
 if (typeof cuesOn === "function") cuesOn(cuesPanelUpdate);
+if (typeof calOn === "function") calOn(cuesCalUpdate);
 if (typeof camOn === "function") camOn(() => cuesPanelRender());

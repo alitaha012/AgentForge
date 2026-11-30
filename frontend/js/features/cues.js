@@ -195,12 +195,13 @@ function cuesPush(r) {
 
   // ---- body cues
   const P = r.pose;
-  let provisional = false;
+  let provisional = false, bodyM = null;
   const bodyNames = ["lean_in", "lean_back", "slump", "hand_to_face", "fidget"];
   if (P && ptOk(P[11]) && ptOk(P[12]) && ptOk(P[0])) {
     const w = Math.hypot(P[11][0] - P[12][0], P[11][1] - P[12][1]);
     const neck = ((P[11][1] + P[12][1]) / 2 - P[0][1]) / (w || 1);
     if (w > 0.02) {
+      bodyM = { w: Math.round(w * 1e4) / 1e4, neck: Math.round(neck * 1e4) / 1e4 };
       S.shW.push([t, w]); S.neck.push([t, neck]);
       S.shW = S.shW.filter(e => t - e[0] <= 60); S.neck = S.neck.filter(e => t - e[0] <= 60);
       const own = CUES.baseline && CUES.baseline.shoulder ? { w: CUES.baseline.shoulder, n: CUES.baseline.neck } : null;
@@ -225,7 +226,8 @@ function cuesPush(r) {
     } else for (const n of bodyNames) cues[n] = null;
   } else { for (const n of bodyNames) { cues[n] = null; smooth(S, n, null, dt); } S.prev = null; }
 
-  const snap = { t, present: S.present, provisional, cues: {}, blinkPerMin: Math.round(S.blinks.length * 60 / Math.max(10, Math.min(60, t - S.born)) * 10) / 10, faces: r.faces || 0 };
+  const rawOut = hasFace ? Object.fromEntries(Object.entries(S.raw).map(([k, v]) => [k, Math.round(v * 1e4) / 1e4])) : null;
+  const snap = { t, present: S.present, provisional, calibrated: !!CUES.baseline, raw: rawOut, body: bodyM, cues: {}, blinkPerMin: Math.round(S.blinks.length * 60 / Math.max(10, Math.min(60, t - S.born)) * 10) / 10, faces: r.faces || 0 };
   for (const n of CUE_NAMES) {
     const v = cues[n] === undefined ? null : cues[n];
     snap.cues[n] = v === null ? null : { v: Math.round(v * 100) / 100, level: cuesLevel(v) };
