@@ -85,6 +85,16 @@ def _resolve(host: str, port: int) -> List[str]:
                                "public servers are allowed.")
     return addrs
 
+def _connect(addrs: List[str], port: int, timeout: int):
+    """Try each already-checked address in order; first one that answers wins."""
+    last: Optional[OSError] = None
+    for a in addrs:
+        try:
+            return socket.create_connection((a, port), timeout=timeout)
+        except OSError as e:
+            last = e
+    raise last if last else OSError("no address")
+
 def _open(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
           method: str, timeout: int):
     """Connect to a checked, address-pinned `url`, send the request and return
@@ -99,7 +109,7 @@ def _open(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
     addrs = _resolve(p.hostname, port)
     sock = None
     try:
-        sock = socket.create_connection((addrs[0], port), timeout=timeout)
+        sock = _connect(addrs, port, timeout)
         if https:
             sock = ssl.create_default_context().wrap_socket(
                 sock, server_hostname=p.hostname)
