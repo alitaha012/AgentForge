@@ -14,8 +14,12 @@ const CAL_MIN_FACE = 0.8;       // share of frames that must have a face
 const CAL_MIN_FRAMES = 40;
 const CAL_MIN_BODY = 0.5;       // share of frames that must show the shoulders for a body baseline
 const CAL_KEYS = ["smile", "frown", "brow_furrow", "brow_raise", "gaze_side", "gaze_down", "yaw", "roll"];
-// a resting value above this fraction of the "clearly" scale means the face was not at rest
-const CAL_REST = { smile: 0.5, frown: 0.5, brow_furrow: 0.5, brow_raise: 0.5 };
+// A resting value above this fraction of the "clearly" scale means the face was
+// not at rest. Calibration exists to absorb how a face naturally looks, so the
+// limits are high: only a clear smile, frown or grimace is refused. Some faces
+// read as a little furrowed or smiling when perfectly neutral.
+const CAL_REST = { smile: 0.75, frown: 0.75, brow_furrow: 0.9, brow_raise: 0.9 };
+const CAL_REST_WORDS = { smile: "smiling", frown: "frowning", brow_furrow: "frowning with your eyebrows", brow_raise: "raising your eyebrows" };
 
 const CAL = { state: "idle", t0: 0, t: 0, rows: [], frames: 0, faceFrames: 0, multi: 0, message: "", listeners: [] };
 
@@ -50,7 +54,7 @@ function calBuild(rows, frames, faceFrames, multi) {
   const raw = {};
   for (const k of CAL_KEYS) raw[k] = calRound(calMedian(rows.map(r => r.raw[k] || 0)));
   for (const k of Object.keys(CAL_REST)) {
-    if (raw[k] > CAL_REST[k] * CUE_SCALE[k][1]) return { error: "Your face was far from relaxed. Rest your face and try again." };
+    if (raw[k] > CAL_REST[k] * CUE_SCALE[k][1]) return { error: "You were " + CAL_REST_WORDS[k] + " during calibration. Rest your face and try again." };
   }
   const b = { raw, at: Date.now() };
   const body = rows.filter(r => r.body);

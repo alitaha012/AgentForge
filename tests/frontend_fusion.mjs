@@ -48,6 +48,7 @@ console.log("\n-- without a calibration");
   const cold = (win) => X.fuse({ win, frames: F, prosody: null, calibrated: false });
   check("a medium face cue is not trusted against an average face", cold({ brow_furrow: cue("medium") }).empty, true);
   check("a strong one is", cold({ brow_furrow: cue("strong") }).items.length, 1);
+  check("looking down is not trusted before calibration", cold({ looking_down: cue("strong") }).empty, true);
   check("posture is held to the same rule", cold({ slump: cue("medium") }).empty, true);
   check("gestures and eyes do not depend on a baseline, so medium counts", cold({ head_nod: cue("medium"), eyes_heavy: cue("medium"), fidget: cue("medium"), hand_to_face: cue("medium") }).items.length, 4);
   check("with a calibration a medium face cue counts", go({ win: { brow_furrow: cue("medium") }, prosody: null }).items.length, 1);

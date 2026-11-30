@@ -42,6 +42,9 @@ function fuseItems(win, prosody, calibrated) {
   const items = [];
   for (const [name, c] of Object.entries(win || {})) {
     if (!c || !FUSE_FACE_WORDS[name]) continue;
+    // A camera below eye level makes everyone look "down" at the screen, so that
+    // cue is only trusted once the person's own rest is known.
+    if (!calibrated && name === "looking_down") continue;
     const need = !calibrated && FUSE_NEEDS_BASELINE.has(name) ? "strong" : "medium";
     if ((FUSE_RANK[c.level] || 0) < FUSE_RANK[need]) continue;
     items.push({ src: "camera", key: name, text: FUSE_FACE_WORDS[name], level: c.level });

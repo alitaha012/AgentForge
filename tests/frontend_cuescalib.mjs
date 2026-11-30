@@ -114,7 +114,11 @@ console.log("\n-- calibration that is refused");
 
   b = boot(); await camOn(b); b.window.calStart();
   feed(b, 22, () => ({ blend: { mouthSmileLeft: 0.8, mouthSmileRight: 0.8 } }));
-  check("a big smile as 'rest' is refused", [b.window.calStatus().state, b.window.calStatus().message.includes("relaxed")], ["failed", true]);
+  check("a big smile as 'rest' is refused", [b.window.calStatus().state, b.window.calStatus().message.includes("smiling")], ["failed", true]);
+
+  b = boot(); await camOn(b); b.window.calStart();
+  feed(b, 22, () => ({ blend: { browDownLeft: 0.33, browDownRight: 0.33, mouthSmileLeft: 0.3, mouthSmileRight: 0.3 } }));
+  check("a face that rests a little furrowed and smiling is accepted", b.window.calStatus().state, "done");
 
   b = boot(); await camOn(b); b.window.calStart();
   feed(b, 3, () => rest);
