@@ -104,7 +104,7 @@ function boot(opts = {}) {
     terminate() { this.terminated = true; }
   }
   window.Worker = FakeWorker;
-  window.createImageBitmap = async () => { env.bitmaps++; return { close() {} }; };
+  env.bmpArgs = []; window.createImageBitmap = async (v, o) => { env.bitmaps++; env.bmpArgs.push(o); return { close() {} }; };
   window.navigator.mediaDevices = { getUserMedia: async () => { const t = { stop() {}, getSettings: () => ({ deviceId: "c" }), addEventListener() {} }; return { getTracks: () => [t], getVideoTracks: () => [t] }; }, enumerateDevices: async () => [] };
   window.HTMLMediaElement.prototype.play = async function () {};
   for (const f of ["camera.js", "cuesdetect.js"]) {
@@ -153,6 +153,28 @@ const makeVideoReady = (b) => { const v = b.window.CAM.video; Object.definePrope
   check("and the status text is cleared", b.window.CAM.status, "");
   await tick(30);
   check("no more pictures after stop", w.sent.filter(m => m.type === "frame").length, 2);
+}
+{
+  // efficiency: small pictures, nothing while the tab is hidden, and a watchdog
+  const b = boot();
+  await turnOn(b); const w = ready(b); makeVideoReady(b); await tick(40);
+  check("a 640 wide picture is shrunk to 480 before it is copied", b.env.bmpArgs[0], { resizeWidth: 480, resizeQuality: "low" });
+  w.onmessage({ data: { type: "result", t: 1, ms: 5, faces: 1, face: null, pose: null } });
+  Object.defineProperty(b.window.document, "hidden", { value: true, configurable: true });
+  const n = w.sent.filter(m => m.type === "frame").length;
+  await tick(40);
+  check("a hidden tab sends no pictures", w.sent.filter(m => m.type === "frame").length, n);
+  Object.defineProperty(b.window.document, "hidden", { value: false, configurable: true });
+  await tick(40);
+  check("and it carries on when the tab is back", w.sent.filter(m => m.type === "frame").length > n, true);
+  b.env.now = 100000;                       // the worker never answers this picture
+  await tick(40);
+  check("a worker that stops answering is stopped with a plain reason", [b.window.DET.state, b.window.DET.error], ["error", "Camera detection stopped: the detector stopped answering"]);
+  const c = boot();
+  await turnOn(c); ready(c);
+  Object.defineProperty(c.window.CAM.video, "readyState", { value: 4 }); Object.defineProperty(c.window.CAM.video, "videoWidth", { value: 320 });
+  await tick(40);
+  check("a picture already small is passed as it is", c.env.bmpArgs[0], undefined);
 }
 {
   const b = boot({ models: [{ ready: false }, { ready: false }, { ready: true }] });

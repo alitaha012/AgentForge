@@ -9,6 +9,9 @@ const DET = {
   worker: null, busy: false, timer: null, token: 0,
   fps: 0, ms: 0, delegate: "", last: null, error: "",
   targetFps: 8, base: "/static/vendor/mediapipe/",
+  width: 480,            // pictures are shrunk to this width before they go to the worker
+  stuckMs: 5000,         // a worker that has not answered for this long is stopped
+  sentAt: -1,
   frames: 0, windowStart: 0, listeners: [],
   poll: 1500, maxWaitMs: 10 * 60 * 1000,
 };
@@ -72,7 +75,7 @@ function detMessage(m, token) {
     DET.delegate = m.delegate; DET.frames = 0; DET.windowStart = performance.now();
     detPush("running"); detLoop(token);
   } else if (m.type === "result") {
-    DET.busy = false; DET.last = m; DET.ms = m.ms; DET.frames++;
+    DET.busy = false; DET.sentAt = -1; DET.last = m; DET.ms = m.ms; DET.frames++;
     const now = performance.now();
     if (now - DET.windowStart >= 2000) {
       DET.fps = DET.frames * 1000 / (now - DET.windowStart);
@@ -85,12 +88,17 @@ function detMessage(m, token) {
 function detLoop(token) {
   if (token !== DET.token || DET.state !== "running") return;
   const v = typeof CAM !== "undefined" ? CAM.video : null;
-  if (!DET.busy && v && v.readyState >= 2 && v.videoWidth > 0 && typeof createImageBitmap === "function") {
-    DET.busy = true;
-    createImageBitmap(v).then(bmp => {
+  if (DET.busy && DET.sentAt >= 0 && performance.now() - DET.sentAt > DET.stuckMs) { detFail("the detector stopped answering", token); return; }
+  // a tab nobody is looking at is not worth the battery
+  const hidden = typeof document !== "undefined" && document.hidden;
+  if (!hidden && !DET.busy && v && v.readyState >= 2 && v.videoWidth > 0 && typeof createImageBitmap === "function") {
+    DET.busy = true; DET.sentAt = performance.now();
+    // the models look at a small picture anyway; a smaller one is cheaper to copy and to read
+    const shrink = v.videoWidth > DET.width ? { resizeWidth: DET.width, resizeQuality: "low" } : undefined;
+    createImageBitmap(v, shrink).then(bmp => {
       if (token !== DET.token || !DET.worker) { bmp.close && bmp.close(); return; }
       DET.worker.postMessage({ type: "frame", bitmap: bmp, t: performance.now() }, [bmp]);
-    }).catch(() => { DET.busy = false; });
+    }).catch(() => { DET.busy = false; DET.sentAt = -1; });
   }
   DET.timer = setTimeout(() => detLoop(token), 1000 / DET.targetFps);
 }
@@ -106,7 +114,7 @@ function detTeardown() {
   DET.token++;
   clearTimeout(DET.timer); DET.timer = null;
   if (DET.worker) { try { DET.worker.postMessage({ type: "close" }); DET.worker.terminate(); } catch { /* gone */ } DET.worker = null; }
-  DET.busy = false; DET.last = null; DET.fps = 0; DET.ms = 0;
+  DET.busy = false; DET.sentAt = -1; DET.last = null; DET.fps = 0; DET.ms = 0;
 }
 
 function detStop() {
