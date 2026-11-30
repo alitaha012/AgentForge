@@ -1,10 +1,3 @@
-// Team settings drawer. The settings that used to open as seven separate
-// floating popovers (schedule, webhook, approvals, tests, connectors, plus
-// download and delete) now live as tabs in one drawer beside the trace.
-//
-// It reuses the existing elements: the popovers become panes and the old
-// buttons become the tabs, so every handler and every id keeps working.
-// togglePop() is taught one rule: a pane opens the drawer instead of floating.
 
 const DRAWER_PANES = [
   { pop: "schedule-pop",   tab: "btn-schedule",   label: "Schedule",
@@ -41,7 +34,6 @@ let drawerCurrent = "schedule-pop";
 
 function drawerEl() { return document.getElementById("drawer"); }
 
-// Switch the team off, or copy it under a new name.
 function buildTeamLife() {
   const box = document.createElement("div");
   box.className = "team-life";
@@ -99,7 +91,6 @@ function buildTeamLife() {
   return box;
 }
 
-// Who else can use this team, and what has happened to it lately.
 function buildSharing() {
   const box = document.createElement("div");
   box.className = "team-share";
@@ -158,14 +149,14 @@ async function syncSharing() {
     document.getElementById("audit-list").innerHTML = (a.events || []).length
       ? a.events.map(e => `<li>${esc(e.username || "-")} · ${esc(e.action)}${e.target ? " · " + esc(e.target) : ""}</li>`).join("")
       : `<li class="hint">Nothing recorded yet.</li>`;
-  } catch (e) { /* leave the pane as it was */ }
+  } catch (e) { }
 }
 
 async function refreshTeams() {
   try {
     const t = await (await api("/api/teams")).json();
     fillTeams(t.teams || []);
-  } catch (e) { /* the list stays as it was */ }
+  } catch (e) { }
 }
 
 async function syncTeamLife() {
@@ -175,11 +166,9 @@ async function syncTeamLife() {
     const t = await (await api(`/api/teams/${activeTeam}`)).json();
     active.checked = t.active !== 0;
     syncSharing();
-  } catch (e) { /* leave it as it was */ }
+  } catch (e) { }
 }
 
-// The company as a tree: the supervisor on top, each leader above the agents
-// they manage, every agent tagged with its department.
 function orgNode(n) {
   const name = n.nickname || n.name;
   const kids = (n.children || []).map(orgNode).join("");
@@ -211,7 +200,6 @@ async function syncOrg() {
   } catch (e) { tree.textContent = "Could not load the org chart."; }
 }
 
-// Choose how this team's models are picked and see the result per agent.
 function buildModelsPane() {
   const pane = document.createElement("div");
   pane.id = "models-pane";
@@ -764,7 +752,7 @@ function openDrawer() {
   if (!d) return;
   const tab = d.querySelector(`.drawer-tabs [data-pane="${drawerCurrent}"]`)
            || d.querySelector(".drawer-tabs button");
-  if (tab) tab.click();   // the tab's own handler loads that pane's data
+  if (tab) tab.click();
 }
 
 function closeDrawer() {
@@ -780,7 +768,6 @@ function toggleDrawer() {
   if (d && d.classList.contains("open")) closeDrawer(); else openDrawer();
 }
 
-// A pane opens the drawer rather than floating next to a button.
 (function () {
   const floating = typeof togglePop === "function" ? togglePop : null;
   window.togglePop = function (pop, anchor, side) {
@@ -789,8 +776,6 @@ function toggleDrawer() {
   };
 })();
 
-// Switching modes cross-fades where the browser can, and never when the
-// person has asked for less motion. Leaving Run closes the drawer.
 (function () {
   if (typeof setMode !== "function") return;
   const plain = setMode;

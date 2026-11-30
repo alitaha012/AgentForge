@@ -19,23 +19,18 @@ from . import approvals, compare, feedback, limits, repository, scheduler, servi
 
 router = APIRouter(tags=["runs"])
 
-
 class RunIn(BaseModel):
     message: str
-    # Structured camera/voice cues for this message; the server writes the text.
     awareness: Optional[Dict[str, Any]] = None
-
 
 class ReplayIn(BaseModel):
     message: Optional[str] = None
     version: Optional[int] = None
 
-
 class DecisionIn(BaseModel):
     approve: bool
     note: str = ""
     instruction: str = ""
-
 
 @router.post("/api/teams/{team_id}/run")
 def run_team(team_id: str, body: RunIn,
@@ -49,15 +44,11 @@ def run_team(team_id: str, body: RunIn,
     run_id = repository.start_run(team_id, body.message, user["id"])
     repository.tag_run(run_id, spec_version=teams_repo.snapshot_version(
         team_id, team["spec"], "before a run"))
-    # An operator works inside the owner's company: the owner's folder,
-    # connectors and profile are used, and the run is recorded under the
-    # person who started it.
     owner = user if role == "owner" else (
         accounts.get_user(team["user_id"]) or user)
     return service.stream_run(spec, body.message, owner, run_id, team["name"],
                               history=history,
                               context=awareness.section(body.awareness))
-
 
 @router.post("/api/runs/{run_id}/replay")
 def replay_run(run_id: str, body: ReplayIn,
@@ -98,7 +89,6 @@ def replay_run(run_id: str, body: ReplayIn,
         raise HTTPException(500, "Could not start the replay.")
     return {"run_id": new_id, "replay_of": run_id, "version": version}
 
-
 @router.get("/api/runs/compare")
 def compare_runs(a: str, b: str,
                  user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -106,7 +96,6 @@ def compare_runs(a: str, b: str,
         if repository.run_owner(rid) != user["id"]:
             raise HTTPException(404, "No such run.")
     return compare.compare(a, b)
-
 
 @router.post("/api/runs/{run_id}/resume")
 def resume_run(run_id: str,
@@ -124,16 +113,13 @@ def resume_run(run_id: str,
         spec, old["message"], user, new_id, team["name"],
         note=f"resumed from {run_id}: {reused} finished step(s) carried over")
 
-
 @router.get("/api/runs")
 def list_runs(user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"runs": repository.list_runs(user["id"])}
 
-
 class FeedbackIn(BaseModel):
     rating: int
     comment: str = ""
-
 
 @router.post("/api/runs/{run_id}/feedback")
 def rate_run(run_id: str, body: FeedbackIn,
@@ -146,7 +132,6 @@ def rate_run(run_id: str, body: FeedbackIn,
     run = repository.get_run(run_id) or {}
     team = teams_repo.get_team(run.get("team_id") or "") if run.get("team_id") else None
     review = bool(team) and TeamSpec.model_validate(team["spec"]).learning == "review"
-    # In review mode, words wait for the owner before the team may use them.
     status = "pending" if review and (body.comment or "").strip() else "approved"
     feedback.save(run_id, run.get("team_id") or "", user["id"], body.rating,
                   body.comment, status=status)
@@ -156,20 +141,17 @@ def rate_run(run_id: str, body: FeedbackIn,
     return {"saved": True, "feedback": feedback.get(run_id),
             "waiting_for_review": status == "pending"}
 
-
 @router.get("/api/runs/{run_id}/feedback")
 def run_feedback(run_id: str,
                  user: dict = Depends(current_user)) -> Dict[str, Any]:
     access.require_run(run_id, user, "viewer")
     return {"feedback": feedback.get(run_id)}
 
-
 @router.get("/api/teams/{team_id}/feedback")
 def team_feedback(team_id: str,
                   user: dict = Depends(current_user)) -> Dict[str, Any]:
     access.require(team_id, user, "viewer")
     return feedback.summary(team_id)
-
 
 @router.post("/api/runs/{run_id}/cancel")
 def cancel_run(run_id: str,
@@ -181,12 +163,10 @@ def cancel_run(run_id: str,
         return {"ok": False, "detail": "This run has already finished."}
     return {"ok": True}
 
-
 @router.get("/api/runs/{run_id}/trace")
 def trace(run_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     access.require_run(run_id, user, "viewer")
     return {"run_id": run_id, "trace": repository.get_trace(run_id)}
-
 
 @router.get("/api/runs/{run_id}/approvals")
 def run_approvals(run_id: str,
@@ -194,13 +174,11 @@ def run_approvals(run_id: str,
     access.require_run(run_id, user, "viewer")
     return {"approvals": approvals.for_run(run_id)}
 
-
 @router.get("/api/approvals/pending")
 def pending_approvals(user: dict = Depends(current_user)) -> Dict[str, Any]:
     """Everything still waiting on this user, so a reloaded page can show
     the decision a paused run is blocked on."""
     return {"approvals": approvals.pending_for_user(user["id"])}
-
 
 @router.post("/api/approvals/{approval_id}/decide")
 def decide_approval(approval_id: str, body: DecisionIn,
@@ -218,13 +196,11 @@ def decide_approval(approval_id: str, body: DecisionIn,
         raise HTTPException(409, "That request was already answered or has expired.")
     return {"ok": True, "status": "approved" if body.approve else "rejected"}
 
-
 class LimitsIn(BaseModel):
     max_run_seconds: int = Field(default=0, ge=0, le=7200)
     max_model_calls: int = Field(default=0, ge=0, le=1000)
     max_run_tokens: int = Field(default=0, ge=0, le=50_000_000)
     max_run_cost_usd: float = Field(default=0.0, ge=0, le=10_000)
-
 
 def _limits_view(team: dict) -> dict:
     main = TeamSpec.model_validate(team["spec"]).main_agent
@@ -233,14 +209,12 @@ def _limits_view(team: dict) -> dict:
             "defaults": {"max_run_seconds": d.seconds, "max_model_calls": d.calls,
                          "max_run_tokens": d.tokens, "max_run_cost_usd": d.cost}}
 
-
 @router.get("/api/teams/{team_id}/limits")
 def get_limits(team_id: str, user: dict = Depends(current_user)) -> dict:
     team = teams_repo.get_team(team_id, user["id"])
     if not team:
         raise HTTPException(404, "unknown team")
     return _limits_view(team)
-
 
 @router.put("/api/teams/{team_id}/limits")
 def set_limits(team_id: str, body: LimitsIn,
@@ -256,10 +230,8 @@ def set_limits(team_id: str, body: LimitsIn,
                                 note="run limits changed")
     return _limits_view(teams_repo.get_team(team_id, user["id"]))
 
-
 class WorkflowIn(BaseModel):
     workflow: str
-
 
 @router.get("/api/teams/{team_id}/workflow")
 def get_workflow(team_id: str, user: dict = Depends(current_user)) -> dict:
@@ -268,7 +240,6 @@ def get_workflow(team_id: str, user: dict = Depends(current_user)) -> dict:
         raise HTTPException(404, "unknown team")
     return {"workflow": TeamSpec.model_validate(team["spec"]).workflow,
             "options": list(WORKFLOWS)}
-
 
 @router.put("/api/teams/{team_id}/workflow")
 def set_workflow(team_id: str, body: WorkflowIn,
@@ -285,15 +256,12 @@ def set_workflow(team_id: str, body: WorkflowIn,
                                 note=f"workflow set to {spec.workflow}")
     return {"workflow": spec.workflow, "options": list(WORKFLOWS)}
 
-
 class LearningIn(BaseModel):
     mode: str
-
 
 class LessonIn(BaseModel):
     status: str
     comment: Optional[str] = None
-
 
 def _learning_view(team: dict) -> dict:
     spec = TeamSpec.model_validate(team["spec"])
@@ -301,14 +269,12 @@ def _learning_view(team: dict) -> dict:
             "pending": feedback.pending_count(team["id"]),
             "lessons": feedback.lessons(team["id"])}
 
-
 @router.get("/api/teams/{team_id}/learning")
 def get_learning(team_id: str, user: dict = Depends(current_user)) -> dict:
     team = teams_repo.get_team(team_id, user["id"])
     if not team:
         raise HTTPException(404, "unknown team")
     return _learning_view(team)
-
 
 @router.put("/api/teams/{team_id}/learning")
 def set_learning(team_id: str, body: LearningIn,
@@ -325,7 +291,6 @@ def set_learning(team_id: str, body: LearningIn,
     teams_repo.update_team_spec(team_id, spec.model_dump(by_alias=True),
                                 note=f"learning set to {mode}")
     return _learning_view(teams_repo.get_team(team_id, user["id"]))
-
 
 @router.patch("/api/teams/{team_id}/lessons/{run_id}")
 def decide_lesson(team_id: str, run_id: str, body: LessonIn,

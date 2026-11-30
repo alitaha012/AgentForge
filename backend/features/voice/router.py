@@ -18,13 +18,11 @@ _log = logging.getLogger("agentforge.voice")
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
-
 @router.get("")
 def voice_status(user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"available": service.available(), "model": service.model_name(),
             "install": "" if service.available() else service.how_to_install(),
             "live": live.settings()}
-
 
 @router.post("/narrate")
 def narrate(body: Dict[str, Any],
@@ -33,7 +31,6 @@ def narrate(body: Dict[str, Any],
     if not isinstance(events, list):
         raise HTTPException(400, "events must be a list")
     return {"lines": live.narrate_all(events[:200])}
-
 
 async def transcribe(clip: UploadFile = File(...),
                      language: str = Form(default=""),
@@ -68,8 +65,6 @@ async def transcribe(clip: UploadFile = File(...),
             _log.info("voice turn: check %d ms, words %d ms", check_ms, words_ms)
             if who is not None:
                 out["speaker"] = who
-            # opt-in (camera awareness): how the turn was spoken, as numbers only.
-            # Only for a turn that was read and came from the owner (or is unchecked).
             if prosody == "1" and out.get("text") and (who is None or who.get("band") in ("match", "off")):
                 out["prosody"] = await asyncio.to_thread(
                     prosody_mod.analyse_path, user["id"], str(tmp))
@@ -86,9 +81,7 @@ async def transcribe(clip: UploadFile = File(...),
     finally:
         tmp.unlink(missing_ok=True)
 
-
 def transcribe_unavailable() -> Dict[str, Any]:
     raise HTTPException(501, NO_MULTIPART)
-
 
 router.post("")(transcribe if MULTIPART else transcribe_unavailable)

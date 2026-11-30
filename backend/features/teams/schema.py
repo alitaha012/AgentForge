@@ -3,17 +3,10 @@ from __future__ import annotations
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
 
-
 REASONING_LEVELS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 MODEL_TIERS = {"cheap", "capable"}
-# How the supervisor sends work out. auto: it decides (independent work goes
-# out together, dependent work waits). sequential: one teammate at a time, in
-# a pipeline. parallel: everything that can run goes out in the same turn.
 WORKFLOWS = ("auto", "sequential", "parallel")
-# What happens to feedback people leave on runs. auto: the team uses it on its
-# next run. review: it waits until the owner approves it.
 LEARNING_MODES = ("auto", "review")
-
 
 class SubAgent(BaseModel):
     name: str
@@ -22,11 +15,7 @@ class SubAgent(BaseModel):
     system_prompt: str
     personality: str = ""
     memory_enabled: bool = True
-    # Which part of the company this agent belongs to (Sales, Research...).
-    # Free text; agents with the same name share a department.
     department: str = ""
-    # A deactivated agent keeps its settings and files but is left out of
-    # the roster, so nobody can hand it work until it is switched back on.
     active: bool = True
     toolsets: List[str] = Field(default_factory=list)
     skills: List[str] = Field(default_factory=list)
@@ -74,7 +63,6 @@ class SubAgent(BaseModel):
     def display(self) -> str:
         return self.nickname or self.name
 
-
 class MainAgent(BaseModel):
     name: str = "supervisor"
     nickname: str = ""
@@ -87,14 +75,10 @@ class MainAgent(BaseModel):
     timeout_s: int = 0
     max_delegation_depth: int = 2
     max_turns_per_run: int = 8
-    # Run limits; 0 means use the server default (see runs/limits.py).
     max_run_seconds: int = Field(default=0, ge=0, le=7200)
     max_model_calls: int = Field(default=0, ge=0, le=1000)
     max_run_tokens: int = Field(default=0, ge=0, le=50_000_000)
     max_run_cost_usd: float = Field(default=0.0, ge=0, le=10_000)
-    # When a model call fails: how many times to retry the same model (0 =
-    # server default), then which models to try instead, as "provider/model".
-    # How models are chosen: manual (as given), cheapest, balanced or best.
     model_policy: str = "manual"
     max_retries: int = Field(default=0, ge=0, le=5)
     fallback_models: List[str] = Field(default_factory=list)
@@ -116,14 +100,12 @@ class MainAgent(BaseModel):
         v = (v or "high").strip().lower()
         return v if v in REASONING_LEVELS else "high"
 
-
 class HandoffRule(BaseModel):
     from_agent: str = Field(alias="from")
     to_agent: str = Field(alias="to")
     when: str
 
     model_config = {"populate_by_name": True}
-
 
 class Schedule(BaseModel):
     """When a team should run itself, with no one clicking anything --
@@ -158,7 +140,6 @@ class Schedule(BaseModel):
     def trim_message(cls, v: str) -> str:
         return (v or "").strip()[:4000]
 
-
 class TeamSpec(BaseModel):
     team_name: str
     summary: str = ""
@@ -188,11 +169,9 @@ class TeamSpec(BaseModel):
     def slug(cls, v: str) -> str:
         return v.strip().lower().replace(" ", "_").replace("-", "_")
 
-
 class ValidationIssue(BaseModel):
     level: str
     message: str
-
 
 _SKILL_IS_REALLY_A_TOOLSET = {
     "file": ("file_read", "file_write", "read_file", "write_file", "filesystem",
@@ -206,7 +185,6 @@ _SKILL_IS_REALLY_A_TOOLSET = {
     "browser": ("browser_automation", "navigate", "scraping"),
 }
 
-
 def _skill_hint(name: str, known: set) -> str:
     flat = name.strip().lower().replace("-", "_")
     for toolset, aliases in _SKILL_IS_REALLY_A_TOOLSET.items():
@@ -219,7 +197,6 @@ def _skill_hint(name: str, known: set) -> str:
         return f" Did you mean '{near[0]}'?"
     return (" Skills are optional: leave the field empty unless a listed "
             "skill applies.")
-
 
 def org_errors(spec: "TeamSpec") -> List[str]:
     errs: List[str] = []
@@ -265,9 +242,7 @@ def org_errors(spec: "TeamSpec") -> List[str]:
         errs.append(f"unreachable agents: {', '.join(sorted(unreached))}")
     return errs
 
-
 GENERAL = "General"
-
 
 def org_chart(spec: "TeamSpec") -> dict:
     """The company as a tree plus its departments, for the org-chart view."""
@@ -295,7 +270,6 @@ def org_chart(spec: "TeamSpec") -> dict:
         "departments": [{"name": d, "agents": names}
                         for d, names in sorted(depts.items())],
     }
-
 
 def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
     issues: List[ValidationIssue] = []
@@ -326,8 +300,6 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
     known_skills = set(getattr(registry, "skill_names", lambda: [])())
     for a in spec.sub_agents:
         for t in a.tools:
-            # Connector tools belong to whoever owns the team, so they are
-            # checked against that owner's connectors when a run starts.
             if t not in known and not t.startswith("mcp__"):
                 issues.append(
                     ValidationIssue(
@@ -404,7 +376,6 @@ def validate_spec(spec: TeamSpec, registry) -> List[ValidationIssue]:
 
     return issues
 
-
 def grant_warnings(spec: "TeamSpec") -> List[ValidationIssue]:
     import os
     from ...security.trust import grant_conflicts
@@ -415,7 +386,6 @@ def grant_warnings(spec: "TeamSpec") -> List[ValidationIssue]:
             out.append(ValidationIssue(level="error" if strict else level,
                                        message=msg))
     return out
-
 
 def remove_agent(spec: "TeamSpec", name: str) -> List[str]:
     victim = next((a for a in spec.sub_agents if a.name == name), None)
@@ -448,7 +418,6 @@ def remove_agent(spec: "TeamSpec", name: str) -> List[str]:
 
     spec.sub_agents = [a for a in spec.sub_agents if a.name != name]
     return notes
-
 
 def clone_agent(spec: "TeamSpec", source: str, new_name: str = "",
                 nickname: str = "") -> "SubAgent":

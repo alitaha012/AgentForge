@@ -34,18 +34,13 @@ from .features.vision.router import router as vision_router
 from .features.workspace.router import router as workspace_router
 from .security import headers
 
-
 INDEX = FRONTEND_DIR / "index.html"
-
 
 def create_app() -> FastAPI:
     app = FastAPI(title="AgentForge", version="0.3")
 
     @app.on_event("startup")
     def _warm_models() -> None:
-        # The first model call after a start loads the model, and a local one
-        # can take a minute. Do that now, in the background, so the first
-        # message you send or say is not the one that pays for it.
         import os
         import threading
         if os.getenv("AGENTFORGE_WARM_MODELS", "1") != "1":
@@ -68,18 +63,13 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     def _reconcile_runs() -> None:
-        # A run still marked "running" at process start means the process
-        # that was driving it is gone (crash, restart, deploy) -- without
-        # this it would poll as "running" in the dashboard forever.
         runs_repository.reconcile_stuck_runs()
 
     @app.on_event("startup")
     def _start_scheduler() -> None:
-        # Teams whose spec says "run me every morning" (or whatever cadence)
-        # need something to actually act on that -- this background poll
-        # loop is it.
         runs_scheduler.start()
         telegram_channel.start()
+        builder_bot_channel.start()
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):
@@ -87,10 +77,8 @@ def create_app() -> FastAPI:
         for k, v in headers.HEADERS.items():
             response.headers.setdefault(k, v)
         if "text/html" in response.headers.get("content-type", ""):
-        builder_bot_channel.start()
             headers.apply(response, INDEX)
         return response
-
 
     audit_middleware.install(app)
 
@@ -102,7 +90,6 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-
     for r in (auth_router, system_router, admin_router, interview_router,
               teams_router, agents_router, webhook_router, runs_router,
               workspace_router, voice_router, voice_id_router, vision_router, mcp_router, memory_router,
@@ -112,8 +99,6 @@ def create_app() -> FastAPI:
 
     if FRONTEND_DIR.is_dir():
         class _Fresh(StaticFiles):
-            # Revalidate on every load (cheap, uses the file's ETag), so a changed
-            # script or style is picked up without a hard refresh.
             def file_response(self, *args, **kw):
                 r = super().file_response(*args, **kw)
                 r.headers["Cache-Control"] = "no-cache"
@@ -127,6 +112,5 @@ def create_app() -> FastAPI:
             return FileResponse(str(INDEX))
 
     return app
-
 
 app = create_app()

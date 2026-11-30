@@ -23,23 +23,18 @@ from . import repository
 
 POLL_S = 1.0
 
-
 def max_attempts_per_suite() -> int:
     return max(1, int_env("AGENTFORGE_TEST_MAX_ATTEMPTS", 40))
-
 
 def needed(attempts: int) -> int:
     """How many attempts must pass for a case to pass: two thirds, rounded
     up. One attempt must pass; of three, two; of five, four."""
     return max(1, math.ceil(attempts * 2 / 3))
 
-
 def total_attempts(cases: List[Dict[str, Any]]) -> int:
     return sum(max(1, int(c.get("attempts") or 1)) for c in cases)
 
-
 def make_judge() -> Callable[[str, str, str], Tuple[bool, str]]:
-    # Imported when needed: the container builds the whole runtime.
     from ...container import RUNTIME
 
     def judge(request: str, answer: str, claim: str) -> Tuple[bool, str]:
@@ -52,12 +47,10 @@ def make_judge() -> Callable[[str, str, str], Tuple[bool, str]]:
 
     return judge
 
-
 def _produced(run_id: str) -> str:
     rows = runs_repo.get_trace(run_id)
     return " ".join(r["detail"] or "" for r in rows
                     if r["kind"] in ("produced", "files_produced"))
-
 
 def _wait_finished(run_id: str, limit_s: float) -> Optional[Dict[str, Any]]:
     end = time.monotonic() + limit_s
@@ -67,7 +60,6 @@ def _wait_finished(run_id: str, limit_s: float) -> Optional[Dict[str, Any]]:
             return run
         time.sleep(POLL_S)
     return None
-
 
 def run_attempt(team: Dict[str, Any], case: Dict[str, Any],
                 parsed: List[Dict[str, str]],
@@ -103,7 +95,6 @@ def run_attempt(team: Dict[str, Any], case: Dict[str, Any],
             "status": status, "criteria": results, "cost": cost,
             "seconds": seconds}
 
-
 def summarise(results: List[Dict[str, Any]], version: int,
               previous: Optional[Dict[str, Any]], started: float) -> Dict[str, Any]:
     passed = [r for r in results if r["passed"]]
@@ -135,7 +126,6 @@ def summarise(results: List[Dict[str, Any]], version: int,
                 summary["fixed"].append(r["name"])
     return summary
 
-
 def should_notify(policy: str, status: str, summary: Dict[str, Any]) -> bool:
     """Whether a finished scheduled suite is worth a message. A suite that
     could not finish at all always is: silence there would hide the very
@@ -145,7 +135,6 @@ def should_notify(policy: str, status: str, summary: Dict[str, Any]) -> bool:
     if policy == "always":
         return True
     return bool(summary.get("failed") or summary.get("regressions"))
-
 
 def notify_finished(team_id: str, test_run_id: str) -> None:
     """Tell the team's delivery URL how a scheduled suite went. Never
@@ -161,7 +150,6 @@ def notify_finished(team_id: str, test_run_id: str) -> None:
             delivery.deliver_test_run(team, run)
     except Exception:
         pass
-
 
 def run_suite(team_id: str, test_run_id: str,
               judge: Optional[Callable[[str, str, str], Tuple[bool, str]]] = None,
@@ -199,7 +187,6 @@ def run_suite(team_id: str, test_run_id: str,
                 repository.save_progress(test_run_id, results)
             if status == "stopped":
                 break
-        # A case that did not get all its attempts has not passed.
         for e in results:
             if len(e["attempts"]) < max(1, next(
                     (c["attempts"] for c in cases if c["id"] == e["case_id"]), 1)):
@@ -213,7 +200,6 @@ def run_suite(team_id: str, test_run_id: str,
     repository.finish_test_run(test_run_id, status, summary, results)
     if trigger == "scheduled":
         notify_finished(team_id, test_run_id)
-
 
 def start_suite(team_id: str, trigger: str = "manual") -> Optional[str]:
     """Begin a suite in the background. Returns its id, or None when this

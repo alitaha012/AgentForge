@@ -11,14 +11,10 @@ from ..teams import repository as teams_repo
 from ..teams.schema import TeamSpec
 from . import repository
 
-# How often the background thread wakes up to check for due teams. Short
-# enough that a schedule fires within a minute of its target time; long
-# enough not to hammer the DB in a tight loop.
 _POLL_SECONDS = 30
 
 _started = False
 _start_lock = threading.Lock()
-
 
 def due_teams(rows: List[Dict[str, Any]], now: datetime) -> List[Dict[str, Any]]:
     """Pure and easily tested in isolation: given team rows (each with a
@@ -46,11 +42,9 @@ def due_teams(rows: List[Dict[str, Any]], now: datetime) -> List[Dict[str, Any]]
         due.append(row)
     return due
 
-
 async def _drain(response) -> None:
     async for _ in response.body_iterator:
         pass
-
 
 def fire_team(row: Dict[str, Any], message: str, note: str,
               source: str = "auto", replay_of: str = "",
@@ -81,10 +75,6 @@ def fire_team(row: Dict[str, Any], message: str, note: str,
     still fail later in the background: that failure lives in the run's
     own trace and status (stream_run's own finally block guarantees that),
     and nothing about it should ever propagate back to whoever fired this."""
-    # Imported lazily: service.py pulls in the whole container (and
-    # therefore the orchestrator, hermes runtime, etc.) at import time,
-    # which is heavier than this module should cost everyone who merely
-    # imports it (e.g. a test that only wants due_teams()).
     from . import service
 
     if row.get("active") == 0:
@@ -113,7 +103,6 @@ def fire_team(row: Dict[str, Any], message: str, note: str,
                      name=f"agentforge-fire-{run_id}").start()
     return run_id
 
-
 def run_team_now(row: Dict[str, Any]) -> None:
     """Fire one team because its own schedule says to, then record when the
     schedule last fired it. The bookkeeping timestamp is set as soon as the
@@ -127,19 +116,15 @@ def run_team_now(row: Dict[str, Any]) -> None:
     fire_team(row, message, note="started by its schedule")
     teams_repo.set_last_scheduled_run(row["id"], time.time())
 
-
 def _tick() -> None:
     rows = teams_repo.list_teams_with_schedule()
     for row in due_teams(rows, datetime.now()):
         run_team_now(row)
-    # Test suites have their own timetable; imported here because the
-    # evals package itself uses this module to start the runs it tests.
     try:
         from ..evals import schedule as test_schedule
         test_schedule.start_due()
     except Exception:
         pass
-
 
 def _loop() -> None:
     while True:
@@ -148,7 +133,6 @@ def _loop() -> None:
         except Exception:
             pass
         time.sleep(_POLL_SECONDS)
-
 
 def start() -> None:
     """Start the background poll thread. Idempotent -- safe to call more

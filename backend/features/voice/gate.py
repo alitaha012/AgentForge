@@ -18,7 +18,6 @@ _RECENT: Dict[str, Deque[Dict[str, Any]]] = {}
 _LOCK = threading.Lock()
 KEEP = 10
 
-
 def _remember(user_id: str, result: Dict[str, Any]) -> None:
     entry = {"at": int(time.time()), "band": result.get("band", ""),
              "score": round(float(result.get("score") or 0.0), 2),
@@ -26,13 +25,11 @@ def _remember(user_id: str, result: Dict[str, Any]) -> None:
     with _LOCK:
         _RECENT.setdefault(user_id, deque(maxlen=KEEP)).appendleft(entry)
 
-
 def recent(user_id: str) -> List[Dict[str, Any]]:
     """The last few checks, newest first: when, the verdict and the score.
     Kept in memory only, per user, so it can be used to tune strictness."""
     with _LOCK:
         return list(_RECENT.get(user_id, ()))
-
 
 def forget(user_id: str) -> None:
     with _LOCK:
@@ -41,10 +38,7 @@ def forget(user_id: str) -> None:
 
 OFF = {"band": "off", "match": True, "score": 0.0, "threshold": 0.0}
 
-# A turn is read when it is the owner, or too short to judge. The client
-# decides what a short turn inherits (see voicegate.js).
 READ_BANDS = {"off", "match", "short"}
-
 
 def check(user_id: str, path: str) -> Dict[str, Any]:
     row = voiceprints.get(user_id)
@@ -54,13 +48,11 @@ def check(user_id: str, path: str) -> Dict[str, Any]:
         pcm = service.decode(path)
         out = speaker.verify(pcm, row["vectors"], row.get("strictness") or "normal")
     except Exception:
-        # Could not judge: fail closed, because the user asked for owner-only.
         out = {"band": "other", "match": False, "score": 0.0, "threshold": 0.0,
                "reason": "could not check the voice"}
     result = {k: out[k] for k in ("band", "match", "score", "threshold") if k in out}
     _remember(user_id, result)
     return result
-
 
 def readable(result: Dict[str, Any]) -> bool:
     return result.get("band") in READ_BANDS

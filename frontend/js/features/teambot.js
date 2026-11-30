@@ -1,14 +1,8 @@
-// Give a team its own Telegram bot, from the Build page or the Telegram tab.
-// The server does the work (see backend/features/channels/builder_bot.py):
-// we ask it for a creation link, the owner taps Create in Telegram once, and
-// we watch the team's Telegram status until the new bot shows up.
 
 const TEAMBOT_POLL_MS = 3000;
-const TEAMBOT_POLL_MAX = 100;     // about five minutes
+const TEAMBOT_POLL_MAX = 100;
 
 function teamBotSettings() {
-  // On a phone the drawer lives in the Team view, which is hidden while the
-  // Chat view is showing: switch to it first, or the panel opens out of sight.
   const rp = $("right-pane"), sw = $("pane-right-btn");
   if (rp && sw && rp.offsetParent === null) sw.click();
   const d = $("drawer");
@@ -43,7 +37,7 @@ function teamBotWatch(teamId, card) {
           [{ label: `Open @${d.bot}`, href: `https://t.me/${encodeURIComponent(d.bot)}`, primary: true }]);
         if (typeof syncTelegram === "function") syncTelegram();
       }
-    } catch (e) { /* keep waiting */ }
+    } catch (e) { }
   }, TEAMBOT_POLL_MS);
 }
 
@@ -76,7 +70,6 @@ async function teamBotStart(teamId, card) {
   }
 }
 
-// After a team is created: ask in the chat.
 function offerTeamBot(teamId, teamName) {
   const row = document.createElement("div");
   row.className = "msg";
@@ -90,8 +83,6 @@ function offerTeamBot(teamId, teamName) {
   $("chat").scrollTop = $("chat").scrollHeight;
 }
 
-// The builder bot belongs to the account, so it can be set up from the Build
-// page before any team exists.
 (function () {
   const b = document.getElementById("btn-builderbot");
   if (b) b.onclick = teamBotSettings;

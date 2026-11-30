@@ -6,7 +6,6 @@ from typing import Any, Dict, List, Optional
 
 from ...core.db import DB, LOCK, nid
 
-
 def start_run(team_id: str, message: str, user_id: str = "",
               source: str = "manual") -> str:
     """source is "manual" for something a person typed into the chat and
@@ -22,7 +21,6 @@ def start_run(team_id: str, message: str, user_id: str = "",
         DB.commit()
     return rid
 
-
 def tag_run(run_id: str, replay_of: str = "",
             spec_version: Optional[int] = None) -> None:
     """Note on the run row which earlier run it repeats and which saved
@@ -35,7 +33,6 @@ def tag_run(run_id: str, replay_of: str = "",
             DB.execute("UPDATE runs SET spec_version=? WHERE id=?",
                        (spec_version, run_id))
         DB.commit()
-
 
 def recent_turns(team_id: str, user_id: str, limit: int = 6,
                  budget: int = 6000) -> List[tuple]:
@@ -51,14 +48,13 @@ def recent_turns(team_id: str, user_id: str, limit: int = 6,
         "AND answer != '' ORDER BY created DESC LIMIT ?",
         (team_id, user_id, limit)).fetchall()
     turns, used = [], 0
-    for r in rows:  # newest first, so the budget is spent on the latest
+    for r in rows:
         q, a = (r["message"] or "")[:1000], (r["answer"] or "")[:1500]
         if used + len(q) + len(a) > budget and turns:
             break
         used += len(q) + len(a)
         turns.append((q, a))
     return list(reversed(turns))
-
 
 def finish_run(run_id: str, answer: str, status: str = "") -> None:
     if not status:
@@ -68,12 +64,10 @@ def finish_run(run_id: str, answer: str, status: str = "") -> None:
                    (answer, time.time(), status, run_id))
         DB.commit()
 
-
 def set_stop_reason(run_id: str, reason: str) -> None:
     with LOCK:
         DB.execute("UPDATE runs SET stop_reason=? WHERE id=?", (reason, run_id))
         DB.commit()
-
 
 def bump_run_agents(run_id: str) -> None:
     with LOCK:
@@ -81,7 +75,6 @@ def bump_run_agents(run_id: str) -> None:
             "UPDATE runs SET agent_calls = COALESCE(agent_calls,0)+1 WHERE id=?",
             (run_id,))
         DB.commit()
-
 
 def add_run_usage(run_id: str, usage: Dict[str, Any]) -> None:
     """Accumulate the real token/cost figures the hermes CLI reported for
@@ -108,7 +101,6 @@ def add_run_usage(run_id: str, usage: Dict[str, Any]) -> None:
              run_id))
         DB.commit()
 
-
 def get_run(run_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     sql = "SELECT * FROM runs WHERE id=?"
     args: tuple = (run_id,)
@@ -117,7 +109,6 @@ def get_run(run_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, An
         args += (user_id,)
     row = DB.execute(sql, args).fetchone()
     return dict(row) if row else None
-
 
 def list_runs(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
     rows = DB.execute(
@@ -132,19 +123,16 @@ def list_runs(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
         (user_id, user_id, user_id, limit)).fetchall()
     return [dict(r) for r in rows]
 
-
 def run_owner(run_id: str) -> Optional[str]:
     row = DB.execute(
         "SELECT t.user_id u FROM runs r JOIN teams t ON t.id = r.team_id"
         " WHERE r.id = ?", (run_id,)).fetchone()
     return row["u"] if row else None
 
-
 def step_key(agent: str, instruction: str) -> str:
     return hashlib.sha256(
         f"{agent}\x00{(instruction or '').strip()}".encode("utf-8")
     ).hexdigest()[:16]
-
 
 def save_step(run_id: str, agent: str, instruction: str, result: str) -> None:
     with LOCK:
@@ -156,7 +144,6 @@ def save_step(run_id: str, agent: str, instruction: str, result: str) -> None:
              time.time()))
         DB.commit()
 
-
 def get_step(run_id: str, agent: str, instruction: str) -> Optional[str]:
     if not run_id:
         return None
@@ -164,7 +151,6 @@ def get_step(run_id: str, agent: str, instruction: str) -> Optional[str]:
         "SELECT result FROM run_steps WHERE run_id=? AND step_key=?",
         (run_id, step_key(agent, instruction))).fetchone()
     return row["result"] if row else None
-
 
 def copy_steps(from_run: str, to_run: str) -> int:
     rows = DB.execute("SELECT step_key,agent,instruction,result FROM run_steps "
@@ -179,7 +165,6 @@ def copy_steps(from_run: str, to_run: str) -> int:
         DB.commit()
     return len(rows)
 
-
 def add_trace(run_id: str, agent: str, kind: str, detail: str) -> None:
     with LOCK:
         DB.execute(
@@ -187,13 +172,11 @@ def add_trace(run_id: str, agent: str, kind: str, detail: str) -> None:
             (run_id, time.time(), agent, kind, detail))
         DB.commit()
 
-
 def get_trace(run_id: str) -> List[Dict[str, Any]]:
     rows = DB.execute(
         "SELECT ts,agent,kind,detail FROM trace WHERE run_id=? ORDER BY id",
         (run_id,)).fetchall()
     return [dict(r) for r in rows]
-
 
 def request_cancel(run_id: str) -> bool:
     """Flag a run for cancellation. Returns False if the run is unknown or
@@ -208,7 +191,6 @@ def request_cancel(run_id: str) -> bool:
         DB.commit()
     return True
 
-
 def is_cancel_requested(run_id: str) -> bool:
     if not run_id:
         return False
@@ -216,12 +198,10 @@ def is_cancel_requested(run_id: str) -> bool:
                      (run_id,)).fetchone()
     return bool(row and row["cancel_requested"])
 
-
 def reconcile_stuck_runs() -> int:
     """Called once on startup. A run still marked "running" at process start
     cannot really be running -- the process that was driving it is gone --
     so it is relabelled rather than left to poll forever in a dashboard."""
-    # A test suite cut off by the same restart is closed off here too.
     try:
         from ..evals import repository as _evals
         _evals.reconcile_stuck()

@@ -20,25 +20,17 @@ from .client import McpError, check_url
 router = APIRouter(prefix="/api/mcp", tags=["connectors"])
 
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
-# Headers a connection depends on or that could confuse a proxy; the user
-# can't override them with a credential field.
 _FORBIDDEN = {"host", "content-length", "content-type", "connection",
               "transfer-encoding", "accept", "mcp-session-id",
               "mcp-protocol-version", "upgrade", "te", "trailer"}
-
 
 class ServerIn(BaseModel):
     name: Optional[str] = Field(None, max_length=40)
     url: str = Field(..., max_length=2000)
     header_name: str = Field("", max_length=40)
-    # None keeps the stored credential; "" removes it.
     header_value: Optional[str] = Field(None, max_length=2000)
-    # "mcp" for a tool server, "dify" for a Dify app (url = its API address,
-    # header_value = the app key).
     kind: str = Field("mcp", pattern="^(mcp|dify|dify_kb)$")
-    # For a Dify knowledge base: its id (url = the API address).
     dataset_id: str = Field("", max_length=64)
-
 
 def _dify_key(body: "ServerIn") -> "ServerIn":
     """For a Dify app the key travels as Authorization: Bearer <key>; accept
@@ -50,10 +42,8 @@ def _dify_key(body: "ServerIn") -> "ServerIn":
             body.header_value = "Bearer " + v
     return body
 
-
 class ToolsIn(BaseModel):
     enabled: List[str] = Field(default_factory=list, max_length=200)
-
 
 def _check(url: str, header_name: str, header_value: Optional[str]) -> None:
     reason = check_url(url)
@@ -68,7 +58,6 @@ def _check(url: str, header_name: str, header_value: Optional[str]) -> None:
         raise HTTPException(400, "Say which header carries the credential "
                                  "(usually Authorization).")
 
-
 def _kb_address(body: "ServerIn") -> "ServerIn":
     """A knowledge base is stored as <api address>/datasets/<id>."""
     if body.kind != "dify_kb":
@@ -82,13 +71,11 @@ def _kb_address(body: "ServerIn") -> "ServerIn":
         raise HTTPException(400, "Give the knowledge base id.")
     return body
 
-
 def _own(sid: str, user: dict) -> Dict[str, Any]:
     s = repo.get_server(user["id"], sid)
     if not s:
         raise HTTPException(404, "No such connector.")
     return s
-
 
 @router.post("/dify/check")
 def check_dify(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -107,11 +94,9 @@ def check_dify(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, 
         return {"ok": False, "problem": str(e), "name": "", "description": "",
                 "mode": "", "streams": False, "inputs": [], "skipped_inputs": []}
 
-
 @router.get("/servers")
 def list_servers(user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"servers": [repo.view(s) for s in repo.list_servers(user["id"])]}
-
 
 @router.post("/servers", status_code=201)
 def add_server(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -135,7 +120,6 @@ def add_server(body: ServerIn, user: dict = Depends(current_user)) -> Dict[str, 
     service.refresh(repo.get_server(user["id"], sid))
     return repo.view(repo.get_server(user["id"], sid))
 
-
 @router.patch("/servers/{sid}")
 def edit_server(sid: str, body: ServerIn,
                 user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -147,12 +131,10 @@ def edit_server(sid: str, body: ServerIn,
     service.refresh(repo.get_server(user["id"], sid))
     return repo.view(repo.get_server(user["id"], sid))
 
-
 @router.post("/servers/{sid}/refresh")
 def refresh_server(sid: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     service.refresh(_own(sid, user))
     return repo.view(repo.get_server(user["id"], sid))
-
 
 @router.put("/servers/{sid}/tools")
 def set_tools(sid: str, body: ToolsIn,
@@ -165,27 +147,20 @@ def set_tools(sid: str, body: ToolsIn,
     repo.set_enabled(sid, body.enabled)
     return repo.view(repo.get_server(user["id"], sid))
 
-
 @router.delete("/servers/{sid}")
 def delete_server(sid: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     if not repo.delete(user["id"], sid):
         raise HTTPException(404, "No such connector.")
     return {"ok": True}
 
-
-# ---- which of a team's agents may use which connector tools ------------------
-
 class GrantsIn(BaseModel):
-    # agent name -> connector tool names (mcp__server__tool)
     agents: Dict[str, List[str]] = Field(default_factory=dict)
-
 
 def _team(team_id: str, user: dict) -> Dict[str, Any]:
     team = teams_repo.get_team(team_id, user["id"])
     if not team:
         raise HTTPException(404, "No such team.")
     return team
-
 
 def _grants_view(spec: TeamSpec, user: dict) -> Dict[str, Any]:
     available = [t["full_name"] for s in repo.list_servers(user["id"])
@@ -194,12 +169,10 @@ def _grants_view(spec: TeamSpec, user: dict) -> Dict[str, Any]:
             "agents": {a.name: [t for t in a.tools if service.is_connector_tool(t)]
                        for a in spec.sub_agents}}
 
-
 @router.get("/teams/{team_id}/grants")
 def get_grants(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team = _team(team_id, user)
     return _grants_view(TeamSpec.model_validate(team["spec"]), user)
-
 
 @router.put("/teams/{team_id}/grants")
 def set_grants(team_id: str, body: GrantsIn,

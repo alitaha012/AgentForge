@@ -20,7 +20,6 @@ sys.path.insert(0, str(ROOT))
 
 PASS, FAIL, SKIP = [], [], []
 
-
 def check(name: str, got, want=True, note: str = "") -> bool:
     ok = (got == want) if not callable(want) else want(got)
     (PASS if ok else FAIL).append((name, got, want, note))
@@ -33,15 +32,12 @@ def check(name: str, got, want=True, note: str = "") -> bool:
     print(line, flush=True)
     return ok
 
-
 def skip(name: str, why: str) -> None:
     SKIP.append((name, why))
     print(f"  [SKIP] {name} — {why}", flush=True)
 
-
 def section(title: str) -> None:
     print(f"\n=== {title} ===", flush=True)
-
 
 class Client:
     def __init__(self, base: str) -> None:
@@ -124,14 +120,12 @@ class Client:
                 out.append(json.loads(s[6:]))
         return out, 200
 
-
 def free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     p = s.getsockname()[1]
     s.close()
     return p
-
 
 def interview(c: Client, sid: str, extra: str = "") -> dict:
     msgs = ["I need a daily brief" + (" " + extra if extra else ""),
@@ -144,7 +138,6 @@ def interview(c: Client, sid: str, extra: str = "") -> dict:
         if last.get("spec"):
             break
     return last
-
 
 def test_stage_routing():
     section("11. Per-stage model routing")
@@ -203,7 +196,6 @@ def test_stage_routing():
     check("no model configured sends no override",
           "model" not in bare.fast.seen[-1])
 
-
 def test_worker_sees_files(tmp):
     section("16. Agents are told what is in the workspace")
     from backend.features.runs.orchestrator import LocalOrchestrator
@@ -240,7 +232,6 @@ def test_worker_sees_files(tmp):
 
     other = o._files_line("sara", spec)
     check("another owner sees none of it", "sales.csv" in other, False, other[:120])
-
 
 def test_workspace(base: str, tmp):
     section("12. Workspace isolation")
@@ -302,10 +293,8 @@ def test_workspace(base: str, tmp):
     check("cwd accepted as a parameter",
           "cwd" in inspect.signature(HermesCliRuntime.chat).parameters)
 
-
 def _ev(kind, agent="", text=""):
     return {"kind": kind, "agent": agent, "text": text}
-
 
 def test_parallel_and_resume():
     section("13. Parallel delegation and resume")
@@ -460,7 +449,6 @@ def test_parallel_and_resume():
     check("a second reconcile pass finds nothing left to do",
           S.reconcile_stuck_runs(), 0)
 
-
 def test_delete_agent():
     section("14. Deleting an agent")
     from backend.features.teams.schema import TeamSpec, remove_agent, org_errors
@@ -529,7 +517,6 @@ def test_delete_agent():
           (B.TEAMS_DIR / "ali" / "del_t").is_dir(), True)
     check("deleting a missing agent is a no-op",
           B.remove_agent_dir("del_t", "ghost", "ali"), False)
-
 
 def test_voice(base, ali):
     section("15. Voice input")
@@ -601,7 +588,6 @@ def test_voice(base, ali):
 
     anon = Client(base)
     check("voice needs a signed-in user", anon.call("/api/voice")[1], 401)
-
 
 def test_trust():
     section("17. Prompt-injection defences")
@@ -736,7 +722,6 @@ def test_trust():
     check("an ordinary result is not",
           trust.followed_injection("Revenue was $7,200 in Hamra."), [])
 
-
 def test_secrets():
     section("18. Secrets")
     from backend.security import trust
@@ -800,7 +785,6 @@ def test_secrets():
     plain = _event("agent_result", "a", "Revenue was $7,200.")
     check("an ordinary event is untouched", plain["text"], "Revenue was $7,200.")
     check("and carries no flag", "redacted" in plain, False)
-
 
 def test_login_limits(base):
     section("19. Login rate limiting")
@@ -866,7 +850,6 @@ def test_login_limits(base):
           str(body)[:140])
     check("and the counter is forgiven",
           c.call("/api/auth/me")[1], 200)
-
 
 def test_hardening(base, ali, tmp):
     section("20. Remaining hardening")
@@ -960,7 +943,6 @@ def test_hardening(base, ali, tmp):
                             toolsets=["file"])]})
     check("an ordinary team passes", trust.policy_violations(safe_spec, None), [])
 
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runtime", default="mock", choices=["mock", "cli"])
@@ -1028,7 +1010,6 @@ def main() -> int:
     print("="*58)
     return 1 if FAIL else 0
 
-
 def test_agent_name_paths():
     section("23. Agent folders")
     import shutil
@@ -1060,7 +1041,6 @@ def test_agent_name_paths():
         B.TEAMS_DIR = old_dir
         shutil.rmtree(root, ignore_errors=True)
 
-
 def test_document_building_guidance():
     section("23i. Document-building guidance")
     from backend.features.interview.architect import system_prompt
@@ -1078,7 +1058,6 @@ def test_document_building_guidance():
           "markdown instead" in low, True)
     check("plain text is still not asked to carry code_execution",
           "markdown an agent can write directly" in low, True)
-
 
 def test_workspace_download():
     section("23h. Workspace download")
@@ -1102,7 +1081,6 @@ def test_workspace_download():
     paths = [r.path for r in R.router.routes]
     check("the download route exists",
           "/api/teams/{team_id}/workspace/file/{name:path}" in paths, True)
-
 
 def test_agent_memory_and_machinery():
     section("23n. Agent memory and machinery")
@@ -1146,7 +1124,6 @@ def test_agent_memory_and_machinery():
         shutil.rmtree(ws, ignore_errors=True)
         shutil.rmtree(team, ignore_errors=True)
 
-
 def test_skill_routing():
     section("23o. Skill routing")
     from backend.features.interview.architect import system_prompt
@@ -1163,7 +1140,6 @@ def test_skill_routing():
           "do not sprinkle" in low, True)
     check("it keeps skills distinct from the toolsets they need",
           "not a substitute for the toolset" in low, True)
-
 
 def test_attribution_under_parallelism():
     section("23m. Attribution under parallelism")
@@ -1245,7 +1221,6 @@ def test_attribution_under_parallelism():
               pool, {})],
           ["mine.csv"])
 
-
 def test_supervisor_profile():
     section("23u. The supervisor's own profile")
     import importlib, os
@@ -1299,7 +1274,6 @@ def test_supervisor_profile():
             os.environ[k] = v
     importlib.reload(importlib.import_module("backend.runtimes.profiles"))
 
-
 def test_voice_turn_taking():
     section("23s. Voice turn-taking")
     from backend.features.voice import live
@@ -1323,8 +1297,6 @@ def test_voice_turn_taking():
           live.settings()["silence_ms"], 700)
     os.environ.pop("AGENTFORGE_VOICE_SILENCE_MS", None)
 
-
-
 def test_voice_backend_changes():
     section("23v. Voice backend: language, WAV path, engine, event loop")
     import asyncio, tempfile, threading, time, wave, os
@@ -1338,7 +1310,7 @@ def test_voice_backend_changes():
     check("None means detect", service.whisper_language(None), None)
 
     try:
-        import numpy  # noqa
+        import numpy
         have_np = True
     except ImportError:
         have_np = False
@@ -1464,7 +1436,6 @@ def test_voice_backend_changes():
     finally:
         service.transcribe = real
 
-
 def test_tts_backend():
     section("23w. Text-to-speech backend: voices, rate, fallback, event loop")
     import asyncio, io, threading, time, wave
@@ -1569,7 +1540,6 @@ def test_tts_backend():
                   any(getattr(r, "path", "").endswith("/api/voice/speak")
                       for r in vr.router.routes), True)
 
-
 def test_supervisor_carries_a_summary():
     section("23p. What the supervisor carries")
     from backend.features.runs import orchestrator as O
@@ -1612,7 +1582,6 @@ def test_supervisor_carries_a_summary():
     check("nothing is dropped when nothing is long",
           O._condense(short_reply), short_reply)
 
-
 def test_delegations_name_files():
     section("23q. Delegation instructions")
     from backend.features.runs import orchestrator as O
@@ -1631,7 +1600,6 @@ def test_delegations_name_files():
           "re-read on every turn" in sys_prompt, True)
     check("and what IS worth carrying forward",
           "could not work out for itself" in sys_prompt, True)
-
 
 def test_learning_review():
     section("23q3. Review step for what a team learns")
@@ -1688,7 +1656,6 @@ def test_team_workflow():
     check("parallel tells the supervisor to send work together", "PARALLEL" in par, True)
     check("the workflow survives a save and reload", _TS.model_validate(make(workflow="sequential").model_dump(by_alias=True)).workflow, "sequential")
 
-
 def test_model_tier_is_choosable():
     section("23r. Choosing the model")
     from backend.features.teams.schema import TeamSpec as _TS, validate_spec
@@ -1728,7 +1695,6 @@ def test_model_tier_is_choosable():
           AgentEditIn(model_tier="cheap").model_tier, "cheap")
     check("and leaves it alone when not sent",
           AgentEditIn(nickname="x").model_tier, None)
-
 
 def test_name_mismatch_is_resolved():
     section("23n. Name mismatch")
@@ -1777,7 +1743,6 @@ def test_name_mismatch_is_resolved():
         check("an existing target is never overwritten",
               V.adopt_mismatch(ws, ["taken.docx"], ["draft_a.docx"]), None)
 
-
 def test_claims_and_disclaimers():
     section("23o. Claims and disclaimers")
     from backend.features.runs import verify as V
@@ -1809,7 +1774,6 @@ def test_claims_and_disclaimers():
           said("Built quarterly_review.xlsx.\n"
                "quarterly_review_brief.docx will be written next."),
           ["quarterly_review.xlsx"])
-
 
 def test_parallel_and_plan():
     section("23l. Parallel delegation and plans")
@@ -1878,7 +1842,6 @@ def test_parallel_and_plan():
     check("an unchanged plan is not re-announced", again, None)
     moved, _ = O._plan_event("boss", "PLAN: [done] one | [now] two", kept2)
     check("a changed plan is announced", moved["kind"], "plan")
-
 
 def test_provenance():
     section("23k. Provenance")
@@ -1978,7 +1941,6 @@ def test_provenance():
     finally:
         shutil.rmtree(team, ignore_errors=True)
         shutil.rmtree(ws, ignore_errors=True)
-
 
 def test_grounding():
     section("23j. Grounding")
@@ -2137,7 +2099,6 @@ def test_grounding():
                         "The board, however, asked for detail.\n"), [])
     shutil.rmtree(d, ignore_errors=True)
 
-
 def test_output_verification():
     section("23g. Output verification")
     from pathlib import Path as _P
@@ -2202,7 +2163,6 @@ def test_output_verification():
     finally:
         shutil.rmtree(ws, ignore_errors=True)
 
-
 def test_agent_workdir_is_the_workspace():
     section("23f. Agent working directory")
     import inspect
@@ -2223,7 +2183,6 @@ def test_agent_workdir_is_the_workspace():
           and callable(getattr(B, "team_md", None)), True)
     check("a missing AGENTS.md is not an error",
           B.agent_md("no-such-team", "no-such-agent", "nobody"), "")
-
 
 def test_worker_profile_endpoint():
     section("23e. Worker profile endpoint")
@@ -2291,7 +2250,6 @@ def test_worker_profile_endpoint():
                 os.environ[k] = v
         importlib.reload(P)
 
-
 def test_paths_are_absolute():
     section("23d. Configured paths")
     import importlib
@@ -2332,7 +2290,6 @@ def test_paths_are_absolute():
             else:
                 os.environ[k] = v
         importlib.reload(cfg)
-
 
 def test_env_file_is_loaded():
     section("23c. .env loading")
@@ -2381,7 +2338,6 @@ def test_env_file_is_loaded():
                 os.environ[k] = v
         shutil.rmtree(d, ignore_errors=True)
         importlib.reload(cfg)
-
 
 def test_memory_scopes():
     section("23d. User and project memory")
@@ -2445,7 +2401,6 @@ def test_memory_scopes():
     check("the lines are removed from the answer", "REMEMBER(user)" not in out and "REMEMBER:" not in out and "ject )" not in out, True)
     check("an unknown scope stays in the text", "REMEMBER(other)" in out, True)
     check("nothing to extract is fine", scopes.extract("just an answer"), ("just an answer", []))
-
 
 def test_telegram():
     section("23f. Telegram channel")
@@ -2577,7 +2532,6 @@ def test_telegram():
     finally:
         tg.DB, tg.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs = real
 
-
 def test_messenger():
     section("23g. Messenger channel")
     import hashlib, hmac, json as _json, sqlite3
@@ -2684,7 +2638,6 @@ def test_messenger():
         check("a switched-off team handles nothing", ms.process("mt1", {**body}), 0)
         ms.set_enabled("mt1", True)
 
-        # the HTTP side
         app = FastAPI(); app.include_router(hook); c = TestClient(app)
         raw = _json.dumps(body).encode()
         sig = "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
@@ -2714,7 +2667,6 @@ def test_messenger():
         from backend.security import ratelimit
         ratelimit.clear("messenger:mt1", "messenger-sig:mt1")
         ms.DB, ms.transport, scheduler.fire_team, runs_repo.get_run, runs_repo.list_runs, teams_repo.get_team = real
-
 
 def test_builder_bot():
     section("23h. Telegram builder bot")
@@ -2885,7 +2837,6 @@ def test_builder_bot():
         check("a plain no declines the offer", H(68, 77, "No"), "bot-declined")
         check("and says how to ask later", "/bot Acme Ops" in sent[-1][1], True)
         can_create["on"] = False
-        # the web Build page's version of the offer
         check("web offer: no builder bot for that account", bb.offer_for_team({"id": "nobody"}, "t1", "Acme Ops"), {"state": "no-bot"})
         r = bb.offer_for_team({"id": "u1"}, "t1", "Acme Ops")
         check("web offer: needs Bot Management Mode first", (r["state"], r["bot"]), ("needs-mode", "builder_bot"))
@@ -2949,15 +2900,12 @@ def test_builder_bot():
          teams_repo.get_team, accounts.get_user, iv_repo.create_session, iv_repo.session_owner,
          iv_repo.latest_spec, iv.chat, iv.confirm) = real
 
-
-
 def _raises(fn, exc=Exception):
     try:
         fn()
     except exc:
         return True
     return False
-
 
 def test_model_selection():
     section("23e. Choosing models by cost and quality")
@@ -2970,9 +2918,9 @@ def test_model_selection():
     sonnet = dict(provider="anthropic", model="son", price_in=3.0, price_out=15.0, quality=4, estimated=False)
     opus = dict(provider="anthropic", model="opu", price_in=15.0, price_out=75.0, quality=5, estimated=False)
     allm = [opus, sonnet, local, haiku]
-    pick = lambda pol, n, ms=allm: (routing.choose(pol, n, ms)[0] or {}).get("model")  # noqa: E731
+    pick = lambda pol, n, ms=allm: (routing.choose(pol, n, ms)[0] or {}).get("model")
 
-    A = lambda **kw: NS(**{"model_tier": "capable", "reasoning": "medium", "toolsets": [], "model": "", "provider": "", "name": "a", **kw})  # noqa: E731
+    A = lambda **kw: NS(**{"model_tier": "capable", "reasoning": "medium", "toolsets": [], "model": "", "provider": "", "name": "a", **kw})
     check("a cheap-tier agent needs 2", routing.need(A(model_tier="cheap")), 2)
     check("an ordinary agent needs 3", routing.need(A()), 3)
     check("hard reasoning adds one", routing.need(A(reasoning="high")), 4)
@@ -3058,7 +3006,6 @@ def test_model_selection():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-
 
 def test_retry_and_fallback():
     section("23c. Retry, then fall back to another model")
@@ -3157,7 +3104,6 @@ def test_retry_and_fallback():
             os.environ["AGENTFORGE_FALLBACK_MODELS"] = old
     check("health reports the counters", rt.health().get("retries") is not None, True)
 
-
 def test_model_routing():
     section("23b. Model routing")
     from backend.runtimes.hermes import HermesCliRuntime, HybridRuntime
@@ -3235,7 +3181,6 @@ def test_model_routing():
             else:
                 os.environ[k] = v
 
-
 def test_cancellation_api():
     section("23b-2. Cancel-a-run plumbing")
     import inspect
@@ -3251,7 +3196,6 @@ def test_cancellation_api():
     check("cancelling an unknown run is a harmless no-op",
           H.cancel_process("no-such-run-ever"), False)
 
-    # A real, short-lived subprocess, registered the same way chat() would.
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
     H._register("cancel-api-test", proc)
     check("the process is alive once registered", proc.poll(), None)
@@ -3263,7 +3207,6 @@ def test_cancellation_api():
     check("unregistering clears the run_id",
           "cancel-api-test" in H._RUNNING, False)
 
-    # Two concurrent processes under one run_id (parallel fan-out) both die.
     p1 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
     p2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
     H._register("cancel-api-parallel", p1)
@@ -3276,8 +3219,6 @@ def test_cancellation_api():
     H._unregister("cancel-api-parallel", p1)
     H._unregister("cancel-api-parallel", p2)
 
-    # BudgetedRuntime must not treat a cancellation as a sign of a broken
-    # runtime -- that would poison the health panel for everyone.
     class _CancelInner:
         name = "fake"
         supports_native_tools = False
@@ -3298,7 +3239,6 @@ def test_cancellation_api():
     check("a cancellation leaves last_error alone", b.last_error, "")
     check("health stays ok after a cancellation", b.health()["ok"], True)
 
-
 def test_usage_tracking_api():
     section("23c. Per-run cost/usage tracking")
     import inspect
@@ -3306,16 +3246,14 @@ def test_usage_tracking_api():
     from backend.features.runs import repository as S
     from backend.features.runs import service as svc
 
-    # --- hermes.py: the CLI is told where to write usage, for oneshot calls
     src = inspect.getsource(H.HermesCliRuntime.chat)
     check("oneshot calls pass --usage-file", "--usage-file" in src)
     check("the usage file is parsed after the call",
           "_accumulate_usage" in src)
     check("the temp usage file is always cleaned up", "os.remove" in src)
 
-    # --- hermes.py: accumulation across several calls sharing a run_id
     rid = "usage-test-run"
-    H.drain_usage(rid)  # clear any stray state from an earlier test run
+    H.drain_usage(rid)
     H._accumulate_usage(rid, {
         "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 5,
         "api_calls": 1, "estimated_cost_usd": 0.01, "cost_status": "unknown"})
@@ -3334,11 +3272,9 @@ def test_usage_tracking_api():
     check("draining an unknown run_id is a harmless no-op",
           H.drain_usage("no-such-run-ever"), {})
 
-    # --- hermes.py: a missing/unreadable usage file is tolerated, not fatal
     check("a missing usage file is read as nothing",
           H._read_usage_file("/no/such/path.json"), None)
 
-    # --- repository.py: usage accumulates onto the run row across two calls
     team_id = "usage-test-team"
     run_id = S.start_run(team_id, "test message")
     S.add_run_usage(run_id, {"input_tokens": 100, "output_tokens": 20,
@@ -3359,16 +3295,11 @@ def test_usage_tracking_api():
           (S.add_run_usage(run_id, {}), S.get_run(run_id)["input_tokens"]),
           (None, 150))
 
-    # --- service.py: the stream drains usage at run end, persists it, and
-    # tells the dashboard about it over SSE (exercised end-to-end elsewhere
-    # via the orchestrator/SSE tests; checked at the source level here since
-    # it needs a live hermes call to trigger for real).
     gsrc = inspect.getsource(svc.stream_run)
     check("the stream drains accumulated usage", "drain_usage(run_id)" in gsrc)
     check("drained usage is persisted onto the run",
           "repository.add_run_usage" in gsrc)
     check("a usage SSE event is emitted", '"kind": "usage"' in gsrc)
-
 
 def test_notes_scoping_api():
     section("23d. save_note/read_notes are scoped per run, not global")
@@ -3377,7 +3308,6 @@ def test_notes_scoping_api():
     from backend.features.runs import orchestrator as O
     from backend.features.runs import service as svc
 
-    # --- registry.py: two run_ids never see each other's notes
     R._NOTES.clear()
     R._save_note("k=secret-a", run_id="notes-test-a")
     R._save_note("k=secret-b", run_id="notes-test-b")
@@ -3388,14 +3318,12 @@ def test_notes_scoping_api():
     check("run A's notes never leak into run B's",
           "secret-a" in R._read_notes("", run_id="notes-test-b"), False)
 
-    # --- registry.py: clear_notes frees a finished run's notes
     R.clear_notes("notes-test-a")
     check("clear_notes empties that run's notes",
           R._read_notes("", run_id="notes-test-a"), "no notes yet")
     check("clear_notes on an unknown/empty run_id is a harmless no-op",
           R.clear_notes(""), None)
 
-    # --- registry.py: a single run can't grow its notes without bound
     old_cap = R._MAX_NOTES_PER_RUN
     R._MAX_NOTES_PER_RUN = 2
     try:
@@ -3409,9 +3337,6 @@ def test_notes_scoping_api():
     finally:
         R._MAX_NOTES_PER_RUN = old_cap
 
-    # --- registry.py: the LRU backstop evicts the oldest run_ids once the
-    # number of runs holding notes exceeds the cap (a safety net in case
-    # clear_notes() is ever missed, not the normal cleanup path)
     old_run_cap = R._MAX_NOTE_RUNS
     R._NOTES.clear()
     R._MAX_NOTE_RUNS = 3
@@ -3425,16 +3350,13 @@ def test_notes_scoping_api():
         R._MAX_NOTE_RUNS = old_run_cap
         R._NOTES.clear()
 
-    # --- orchestrator.py: the one call site threads run_id through
     osrc = inspect.getsource(O.LocalOrchestrator._run_worker_registry)
     check("the orchestrator's tool call passes run_id",
           'REGISTRY.call(tool, arg, run_id=' in osrc)
 
-    # --- service.py: a run's notes are freed as soon as it finishes
     ssrc = inspect.getsource(svc.stream_run)
     check("the stream clears this run's notes when it ends",
           "clear_notes(run_id)" in ssrc)
-
 
 def test_scheduled_runs_api():
     section("23e. Scheduled/recurring team runs")
@@ -3447,7 +3369,6 @@ def test_scheduled_runs_api():
     from backend.features.teams import router as teams_router
     import backend.app as app_module
 
-    # --- Schedule: out-of-range values are clamped, not rejected
     s = Schedule(hour=27, minute=-5, days=[0, 0, 9, -1, 3], message="  hi  ")
     check("hour above 23 is clamped to 23", s.hour, 23)
     check("minute below 0 is clamped to 0", s.minute, 0)
@@ -3459,13 +3380,11 @@ def test_scheduled_runs_api():
     check("a default Schedule covers every day",
           Schedule().days, list(range(7)))
 
-    # --- TeamSpec: every spec now carries a schedule, default disabled
     spec = TeamSpec(team_name="sched test",
                      main_agent=MainAgent(goal="g", system_prompt="p"))
     check("a fresh TeamSpec gets a default (disabled) schedule",
           spec.schedule.enabled, False)
 
-    # --- due_teams(): pure function, no DB/clock involved
     base_row = {"id": "t1", "last_scheduled_run": 0}
 
     def row(**sched_fields):
@@ -3474,7 +3393,7 @@ def test_scheduled_runs_api():
                                    "days": list(range(7)), **sched_fields}}
         return r
 
-    now = datetime(2026, 11, 25, 7, 0, 0)  # a Wednesday (weekday()==2)
+    now = datetime(2026, 11, 25, 7, 0, 0)
     check("disabled teams are never due",
           sched.due_teams([row(enabled=False)], now), [])
     check("wrong hour/minute is not due",
@@ -3493,8 +3412,6 @@ def test_scheduled_runs_api():
     check("due_teams never mutates the rows it's given",
           row() == row(), True)
 
-    # --- repository: schedule config rides inside the existing spec JSON;
-    # only the run-time bookkeeping timestamp is its own column
     uid = f"sched-user-{time.time_ns()}"
     tid = teams_repo.save_team(
         "sched-sess", spec.model_dump(by_alias=True), "local", "", uid)
@@ -3510,7 +3427,6 @@ def test_scheduled_runs_api():
     mine2 = [r for r in rows2 if r["id"] == tid][0]
     check("set_last_scheduled_run persists", mine2["last_scheduled_run"], 12345.0)
 
-    # --- router: PATCH /{team_id}/schedule exists and writes spec.schedule
     rsrc = inspect.getsource(teams_router)
     check("the schedule endpoint is PATCH-only, under /{team_id}/schedule",
           '@router.patch("/{team_id}/schedule")' in rsrc)
@@ -3519,10 +3435,6 @@ def test_scheduled_runs_api():
     check("it writes the schedule back onto the team's own spec",
           "spec.schedule = body" in rsrc)
 
-    # --- fire_team(): the shared engine behind both the scheduler and the
-    # webhook trigger -- reuses the manual-run pipeline, runs it in the
-    # background so a slow team can't block its caller, and never lets a
-    # bad spec or missing owner raise out
     ftsrc = inspect.getsource(sched.fire_team)
     check("it drains service.stream_run's own response, not a bespoke path",
           "service.stream_run(" in ftsrc)
@@ -3531,28 +3443,23 @@ def test_scheduled_runs_api():
     check("a bad spec or missing owner can't raise out of fire_team",
           "except Exception" in ftsrc)
 
-    # --- run_team_now(): fires through the shared helper and always
-    # records the bookkeeping timestamp right after kicking the run off
     rtsrc = inspect.getsource(sched.run_team_now)
     check("it fires through the shared helper",
           "fire_team(row, message" in rtsrc)
     check("it records the fire timestamp",
           "set_last_scheduled_run" in rtsrc)
 
-    # --- scheduler.start(): idempotent background thread
     check("start() is safe to call more than once",
-          sched._started in (True, False))  # whatever state it's in, no error
+          sched._started in (True, False))
     sched.start()
     sched.start()
     check("a second start() does not spawn a second poll thread",
           sum(1 for t in __import__("threading").enumerate()
               if t.name == "agentforge-scheduler") <= 1)
 
-    # --- app.py: the scheduler is actually started at boot
     asrc = inspect.getsource(app_module)
     check("the app starts the scheduler on startup",
           "runs_scheduler.start()" in asrc)
-
 
 def test_webhook_api():
     section("23f. Webhook trigger for event-driven runs")
@@ -3568,14 +3475,6 @@ def test_webhook_api():
     from backend.security import ratelimit
     import backend.app as app_module
 
-    # A self-contained TestClient against the in-process app -- this test
-    # creates its own owner account rather than reusing `ali`, because this
-    # function (like test_scheduled_runs_api() beside it) talks to the repo
-    # layer directly, which runs against AGENTFORGE_DB (this test process's
-    # own db), a different file than the one the separately-spawned uvicorn
-    # subprocess serves from. TestClient drives backend.app:app in-process,
-    # so it shares that same db -- real routing and auth, no cross-process
-    # mismatch.
     client = TestClient(app_module.app)
     owner_name = f"whk-owner-{_time.time_ns()}"
     client.post("/api/auth/signup",
@@ -3594,7 +3493,6 @@ def test_webhook_api():
         r = client.post(f"/api/teams/{tid}/webhook/trigger", headers=headers)
         return (r.json() if r.content else {}), r.status_code
 
-    # --- off by default, and the owner-facing status never carries the hash
     out = client.get(f"/api/teams/{tid}/webhook")
     check("webhook status reachable", out.status_code, 200, out.text)
     body = out.json()
@@ -3614,13 +3512,10 @@ def test_webhook_api():
     check("a different user can't see this team's webhook status",
           other.get(f"/api/teams/{tid}/webhook").status_code, 404)
 
-    # --- no token has ever been generated: every call is refused, same as a
-    # wrong one would be
     res, code = trigger("whatever-x")
     check("no token configured yet: trigger refused", code, 404)
     ratelimit.clear(bucket)
 
-    # --- rotate: owner-only, hands back the plaintext exactly once
     rot_r = client.post(f"/api/teams/{tid}/webhook/rotate")
     check("rotate succeeds", rot_r.status_code, 200, rot_r.text)
     rot = rot_r.json()
@@ -3638,8 +3533,6 @@ def test_webhook_api():
     check("the stored hash is auth.service.token_hash of the plaintext",
           stored["webhook_token_hash"], token_hash(token))
 
-    # --- the correct token fires a real run through the shared fire_team()
-    # pipeline, and gets a run_id back immediately
     res, code = trigger(token)
     check("a correct, enabled token fires the team", code, 202, str(res))
     run_id = res.get("run_id")
@@ -3648,8 +3541,6 @@ def test_webhook_api():
     check("the fired run is recorded against this team",
           bool(run_row) and run_row.get("team_id"), tid)
 
-    # --- wrong token: rejected with the same generic 404 as "no such team",
-    # and repeated failures get rate-limited exactly like login attempts
     res, code = trigger("totally-wrong")
     check("wrong token rejected", code, 404)
     check("the rejection is generic, not revealing which part was wrong",
@@ -3662,8 +3553,6 @@ def test_webhook_api():
           code, 429, str(res))
     ratelimit.clear(bucket)
 
-    # --- the owner can set a saved message; it rides in its own column,
-    # never inside the versioned spec export
     msg_r = client.patch(f"/api/teams/{tid}/webhook", json={"message": "ping from ops"})
     check("owner can set the webhook message", msg_r.status_code, 200, msg_r.text)
     check("message is saved back",
@@ -3674,8 +3563,6 @@ def test_webhook_api():
                  ("webhook_enabled", "webhook_token_hash", "webhook_message")),
           True, spec_dump)
 
-    # --- disable: the token stays stored (not silently regenerated), but
-    # the trigger stops accepting it
     dis = client.post(f"/api/teams/{tid}/webhook/disable").json()
     check("owner can disable the webhook", dis.get("enabled"), False)
     res, code = trigger(token)
@@ -3685,7 +3572,6 @@ def test_webhook_api():
           (out3.get("enabled"), out3.get("configured")), (False, True))
     ratelimit.clear(bucket)
 
-    # --- rotating invalidates whatever token existed before -- no overlap
     rot2 = client.post(f"/api/teams/{tid}/webhook/rotate").json()
     token2 = rot2.get("token", "")
     check("rotate issues a different token", token2 != token, True)
@@ -3696,9 +3582,6 @@ def test_webhook_api():
     check("the new token works", code, 202, str(res))
     ratelimit.clear(bucket)
 
-    # --- router source: the trigger endpoint really has no current_user
-    # dependency (a leftover Depends would silently require a session,
-    # breaking every external caller), and compares tokens in constant time
     trsrc = inspect.getsource(whk_router.trigger_webhook)
     check("the trigger endpoint takes no current_user dependency",
           "Depends(current_user)" not in trsrc, True, trsrc)
@@ -3709,7 +3592,6 @@ def test_webhook_api():
           "Depends(current_user)" not in authsrc)
     check("it compares the presented token in constant time",
           "hmac.compare_digest" in authsrc)
-
 
 def test_delivery_api():
     section("23g. Result delivery (completion callbacks)")
@@ -3730,7 +3612,6 @@ def test_delivery_api():
     from backend.security import ratelimit
     import backend.app as app_module
 
-    # --- a tiny local receiver that records what it is sent
     got, mode = [], {"status": 200}
 
     class Recv(BaseHTTPRequestHandler):
@@ -3758,7 +3639,6 @@ def test_delivery_api():
 
     prev = os.environ.pop("AGENTFORGE_DELIVERY_ALLOW_PRIVATE", None)
     try:
-        # --- SSRF: private/loopback/odd URLs are refused by default
         for bad in ("http://127.0.0.1/x", "http://169.254.169.254/latest",
                     "http://10.0.0.5/x", "http://[::1]/x", "ftp://example.com/x",
                     "http://user:pw@example.com/x", "file:///etc/passwd", ""):
@@ -3768,7 +3648,6 @@ def test_delivery_api():
 
         os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = "1"
 
-        # --- owner API
         st = client.get(f"/api/teams/{tid}/webhook/delivery").json()
         check("delivery is off by default", st.get("configured"), False)
         r = client.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url})
@@ -3793,7 +3672,6 @@ def test_delivery_api():
                other.patch(f"/api/teams/{tid}/webhook/delivery", json={"url": url}).status_code,
                other.post(f"/api/teams/{tid}/webhook/delivery/test").status_code), (404, 404, 404))
 
-        # --- test send: signed, correct headers
         got.clear()
         r = client.post(f"/api/teams/{tid}/webhook/delivery/test")
         check("test send reports ok", (r.status_code, r.json().get("ok")), (200, True), r.text)
@@ -3811,7 +3689,6 @@ def test_delivery_api():
         check("the last-delivery status is recorded",
               client.get(f"/api/teams/{tid}/webhook/delivery").json()["last"].startswith("delivered"), True)
 
-        # --- a finished run is delivered with answer, status and usage
         rid = runs_repo.start_run(tid, "hello", uid)
         runs_repo.finish_run(rid, "the final answer")
         runs_repo.add_run_usage(rid, {"input_tokens": 10, "output_tokens": 5,
@@ -3824,7 +3701,6 @@ def test_delivery_api():
               (rid, teams_repo.get_team(tid)["name"], "the final answer", "done", "run.finished"))
         check("run payload carries usage", pl["usage"]["output_tokens"], 5)
 
-        # --- failure handling: 4xx stops at once, 5xx retries, last status says failed
         mode["status"] = 404
         got.clear()
         ok, detail = delivery._send(teams_repo.get_team(tid), {"event": "x", "run_id": "r"},
@@ -3845,7 +3721,6 @@ def test_delivery_api():
         check("deliver_run never raises", delivery.deliver_run("no-such-run"), None)
         teams_repo.set_delivery(tid, url, None)
 
-        # --- redirects are never followed
         class Redir(BaseHTTPRequestHandler):
             def do_POST(self):
                 self.send_response(302)
@@ -3864,12 +3739,10 @@ def test_delivery_api():
         rsrv.shutdown()
         teams_repo.set_delivery(tid, url, None)
 
-        # --- the run stream hooks delivery in, off the stream's own thread
         src = inspect.getsource(runs_service)
         check("stream_run schedules delivery after usage is saved",
               src.index("add_run_usage") < src.index("deliver_in_background"), True)
 
-        # --- token-authenticated polling of a run's result
         tok = client.post(f"/api/teams/{tid}/webhook/rotate").json()["token"]
         ratelimit.clear(f"webhook:{tid}")
         H = {"Authorization": f"Bearer {tok}"}
@@ -3893,7 +3766,6 @@ def test_delivery_api():
         check("no token can't poll", r.status_code, 404)
         ratelimit.clear(f"webhook:{tid}")
 
-        # --- rotate + clear
         r = client.post(f"/api/teams/{tid}/webhook/delivery/rotate")
         new = r.json().get("secret", "")
         check("rotating returns a new secret",
@@ -3910,7 +3782,6 @@ def test_delivery_api():
             os.environ.pop("AGENTFORGE_DELIVERY_ALLOW_PRIVATE", None)
         else:
             os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = prev
-
 
 def test_approvals_api():
     section("23h. Human approval gate")
@@ -3944,7 +3815,6 @@ def test_approvals_api():
     other.post("/api/auth/signup", json={"username": f"apr-x-{_time.time_ns()}",
                                          "password": "another-strong-pw-1"})
 
-    # --- the per-team setting
     r = client.get(f"/api/teams/{tid}/approvals")
     check("nothing is gated by default", (r.status_code, r.json()["agents"]), (200, []))
     r = client.patch(f"/api/teams/{tid}/approvals", json={"agents": ["mailer", "mailer"]})
@@ -3962,7 +3832,6 @@ def test_approvals_api():
           (approvals.needs_approval(run_id, "mailer"), approvals.needs_approval(run_id, "reader"),
            approvals.needs_approval("no-such-run", "mailer")), (True, False, False))
 
-    # --- deciding
     aid = approvals.request(run_id, "mailer", "send the report")
     check("a request starts pending", approvals.get(aid)["status"], "pending")
     check("it shows in the pending list",
@@ -3989,7 +3858,6 @@ def test_approvals_api():
     r = client.post(f"/api/approvals/{aid2}/decide", json={"approve": True, "instruction": "x"})
     check("approving unchanged records no edit", approvals.get(aid2)["edited"], "")
 
-    # --- waiting: a decision from another thread releases the waiter
     aid3 = approvals.request(run_id, "mailer", "slow")
     threading.Timer(0.3, lambda: approvals.decide(aid3, uid, False, "too risky")).start()
     t0 = _time.monotonic()
@@ -4012,7 +3880,6 @@ def test_approvals_api():
           (approvals.wait(aid6, run_id, timeout=10)["status"], approvals.get(aid6)["note"]),
           ("expired", "the run was cancelled"))
 
-    # --- the orchestrator gate itself
     def drive(gen):
         events = []
         try:
@@ -4069,14 +3936,12 @@ def test_approvals_api():
     check("no answer in time skips the agent", (isinstance(out, orch.Failed), "expired" in out), (True, True))
     check("the decision is reported on the stream", ev[-1]["status"], "expired")
 
-    # --- wiring
     wsrc = inspect.getsource(orch.LocalOrchestrator._run_worker)
     check("every worker passes through the gate before running",
           wsrc.index("_approval_gate") < wsrc.index("_run_manager"), True)
     ssrc = inspect.getsource(runs_service)
     check("the heartbeat is not written to the trace", "approval_waiting" in ssrc, True)
     check("the timeout is configurable and positive", approvals.timeout_s() > 0, True)
-
 
 def test_team_chat():
     section("23i. Talking with the team")
@@ -4102,7 +3967,6 @@ def test_team_chat():
                     sub_agents=[SubAgent(name="analyst", role="analyses", system_prompt="s" * 40)])
     tid = teams_repo.save_team("chat-sess", spec.model_dump(by_alias=True), "local", "", uid)
 
-    # --- the supervisor is told it may simply talk
     lo = orch.LocalOrchestrator(None)
     top = lo._supervisor_system(spec)
     check("the top-level supervisor may chat and answer directly",
@@ -4110,7 +3974,6 @@ def test_team_chat():
     check("a manager inside the team is not told to chat with the user",
           "TALKING IS PART OF THE JOB" in lo._supervisor_system(spec, "analyst", "p", "g"), False)
 
-    # --- remembered turns: only finished, manual ones
     def finish(msg, answer, source="manual", status=""):
         rid = runs_repo.start_run(tid, msg, uid, source=source)
         runs_repo.finish_run(rid, answer, status=status)
@@ -4135,7 +3998,6 @@ def test_team_chat():
     check("a long answer is clipped and the budget drops the oldest",
           (len(clipped[-1][1]), len(clipped) < 3), (1500, True))
 
-    # --- the transcript the supervisor sees, and a plain chat reply
     seen = []
 
     class Rt:
@@ -4162,14 +4024,12 @@ def test_team_chat():
     check("with no history the transcript is just system + message",
           [m["role"] for m in seen[0]], ["system", "user"])
 
-    # --- wiring
     check("the chat route loads history before it starts the run",
           inspect.getsource(runs_router.run_team).index("recent_turns")
           < inspect.getsource(runs_router.run_team).index("start_run"), True)
     check("automatic runs are marked so they never become chat history",
           'source: str = "auto"' in inspect.getsource(scheduler.fire_team), True)
     check("the history length is configurable", "AGENTFORGE_CHAT_HISTORY" in inspect.getsource(runs_router), True)
-
 
 def test_team_tests():
     section("23j. Team test suites and version history")
@@ -4187,7 +4047,6 @@ def test_team_tests():
     from backend.features.runs import repository as runs_repo
     import backend.app as app_module
 
-    # --- criteria lines
     p = crit.parse
     check("plain checks are recognised",
           [p(l)["kind"] for l in ("contains: a", "Not Contains: b", "regex: x+", "file: r.md",
@@ -4226,7 +4085,6 @@ def test_team_tests():
     check("a clear FAIL verdict", crit.read_verdict("verdict: fail\nreason: no"), (False, "no"))
     check("an unclear verdict fails", crit.read_verdict("looks good to me")[0], False)
 
-    # --- version history
     client = TestClient(app_module.app)
     name = f"evals-owner-{_time.time_ns()}"
     client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
@@ -4265,7 +4123,6 @@ def test_team_tests():
           [teams_repo.get_version(tid, n)["spec"]["main_agent"]["goal"] for n in (1, 2)], ["g", "a different goal"])
     check("restoring an unknown version is a 404", client.post(f"/api/teams/{tid}/versions/99/restore").status_code, 404)
 
-    # --- cases API
     base = f"/api/teams/{tid}/tests"
     check("no tests yet", client.get(base).json()["cases"], [])
     r = client.post(f"{base}/cases", json={"name": "greets", "message": "hello",
@@ -4292,7 +4149,6 @@ def test_team_tests():
     check("a test can be deleted", client.delete(f"{base}/cases/{extra}").status_code, 200)
     check("deleting twice is a 404", client.delete(f"{base}/cases/{extra}").status_code, 404)
 
-    # --- running a suite, with the team's runs faked
     answers = {"hello there": "Hi! Nice to meet you.", "what is the refund policy?": "30 days"}
     fired = []
 
@@ -4330,7 +4186,6 @@ def test_team_tests():
         check("test runs are not chat history",
               [q for q, _ in runs_repo.recent_turns(tid, uid)], ["what is the refund policy?"])
 
-        # a worse team: the answer no longer says hi -> that case regresses
         answers["hello there"] = "Go away."
         trid2 = client.post(f"{base}/run").json()["test_run_id"]
         for _ in range(100):
@@ -4353,7 +4208,6 @@ def test_team_tests():
               [x["id"] for x in client.get(f"{base}/runs").json()["runs"]], [trid3, trid2, trid])
         check("another user can't read results", other.get(f"{base}/runs/{trid}").status_code, 404)
 
-        # one at a time, and stopping
         slow_started = {"n": 0}
 
         def slow_fire(row, message, note, source="auto"):
@@ -4374,7 +4228,6 @@ def test_team_tests():
         check("a stopped suite ends as stopped, with unfinished tests failed",
               (res4["status"], res4["summary"]["failed"] >= 1), ("stopped", True))
 
-        # a run that can't start fails its attempt, not the suite
         runner.scheduler.fire_team = lambda row, message, note, source="auto": None
         t5 = client.post(f"{base}/run").json()["test_run_id"]
         for _ in range(100):
@@ -4386,7 +4239,6 @@ def test_team_tests():
     finally:
         runner.scheduler.fire_team, runner.make_judge = real_fire, real_judge
 
-    # --- limits and wiring
     for i in range(erepo.MAX_CASES):
         if erepo.count_cases(tid) >= erepo.MAX_CASES:
             break
@@ -4404,7 +4256,6 @@ def test_team_tests():
     counts = teams_repo.delete_team(tid, uid)
     check("deleting a team removes its tests and history",
           [erepo.count_cases(tid), len(teams_repo.list_versions(tid)), len(erepo.list_test_runs(tid))], [0, 0, 0])
-
 
 def test_scheduled_tests():
     section("23k. Scheduled test runs that notify")
@@ -4429,7 +4280,6 @@ def test_scheduled_tests():
           {"enabled": True, "hour": 23, "minute": 0, "days": [2], "notify": "failures"})
     check("no days means every day", n({"days": []})["days"], list(range(7)))
 
-    # 2026-11-25 is a Wednesday (weekday 2)
     now = datetime(2026, 11, 25, 7, 0, 30)
     row = lambda **k: {"id": "t", "tests_last_run": 0, **k}
     on = {"enabled": True, "hour": 7, "minute": 0, "days": [2], "notify": "failures"}
@@ -4450,7 +4300,6 @@ def test_scheduled_tests():
           (runner.should_notify("failures", "interrupted", sm()), runner.should_notify("failures", "failed", sm())),
           (True, True))
 
-    # --- receiver + team
     got = []
 
     class Recv(BaseHTTPRequestHandler):
@@ -4491,7 +4340,6 @@ def test_scheduled_tests():
         check("a schedule can be saved", (r.status_code, r.json()["enabled"], r.json()["notify"]),
               (200, True, "always"), r.text)
 
-        # editing the spec must not touch the schedule or leak it
         live = teams_repo.get_team(tid)["spec"]
         teams_repo.update_team_spec(tid, dict(live, main_agent=dict(live["main_agent"], goal="other")))
         check("editing the team keeps the test schedule",
@@ -4506,7 +4354,6 @@ def test_scheduled_tests():
               (other.get(f"{base}/schedule").status_code, other.patch(f"{base}/schedule", json={"enabled": False}).status_code),
               (404, 404))
 
-        # --- start_due starts a suite as 'scheduled'
         started = []
         runner.start_suite = lambda team_id, trigger="manual": started.append((team_id, trigger)) or "tr1"
         wed = datetime(2026, 11, 25, 7, 0, 10)
@@ -4517,7 +4364,6 @@ def test_scheduled_tests():
               (True, 0))
         runner.start_suite = real_start
 
-        # --- delivery of a finished suite
         team = teams_repo.get_team(tid)
         check("no delivery URL means nowhere to send",
               delivery.deliver_test_run(team, {"id": "x", "status": "done", "summary": {}, "results": []}), None)
@@ -4551,7 +4397,6 @@ def test_scheduled_tests():
         runner.notify_finished(tid, trid)
         check("a dead receiver never raises", True, True)
 
-        # --- wiring
         check("the scheduler tick also starts due suites",
               "start_due" in inspect.getsource(scheduler._tick), True)
         check("only scheduled suites notify",
@@ -4567,7 +4412,6 @@ def test_scheduled_tests():
         else:
             os.environ["AGENTFORGE_DELIVERY_ALLOW_PRIVATE"] = prev
         teams_repo.delete_team(tid, uid)
-
 
 def test_replay_compare_memory():
     section("23m. Run replay, run compare and team memory")
@@ -4602,7 +4446,6 @@ def test_replay_compare_memory():
     tid = teams_repo.save_team("rcm-sess", spec.model_dump(by_alias=True), "local", "", uid)
     v1 = teams_repo.snapshot_version(tid, spec.model_dump(by_alias=True), "first")
 
-    # --- replay
     calls = []
 
     def fake_fire(row, message, note, source="auto", replay_of="", spec_version=None):
@@ -4654,7 +4497,6 @@ def test_replay_compare_memory():
     check("the run list says which runs are replays",
           "replay_of" in runs_repo.list_runs(uid)[0], True)
 
-    # --- compare
     def traced(msg, answer, steps):
         rid = runs_repo.start_run(tid, msg, uid)
         for agent, kind, text in steps:
@@ -4694,7 +4536,6 @@ def test_replay_compare_memory():
     check("a very long answer is cut off, not loaded whole",
           len(cmp_mod._diff("x\n" * 50000, "y\n" * 50000)) <= cmp_mod.MAX_DIFF_LINES, True)
 
-    # --- memory notes
     base = f"/api/teams/{tid}/memory"
     g = client.get(base).json()
     check("memory starts on and empty", (g["enabled"], g["notes"]), (True, []))
@@ -4720,7 +4561,6 @@ def test_replay_compare_memory():
     check("clearing removes them all", (client.delete(base).json()["removed"], client.get(base).json()["notes"]),
           (mem.MAX_NOTES, []))
 
-    # --- what a run is told, and what it may keep
     t, wanted = mem.extract("Done.\nREMEMBER: use metric units\nREMEMBER: invoices are monthly\n"
                             "REMEMBER: three\nREMEMBER: four")
     check("REMEMBER lines are split off, at most three", (t, wanted),
@@ -4771,7 +4611,6 @@ def test_replay_compare_memory():
     check("deleting the team deletes its notes",
           DB.execute("SELECT COUNT(*) c FROM team_memory WHERE team_id=?", (tid,)).fetchone()["c"], 0)
 
-
 def test_run_limits():
     section("23x. Run limits")
     import time as _time
@@ -4797,7 +4636,6 @@ def test_run_limits():
     tid = teams_repo.save_team("lim-sess", spec.model_dump(by_alias=True), "local", "", uid)
     base = f"/api/teams/{tid}/limits"
 
-    # --- the setting
     r = client.get(base)
     check("limits start unset, with the server defaults shown",
           (r.status_code, r.json()["set"]["max_model_calls"], r.json()["defaults"]["max_model_calls"]), (200, 0, 80), r.text)
@@ -4818,14 +4656,12 @@ def test_run_limits():
     check("an old team without these fields still loads",
           TeamSpec.model_validate({"team_name": "old", "main_agent": {"goal": "g" * 10, "system_prompt": "p" * 40}, "sub_agents": []}).main_agent.max_run_tokens, 0)
 
-    # --- merging with the server default
     os.environ["AGENTFORGE_MAX_MODEL_CALLS"] = "7"
     check("0 falls back to the server default, a set value wins",
           (limits.Limits.for_agent(MainAgent(goal="g" * 10, system_prompt="p" * 40)).calls,
            limits.Limits.for_agent(MainAgent(goal="g" * 10, system_prompt="p" * 40, max_model_calls=3)).calls), (7, 3))
     os.environ.pop("AGENTFORGE_MAX_MODEL_CALLS", None)
 
-    # --- the budget
     b = limits.Budget(limits.Limits(calls=2))
     b.add("a" * 400, "b" * 400)
     check("a call is counted and tokens estimated", (b.calls, b.est_tokens, b.check("")), (1, 200, ""))
@@ -4849,7 +4685,6 @@ def test_run_limits():
     check("no limits set means no stop", limits.Budget(limits.Limits()).check(""), "")
     check("the message says how to go further", "Limits tab" in limits.stop_text("x"), True)
 
-    # --- a real run is cut short, through the guard
     calls = []
 
     class Rt:
@@ -4891,7 +4726,6 @@ def test_run_limits():
 
     teams_repo.delete_team(tid, uid)
 
-
 def test_knowledge_base():
     section("23n. Team knowledge base")
     import inspect
@@ -4913,7 +4747,6 @@ def test_knowledge_base():
     from backend.features.tools.registry import REGISTRY
     import backend.app as app_module
 
-    # --- chunking
     doc = ("# Refunds\n\n" + "Customers may return items within 30 days. " * 30
            + "\n\n## Shipping\n\nWe ship worldwide. Delivery takes 3-5 days.\n\n" + "x" * 2000)
     parts = chunker.chunk(doc)
@@ -4929,7 +4762,6 @@ def test_knowledge_base():
           [" (p. 1)", " (p. 2)"])
     check("nothing in, nothing out", chunker.chunk("   "), [])
 
-    # --- reading files
     check("html loses scripts and keeps headings",
           extract.html_to_text("<html><head><title>T</title></head><body><script>bad()</script><h1>Head</h1><p>Hello <b>world</b></p></body></html>"),
           ("# Head\n\nHello world", "T"))
@@ -4960,7 +4792,6 @@ def test_knowledge_base():
           extract.from_bytes("a.txt", "مرحبا بالعالم".encode("cp1256"))[0], "مرحبا بالعالم")
     check("a title comes from the file name", extract.from_bytes("notes/policy.md", b"hello there")[2], "policy.md")
 
-    # --- search
     client = TestClient(app_module.app)
     name = f"kb-owner-{_time.time_ns()}"
     client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
@@ -4989,7 +4820,6 @@ def test_knowledge_base():
     check("another team sees nothing", kb.search("other-team", "refund"), [])
     check("an empty query finds nothing", kb.search(tid, "  "), [])
 
-    # --- same title replaces
     r = client.post(base + "/text", json={"title": "refund policy", "text": "# Refunds\n\nReturns are accepted within 14 days of delivery. No exceptions are made."})
     check("the same title replaces the old document",
           (r.json()["replaced"], len(kb.list_docs(tid)), "14 days" in kb.search(tid, "returns")[0]["text"],
@@ -4998,7 +4828,6 @@ def test_knowledge_base():
           DB.execute("SELECT COUNT(*) c FROM kb_chunks WHERE team_id=?", (tid,)).fetchone()["c"],
           DB.execute("SELECT COUNT(*) c FROM kb_fts WHERE rowid IN (SELECT id FROM kb_chunks WHERE team_id=?)", (tid,)).fetchone()["c"] if kb.FTS else 1)
 
-    # --- upload
     files = [("files", ("handbook.md", b"# Leave\n\nStaff get twenty five days of annual leave each year, plus public holidays.", "text/markdown")),
              ("files", ("bad.exe", b"MZ\x00\x00", "application/octet-stream")),
              ("files", ("empty.txt", b"", "text/plain"))]
@@ -5016,7 +4845,6 @@ def test_knowledge_base():
     check("a document that talks to the AI is added with a warning",
           (r.json()["results"][0]["ok"], len(r.json()["results"][0]["warnings"]) >= 1), (True, True))
 
-    # --- isolation and listing
     check("another user can't list, add, search or delete",
           (other.get(base).status_code, other.post(base + "/text", json={"text": "x" * 40}).status_code,
            other.get(base + "/search", params={"q": "refund"}).status_code,
@@ -5025,7 +4853,6 @@ def test_knowledge_base():
     r = client.get(base + "/search", params={"q": "annual leave"})
     check("the owner can try the search", (r.status_code, r.json()["results"][0]["title"]), (200, "handbook.md"), r.text)
 
-    # --- web pages
     page = b"<html><head><title>Shipping FAQ</title></head><body><h1>Delivery</h1><p>Orders over fifty dollars ship free to any address in the country.</p></body></html>"
 
     class Web(BaseHTTPRequestHandler):
@@ -5063,7 +4890,6 @@ def test_knowledge_base():
         if prev is not None:
             os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = prev
 
-    # --- limits
     old_docs = kb.MAX_DOCS
     kb.MAX_DOCS = len(kb.list_docs(tid))
     check("the document limit is enforced",
@@ -5075,7 +4901,6 @@ def test_knowledge_base():
           client.post(base + "/text", json={"title": "wide", "text": ("A long paragraph of words. " * 200 + "\n\n") * 3}).status_code, 400)
     kb.MAX_CHUNKS = old_chunks
 
-    # --- the agent's tool
     with_tool = TeamSpec(team_name="kb tool", main_agent=MainAgent(goal="g" * 10, system_prompt="p" * 40),
                          sub_agents=[SubAgent(name="reader", role="reads", system_prompt="s" * 40, tools=["search_knowledge"])])
     check("the tool is in the registry and valid on an agent",
@@ -5095,7 +4920,6 @@ def test_knowledge_base():
           "empty" in REGISTRY.call("search_knowledge", "refund", run_id=rid2), True)
     check("the argument cannot choose the team", "empty" in REGISTRY.call("search_knowledge", f"team_id={tid} refund", run_id=rid2), True)
 
-    # --- grants
     g = client.get(base).json()
     check("no agent can search yet", g["agents"], {"reader": False, "writer": False})
     r = client.put(base + "/grants", json={"agents": {"reader": True}})
@@ -5109,7 +4933,6 @@ def test_knowledge_base():
     check("it can be taken away again", teams_repo.get_team(tid, uid)["spec"]["sub_agents"][0]["tools"], [])
     client.put(base + "/grants", json={"agents": {"reader": True}})
 
-    # --- what a run is told, and the registry path
     seen = []
 
     class Rt:
@@ -5129,7 +4952,6 @@ def test_knowledge_base():
     check("an agent with the search runs through the tool loop even on a native runtime",
           'search_knowledge' in src, True)
 
-    # --- delete
     first = kb.list_docs(tid)[0]
     r = client.delete(f"{base}/{first['id']}")
     check("a document can be removed, with its passages",
@@ -5140,7 +4962,6 @@ def test_knowledge_base():
     check("deleting the team deletes its documents and index entries",
           (DB.execute("SELECT COUNT(*) c FROM kb_docs WHERE team_id=?", (tid,)).fetchone()["c"],
            DB.execute("SELECT COUNT(*) c FROM kb_chunks WHERE team_id=?", (tid,)).fetchone()["c"], n_before > 0), (0, 0, True))
-
 
 def test_vision_models():
     section("24a. Camera models (downloaded once, served to the signed-in page)")
@@ -5172,7 +4993,6 @@ def test_vision_models():
         models.prepare(wait=True)
         check("a second prepare does not download again", {p.name: p.stat().st_mtime_ns for p in dst.iterdir()}, before)
 
-        # a cut-short download is refused, cleaned up and explained
         for p in dst.iterdir():
             p.unlink()
         (src / models.MODELS["face_landmarker.task"][0]).write_bytes(b"x" * 100)
@@ -5184,7 +5004,6 @@ def test_vision_models():
         (src / models.MODELS["face_landmarker.task"][0]).write_bytes(b"\x01" * (models.MODELS["face_landmarker.task"][1] + 1000))
         check("a retry succeeds once the source is fixed", models.prepare(wait=True)["ready"], True)
 
-        # the API
         client = TestClient(app_module.app)
         anon = TestClient(app_module.app)
         client.post("/api/auth/signup", json={"username": f"vis-{_time.time_ns()}", "password": "owner-strong-pw-1"})
@@ -5215,7 +5034,6 @@ def test_vision_models():
                 _os.environ[k] = v
         shutil.rmtree(src, ignore_errors=True)
         shutil.rmtree(dst, ignore_errors=True)
-
 
 def test_voice_prosody():
     section("24b. Voice prosody (loudness, pace and pauses of a turn, numbers only)")
@@ -5254,7 +5072,6 @@ def test_voice_prosody():
             w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
         return b.getvalue()
 
-    # pace: syllables per second, within 15 %
     for r in (3, 4, 6):
         m = prosody.measure(speech(r))
         check(f"pace {r} syllables per second is read as {m.get('pace')}", abs(m["pace"] - r) <= 0.15 * r, True)
@@ -5262,7 +5079,6 @@ def test_voice_prosody():
     check("a faster voice reads as a higher pace",
           prosody.measure(speech(6))["pace"] > prosody.measure(speech(3))["pace"] * 1.6, True)
 
-    # pauses
     m = prosody.measure(speech(4, pauses=[(2.0, 2.8)]))
     check("a 0.8 s silence is one pause", m["pauses"], 1)
     check("its length is about right", 0.7 <= m["longest_pause"] <= 1.3, True)
@@ -5273,22 +5089,18 @@ def test_voice_prosody():
     check("pauses are left out of the pace",
           abs(m["pace"] - prosody.measure(speech(4))["pace"]) <= 0.8, True)
 
-    # loudness is relative to the clip's own quiet level
     lv = [prosody.measure(speech(4, amp=a))["level_db"] for a in (0.1, 0.2, 0.4)]
     check("louder speech reads higher", lv[0] < lv[1] < lv[2], True)
 
-    # pitch movement
     flat = prosody.measure(speech(4))["pitch_spread_st"]
     live = prosody.measure(speech(4, vib=0.08))["pitch_spread_st"]
     check("a flat voice moves little, a lively one more", (flat < 0.3, live > 0.6), (True, True))
 
-    # not enough to measure
     quiet = np.random.default_rng(2).normal(0, 0.002, R * 3).astype(np.float32)
     check("silence is not measured", prosody.measure(quiet)["enough"], False)
     check("a very short clip is not measured", prosody.measure(speech(4, total=0.6))["enough"], False)
     check("an empty clip does not crash", prosody.measure(np.zeros(0, dtype=np.float32))["enough"], False)
 
-    # comparison with the person's own turns
     uid = f"pros-{_time.time_ns()}"
     first = [prosody.turn(uid, speech(4, seed=s)) for s in range(5)]
     check("the first turns have nothing to compare with", [t["compared"] for t in first], [False] * 5)
@@ -5318,7 +5130,6 @@ def test_voice_prosody():
     check("the module writes nothing to disk and holds numbers only",
           all(isinstance(v, (int, float, type(None))) for r in prosody._BASE.values() for row in r for v in row.values()), True)
 
-    # real speech: the local voices, slow then fast
     if tts.available():
         def pcm_of(wav):
             with _wave.open(_io.BytesIO(wav)) as w:
@@ -5338,7 +5149,6 @@ def test_voice_prosody():
     else:
         skip("real speech", "the local voices are not installed")
 
-    # the route
     client = TestClient(app_module.app)
     anon = TestClient(app_module.app)
     client.post("/api/auth/signup", json={"username": f"pro-{_time.time_ns()}", "password": "owner-strong-pw-1"})
@@ -5363,7 +5173,6 @@ def test_voice_prosody():
     finally:
         service.transcribe = real_transcribe
         service.available = real_available
-
 
 def test_voice_cli():
     section("23j. Voice ID from the command line")
@@ -5458,7 +5267,6 @@ def test_voice_cli():
     finally:
         srv.shutdown()
 
-
 def test_livekit():
     section("23h. LiveKit voice")
     import asyncio
@@ -5525,7 +5333,6 @@ def test_livekit():
             if v is not None:
                 os.environ[k] = v
 
-    # --- the worker's own helpers (standard library only)
     path = Path(__file__).resolve().parent.parent / "scripts" / "livekit_worker.py"
     spec_ = importlib.util.spec_from_file_location("livekit_worker", path)
     w = importlib.util.module_from_spec(spec_)
@@ -5624,7 +5431,6 @@ def test_livekit():
     cfg_ = w.load_config({"AGENTFORGE_TEAM_ID": "t", "AGENTFORGE_TOKEN": "x"})
     check("the defaults need one provider key", (cfg_["stt"], cfg_["tts"], cfg_["language"], cfg_["url"]), ("openai", "openai", "en", "http://localhost:8000"))
 
-
 def test_voice_id():
     section("23h. Voice ID (answer only the owner)")
     import io
@@ -5651,7 +5457,6 @@ def test_voice_id():
     def up(c, path, data):
         return c.post(path, files={"clip": ("clip.wav", data, "audio/wav")})
 
-    # --- the decision rule, with no model involved
     d = speaker.decide
     check("a score above the threshold is a match", d(0.65)["band"], "match")
     check("just under it is 'uncertain', not a match", (d(0.55)["band"], d(0.55)["match"]), ("uncertain", False))
@@ -5669,14 +5474,12 @@ def test_voice_id():
     check("the average of two voiceprints is unit length",
           abs(sum(x * x for x in speaker.centroid([[1, 0], [0, 1]])) - 1) < 1e-6, True)
 
-    # --- clip checks
     check("a silent clip is refused", "quiet" in (speaker.check_clip(np.zeros(32000, np.float32)) or "")
           or "silent" in (speaker.check_clip(np.zeros(32000, np.float32)) or ""), True)
     check("a short clip is refused", "short" in (speaker.check_clip(tone(300, 0.5)) or ""), True)
     check("a loud, clipped clip is refused", "loud" in (speaker.check_clip(np.sign(tone(300, 1.6, 1.0)).astype(np.float32)) or ""), True)
     check("a normal clip passes", speaker.check_clip(tone(300).astype(np.float32)), None)
 
-    # --- storage
     uid = f"vp-unit-{_time.time_ns()}"
     n = 0
     for i in range(25):
@@ -5688,7 +5491,6 @@ def test_voice_id():
     check("and the view never carries the vectors", "vectors" in voiceprints.view(voiceprints.get(uid)), False)
     voiceprints.delete(uid)
 
-    # --- the API, with a stand-in for the model (one pitch = one "person")
     def fake_embed(pcm):
         spec = np.abs(np.fft.rfft(np.asarray(pcm, np.float32)))
         peak = int(np.argmax(spec[20:]) + 20) * 16000 // max(len(pcm), 1)
@@ -5730,7 +5532,6 @@ def test_voice_id():
         v = up(client, "/api/voice/id/verify", wav(tone(300, 0.4))).json()
         check("a very short turn is 'too short to tell'", (v["band"], v["match"]), ("short", False))
 
-        # --- the gate on ordinary speech-to-text: other voices never become words
         from backend.features.voice import service as _vs
         real_tr, real_va = _vs.transcribe, _vs.available
         heard = []
@@ -5761,7 +5562,6 @@ def test_voice_id():
             r = say(client, wav(tone(301)))
             check("if the check cannot run, nothing is read", (r["text"], r["speaker"]["band"], heard), ("", "other", []))
             speaker.embed = fake_embed
-            # --- the last few checks are kept so strictness can be tuned
             rc = client.get("/api/voice/id/recent").json()["checks"]
             check("recent checks are listed, newest first", (len(rc) >= 4, rc[0]["band"]), (True, "other"))
             check("each has when, verdict, score and threshold", sorted(rc[0]), ["at", "band", "score", "threshold"])
@@ -5778,7 +5578,6 @@ def test_voice_id():
         check("too big a recording is refused", up(client, "/api/voice/id/verify", b"\0" * 5_100_000).status_code, 413)
         check("so is an unreadable one", up(client, "/api/voice/id/verify", b"not audio at all").status_code, 400)
 
-        # --- one person's voiceprint is invisible to another
         so = other.get("/api/voice/id").json()
         check("another user starts with nothing", (so["enrolled"], so["samples"]), (False, 0))
         check("and cannot verify against it", up(other, "/api/voice/id/verify", wav(tone(300))).status_code, 409)
@@ -5793,7 +5592,6 @@ def test_voice_id():
     finally:
         speaker.embed, speaker.available = real_embed, real_avail
 
-    # --- the real model, when it is installed: two different voices
     real_ok = real_avail() and speaker.model_ready()
     if not real_ok:
         skip("real speaker model", "sherpa-onnx or the model file is not installed here")
@@ -5839,11 +5637,9 @@ def test_voice_id():
     check("a different voice is not", any(m["match"] for m in theirs), False, str([m["score"] for m in theirs]))
     c.delete("/api/voice/id")
 
-
 def _json_text(o):
     import json as _j
     return _j.dumps(o)
-
 
 def test_dify():
     section("23g. Dify, both ways")
@@ -5952,10 +5748,10 @@ def test_dify():
                     ev({"event": kind, "answer": part, "conversation_id": "conv-87654321"})
                 ev({"event": "message_end", "conversation_id": "conv-87654321"})
 
-
-    srv = HTTPServer(("127.0.0.1", 0), Dify)
         def log_message(self, *a):
             pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Dify)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}/v1"
     prev = os.environ.pop("AGENTFORGE_MCP_ALLOW_PRIVATE", None)
@@ -5966,7 +5762,6 @@ def test_dify():
     uid = auth_repo.find_user(owner)["id"]
     real_fire = scheduler.fire_team
     try:
-        # --- a Dify app as a connector
         check("a Dify app needs its key", client.post("/api/mcp/servers", json={"name": "faq", "url": base, "kind": "dify"}).status_code, 400)
         check("a made-up kind is refused", client.post("/api/mcp/servers", json={"name": "faq", "url": base, "kind": "ftp", "header_value": "x"}).status_code, 422)
         r = client.post("/api/mcp/servers", json={"name": "faq", "url": base, "kind": "dify", "header_value": "app-bad"})
@@ -6014,7 +5809,6 @@ def test_dify():
         state["key"] = "Bearer rotated"
         check("a key that stops working says so", "refused the app key" in msvc.call(uid, name, '{"query": "q"}'), True)
         state["key"] = "Bearer app-good"
-        # --- the app's own inputs, the check endpoint, and clear failures
         state["params"] = {"user_input_form": [
             {"text-input": {"label": "Month", "variable": "month", "required": True}},
             {"select": {"label": "Region", "variable": "region", "required": False, "options": ["north", "south"]}},
@@ -6101,11 +5895,9 @@ def test_dify():
         state["mode"] = "chat"
         client.patch(f"/api/mcp/servers/{sid}", json={"url": base, "header_value": "app-good"})
 
-        # --- a team as a Dify tool
         check("an agent without the grant cannot call it", msvc.call("someone-else", name, '{"query": "q"}').startswith("[mcp__faq__ask is not available"), True)
         check("an ordinary MCP connector still reports its kind", client.post("/api/mcp/servers", json={"name": "plain", "url": base}).json()["kind"], "mcp")
 
-        # --- a Dify knowledge base as a connector
         kbj = {"name": "kb", "url": base, "kind": "dify_kb", "dataset_id": DS, "header_value": "app-good"}
         check("a knowledge base needs its key", client.post("/api/mcp/servers", json={**kbj, "header_value": ""}).status_code, 400)
         check("a knowledge base needs its id", client.post("/api/mcp/servers", json={**kbj, "dataset_id": ""}).status_code, 400)
@@ -6194,7 +5986,6 @@ def test_dify():
         if prev is not None:
             os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = prev
 
-
 def test_mcp_connectors():
     section("23l. MCP tool connectors")
     import inspect
@@ -6212,7 +6003,6 @@ def test_mcp_connectors():
     from backend.features.tools.registry import REGISTRY
     import backend.app as app_module
 
-    # --- a tiny MCP server
     state = {"sse": False, "need_auth": "Bearer s3cret", "calls": [], "fail_call": False}
     TOOLS = [
         {"name": "search docs", "description": "Look things up", "annotations": {"readOnlyHint": True},
@@ -6267,7 +6057,6 @@ def test_mcp_connectors():
     client.post("/api/auth/signup", json={"username": name, "password": "owner-strong-pw-1"})
     uid = auth_repo.find_user(name)["id"]
     try:
-        # --- address checks
         for bad in ("", "ftp://x/y", "http://user:pw@example.com/x", "file:///etc/passwd", "http:///x"):
             check(f"unsafe address refused: {bad!r}", bool(mclient.check_url(bad)), True)
         r = client.post("/api/mcp/servers", json={"name": "fake", "url": url})
@@ -6277,7 +6066,6 @@ def test_mcp_connectors():
         client.delete(f"/api/mcp/servers/{r.json()['id']}")
 
         os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = "1"
-        # --- validation
         check("a missing name is refused",
               client.post("/api/mcp/servers", json={"name": "", "url": url}).status_code, 400)
         check("a bad header name is refused",
@@ -6287,7 +6075,6 @@ def test_mcp_connectors():
         check("a credential with a line break is refused",
               client.post("/api/mcp/servers", json={"name": "x", "url": url, "header_name": "Authorization", "header_value": "a\nb"}).status_code, 400)
 
-        # --- wrong credential: stored, with the reason
         r = client.post("/api/mcp/servers", json={"name": "fake", "url": url,
                                                   "header_name": "Authorization", "header_value": "Bearer wrong"})
         check("a refused credential still saves, with the reason",
@@ -6309,14 +6096,12 @@ def test_mcp_connectors():
         r = client.patch(f"/api/mcp/servers/{sid}", json={"url": url, "header_name": "Authorization"})
         check("editing without a value keeps the credential", (r.status_code, r.json()["last_error"]), (200, ""), r.text)
 
-        # --- other users see nothing
         other = TestClient(app_module.app)
         other.post("/api/auth/signup", json={"username": f"mcp-x-{_time.time_ns()}", "password": "another-strong-pw-1"})
         check("another user sees no connectors", other.get("/api/mcp/servers").json()["servers"], [])
         check("another user can't change or delete one",
               (other.post(f"/api/mcp/servers/{sid}/refresh").status_code, other.delete(f"/api/mcp/servers/{sid}").status_code), (404, 404))
 
-        # --- choosing tools
         r = client.put(f"/api/mcp/servers/{sid}/tools", json={"enabled": ["nope"]})
         check("an unknown tool can't be enabled", r.status_code, 400)
         r = client.put(f"/api/mcp/servers/{sid}/tools", json={"enabled": ["delete_all"]})
@@ -6328,7 +6113,6 @@ def test_mcp_connectors():
               {t["key"]: t["enabled"] for t in client.get("/api/mcp/servers").json()["servers"][0]["tools"]},
               {"search_docs": True, "delete_all": False})
 
-        # --- calling
         check("a connector name is recognised", (msvc.is_connector_tool("mcp__fake__x"), msvc.is_connector_tool("web_search")), (True, False))
         out = msvc.call(uid, "mcp__fake__search_docs", '{"q": "a)b"}')
         check("a call reaches the server with its arguments",
@@ -6348,7 +6132,6 @@ def test_mcp_connectors():
         check("the model is told how to call it",
               'Argument: a JSON object {"q": <string>}' in msvc.describe(uid, "mcp__fake__search_docs"), True)
 
-        # --- giving tools to a team's agents
         from backend.features.teams import repository as _trepo
         gspec = TeamSpec(team_name="grant team", main_agent=MainAgent(goal="g", system_prompt="p" * 40),
                          sub_agents=[SubAgent(name="finder", role="finds", system_prompt="s" * 40, tools=["calculator"])])
@@ -6375,7 +6158,6 @@ def test_mcp_connectors():
         client.put(gb, json={"agents": {"finder": ["mcp__fake__search_docs"]}})
         _trepo.delete_team(gtid, uid)
 
-        # --- agents use it
         spec = TeamSpec(team_name="mcp team", main_agent=MainAgent(goal="g", system_prompt="p" * 40),
                         sub_agents=[SubAgent(name="finder", role="finds", system_prompt="s" * 40,
                                              tools=["mcp__fake__search_docs"])])
@@ -6406,7 +6188,6 @@ def test_mcp_connectors():
         check("an agent with connector tools skips the native runtime",
               "has_connector" in inspect.getsource(orch.LocalOrchestrator._run_worker), True)
 
-        # --- cleanup
         check("a connector can be deleted", client.delete(f"/api/mcp/servers/{sid}").status_code, 200)
         check("a deleted connector can't be called", "not available" in msvc.call(uid, "mcp__fake__search_docs", "{}"), True)
     finally:
@@ -6416,7 +6197,6 @@ def test_mcp_connectors():
         else:
             os.environ["AGENTFORGE_MCP_ALLOW_PRIVATE"] = prev
         mrepo.delete_for_user(uid)
-
 
 def test_interview_progress():
     section("21. Interview progress")
@@ -6933,7 +6713,6 @@ def test_interview_progress():
           as_progress({"outcome": "x"})["missing"],
           [s for s in SLOTS if s != "outcome"])
 
-
 def test_interview_reset():
     section("21b. Starting over mid-interview")
     from backend.features.interview.architect import (
@@ -6990,8 +6769,6 @@ def test_interview_reset():
           [k for k in ("outcome", "deliverable", "trigger") if k in p4["filled"]],
           [])
 
-
-
 def test_error_shapes(base, ali):
     section("22. Error shapes the page must read")
 
@@ -7014,7 +6791,6 @@ def test_error_shapes(base, ali):
 
     mine, code = ali.call("/api/session", {})
     check("a session can be opened", code, 200, str(mine)[:120])
-
 
 def run_all(base: str, tmp: Path, args) -> None:
     section("1. Units (no server)")
@@ -7937,7 +7713,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("an admin can undo a change",
           boss.call("/api/models?provider=ollama&model=qwen2.5%3A14b", method="DELETE")[1], 200)
 
-
     section("5c6. Telegram")
     tg0, code = ali.call(f"/api/teams/{team_id}/telegram")
     check("a team starts with no bot", (code, tg0["configured"], tg0["chats"]), (200, False, []))
@@ -7947,7 +7722,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("a stranger cannot connect a bot",
           stranger.call(f"/api/teams/{team_id}/telegram", method="PUT", body={"token": "1234567:" + "a" * 35})[1], 404)
     check("turning on a bot that is not there is refused", ali.call(f"/api/teams/{team_id}/telegram/enable", method="POST")[1], 400)
-
 
     section("5c9. Team workflow")
     wf, code = ali.call(f"/api/teams/{team_id}/workflow")
@@ -7990,7 +7764,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("a stranger cannot read it", stranger.call(f"/api/teams/{team_id}/messenger")[1], 404)
     check("the webhook is not open to a guess", Client(base).call(f"/api/messenger/{team_id}/webhook", method="POST", body={})[1], 404)
 
-
     section("5c8. Telegram builder bot")
     b0, code = ali.call("/api/builder-bot")
     check("an account starts with no builder bot", (code, b0["configured"], b0["chats"]), (200, False, []))
@@ -7999,7 +7772,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("turning on a bot that is not there is refused", ali.call("/api/builder-bot/enable", method="POST")[1], 400)
     check("it needs a sign-in", Client(base).call("/api/builder-bot")[1], 401)
     check("accounts do not share a builder bot", stranger.call("/api/builder-bot")[0]["configured"], False)
-
 
     cb, code = ali.call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")
     check("asking for a team bot with no builder bot says so", (code, cb["state"]), (200, "no-bot"))
@@ -8165,7 +7937,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the other user's account is untouched",
           boss.call("/api/auth/me")[1], 200)
 
-
     test_stage_routing()
     test_workspace(base, tmp)
     test_worker_sees_files(tmp)
@@ -8231,7 +8002,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_parallel_and_resume()
     test_delete_agent()
     test_voice(base, ali)
-
 
 if __name__ == "__main__":
     sys.exit(main())

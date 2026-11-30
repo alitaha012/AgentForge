@@ -1,6 +1,3 @@
-// Connectors: tool servers (MCP) the user has connected, which of their
-// tools are switched on, and which of a team's agents may use them.
-// Everything a server sends is shown as text, never as markup.
 
 let connectorList = [];
 

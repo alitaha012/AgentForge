@@ -1,30 +1,20 @@
-// Camera awareness, step C1: consent, the on/off switch and the live indicator.
-// The plan is in the project doc "camera-awareness-plan". Rules this file keeps:
-//   - off by default, and off again after a reload (consent is per session);
-//   - nothing opens the camera until the person agrees in our own dialog;
-//   - while it is on, a visible pill says so and has a Stop button;
-//   - stopping stops every track, so the browser releases the camera;
-//   - the picture never leaves the browser (later steps send only cue text).
-// Later steps (C2+) read the stream from CAM.stream.
 
 const CAM = {
-  state: "off",        // off | asking | on | error
+  state: "off",
   stream: null,
   error: "",
-  agreed: false,       // consent given in this page session
-  video: null,         // the <video> showing the stream (read by later steps)
-  deviceId: "",        // the chosen camera, this page session only
+  agreed: false,
+  video: null,
+  deviceId: "",
   showPreview: true,
-  status: "",          // what the detector is doing (set by cuesdetect.js)
+  status: "",
   root: null, opener: null, pill: null, panel: null,
   listeners: [],
 };
 
 function camOn(fn) { CAM.listeners.push(fn); }
-function camEmit() { for (const f of CAM.listeners) { try { f(CAM.state); } catch { /* a listener must not break the switch */ } } }
+function camEmit() { for (const f of CAM.listeners) { try { f(CAM.state); } catch { } } }
 
-// One fixed corner holding the preview, the cue panel and the indicator, so they
-// stack instead of covering each other.
 function camDock() {
   let d = document.getElementById("cam-dock");
   if (!d) { d = document.createElement("div"); d.id = "cam-dock"; d.className = "cam-dock"; document.body.append(d); }
@@ -42,7 +32,6 @@ function camH(tag, cls, text) {
   return e;
 }
 
-// Plain-language reasons, from the browser's own error names.
 function camReason(err) {
   const n = (err && err.name) || "";
   if (n === "NotAllowedError" || n === "SecurityError")
@@ -66,8 +55,6 @@ async function camOpenStream(deviceId) {
   return navigator.mediaDevices.getUserMedia({ audio: false, video });
 }
 
-// The picture the later steps read. The preview is only mirrored with CSS, so
-// the pixels (and left/right expressions) stay true to the person's own face.
 function camAttach(stream) {
   const v = camH("video", "cam-video");
   v.muted = true; v.autoplay = true; v.setAttribute("playsinline", "");
@@ -84,8 +71,6 @@ async function camDevices() {
   } catch { return []; }
 }
 
-// Switch cameras: the old one is released before the new one is asked for, so
-// two cameras are never held at once.
 async function camSwitch(deviceId) {
   if (CAM.state !== "on" || !deviceId || deviceId === CAM.deviceId) return;
   const prev = CAM.deviceId;
@@ -106,7 +91,6 @@ function camHold(stream) {
   CAM.stream = stream;
   camAttach(stream);
   for (const t of stream.getVideoTracks()) {
-    // Unplugged, or revoked from the address bar: switch off and say so.
     t.addEventListener("ended", () => { if (CAM.stream === stream) camStop("The camera stopped, so it is off."); });
   }
 }
@@ -114,18 +98,16 @@ function camHold(stream) {
 function camReleaseStream() {
   const s = CAM.stream;
   CAM.stream = null;
-  if (CAM.video) { try { CAM.video.srcObject = null; } catch { /* gone */ } CAM.video = null; }
-  if (s) for (const t of s.getTracks()) { try { t.stop(); } catch { /* already ended */ } }
+  if (CAM.video) { try { CAM.video.srcObject = null; } catch { } CAM.video = null; }
+  if (s) for (const t of s.getTracks()) { try { t.stop(); } catch { } }
 }
 
-// Start only after the person agreed in this page session.
 async function camStart() {
   if (CAM.state === "on" || CAM.state === "asking") return CAM.state === "on";
   if (!CAM.agreed) return false;
   CAM.state = "asking"; CAM.error = ""; camRender(); camEmit();
   try {
     const stream = await camOpenStream();
-    // Stopped while the browser prompt was open: release at once.
     if (CAM.state !== "asking") { stream.getTracks().forEach(t => t.stop()); return false; }
     camHold(stream);
     const st = stream.getVideoTracks()[0];
@@ -139,7 +121,6 @@ async function camStart() {
   return CAM.state === "on";
 }
 
-// Stop every track so the camera light and the browser indicator go out.
 function camStop(note) {
   CAM.status = "";
   camReleaseStream();
@@ -148,7 +129,6 @@ function camStop(note) {
   camRender(); camEmit();
 }
 
-// Our own consent dialog comes first; the browser prompt only after "Turn on".
 function camConsent(opener) {
   if (CAM.root) return;
   CAM.opener = opener || document.activeElement;
@@ -200,10 +180,6 @@ function camCloseDialog(keepFocus) {
   if (!keepFocus && CAM.opener && CAM.opener.focus) CAM.opener.focus();
 }
 
-// The indicator pill: always visible while the camera is on or starting.
-// The preview panel: the mirrored picture and, with more than one camera, a
-// picker. Hiding the preview keeps the picture running off-screen (1 px, clear)
-// so the later steps still get frames.
 async function camPanel() {
   if (CAM.state !== "on" || !CAM.video) {
     if (CAM.panel) { CAM.panel.remove(); CAM.panel = null; camDockTidy(); }
@@ -280,10 +256,8 @@ function camToggle(opener) {
   camConsent(opener);
 }
 
-// Release the camera when the page goes away or the person signs out.
 window.addEventListener("pagehide", () => { if (CAM.stream) camStop(); });
 
-// A row in the account menu switches it.
 (function camMount() {
   const anchor = document.getElementById("acct-voiceid") || document.getElementById("acct-add");
   if (!anchor || document.getElementById("acct-camera")) return;
@@ -293,9 +267,6 @@ window.addEventListener("pagehide", () => { if (CAM.stream) camStop(); });
   anchor.after(b);
 })();
 
-// And a button beside the microphone, so it does not have to be found in a menu.
-// It is tried again when the page has finished loading, in case the form was not
-// there yet, and it follows the camera's state like the menu row does.
 function camMountButton() {
   if (document.getElementById("cam-btn")) return true;
   const anchor = document.getElementById("mic") || document.getElementById("send");

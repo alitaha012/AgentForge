@@ -16,21 +16,16 @@ function detailText(payload, fallback) {
   return parts.length ? parts.join("; ") : fallback;
 }
 
-// Extension points for features that add to a request or read its answer without
-// touching every caller (camera awareness uses them). A "before" hook gets
-// (path, opts) and may return new opts; an "after" hook gets (path, opts, response).
-// A hook that throws is ignored: it must never break a request.
 const API_HOOKS = { before: [], after: [] };
 
 async function api(path, opts = {}) {
-  for (const h of API_HOOKS.before) { try { opts = h(path, opts) || opts; } catch { /* a hook must not break a request */ } }
+  for (const h of API_HOOKS.before) { try { opts = h(path, opts) || opts; } catch { } }
   const r = await fetch(API + path, { credentials: "same-origin", ...opts });
-  if (r.ok) for (const h of API_HOOKS.after) { try { h(path, opts, r); } catch { /* ignored */ } }
+  if (r.ok) for (const h of API_HOOKS.after) { try { h(path, opts, r); } catch { } }
   if (r.status === 401) { showGate(); throw new Error("Sign in first."); }
   if (!r.ok) {
     let msg = r.statusText || `HTTP ${r.status}`;
     try { msg = detailText(await r.json(), msg); } catch {}
-
 
     const err = new Error(`${msg} (${r.status})`);
     err.status = r.status;

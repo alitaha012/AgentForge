@@ -20,7 +20,6 @@ big={"camera":[{"key":k,"level":"strong"} for k in A.FACE],"voice":[]}
 chk("capped at 4 items", len([l for l in A.render(big).splitlines() if l.strip()])<=A.MAX_ITEMS+1)
 s=A.section(p)
 chk("section wrapped with rules", "<observed>" in s and "</observed>" in s and "never" in s.lower())
-# a team run: the context reaches the supervisor's system text for that run only
 from backend.features.runs.orchestrator import LocalOrchestrator
 from backend.features.teams.schema import TeamSpec
 import inspect

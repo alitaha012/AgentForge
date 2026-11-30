@@ -24,24 +24,21 @@ from collections import deque
 from typing import Any, Deque, Dict, Optional
 
 RATE = 16000
-FRAME = 400                  # 25 ms
-HOP = 160                    # 10 ms
-MIN_PAUSE_S = 0.25           # a silent pause is at least this long
-MIN_SPEECH_S = 1.2           # less speech than this is not measured
-MIN_DIP_DB = 1.0             # a syllable peak needs a dip of this size beside it
-SMOOTH_FRAMES = 3            # intensity smoothing before looking for peaks (10 ms each)
-MERGE_S = 0.05               # peaks closer than this are one syllable
-VOICED_MIN = 0.45            # normalised autocorrelation needed to call a frame voiced
+FRAME = 400
+HOP = 160
+MIN_PAUSE_S = 0.25
+MIN_SPEECH_S = 1.2
+MIN_DIP_DB = 1.0
+SMOOTH_FRAMES = 3
+MERGE_S = 0.05
+VOICED_MIN = 0.45
 F0_MIN, F0_MAX = 70.0, 400.0
 
-KEEP = 10                    # turns kept per person for the baseline
-MIN_TURNS = 5                # turns needed before anything is compared
+KEEP = 10
+MIN_TURNS = 5
 
 _BASE: Dict[str, Deque[Dict[str, float]]] = {}
 _LOCK = threading.Lock()
-
-
-# ---- measuring one clip ----------------------------------------------------
 
 def _frames(pcm):
     import numpy as np
@@ -51,7 +48,6 @@ def _frames(pcm):
     idx = np.arange(FRAME)[None, :] + HOP * np.arange(n)[:, None]
     return pcm[idx]
 
-
 def _smooth(x, k: int):
     import numpy as np
     if k <= 1 or len(x) == 0:
@@ -59,13 +55,11 @@ def _smooth(x, k: int):
     pad = np.pad(x, (k // 2, k - 1 - k // 2), mode="edge")
     return np.convolve(pad, np.ones(k) / k, mode="valid")
 
-
 def _median_filter(m, k: int):
     import numpy as np
     pad = np.pad(m.astype(np.float32), (k // 2, k // 2), mode="edge")
     win = np.lib.stride_tricks.sliding_window_view(pad, k)
     return np.median(win, axis=1) > 0.5
-
 
 def _periodicity(fr):
     """Per frame: (voiced strength 0..1, pitch in Hz or 0). Autocorrelation by FFT."""
@@ -85,7 +79,6 @@ def _periodicity(fr):
     f0 = np.where(strength >= VOICED_MIN, RATE / lag, 0.0)
     return np.clip(strength, 0, 1), f0
 
-
 def measure(pcm) -> Dict[str, Any]:
     """The numbers for one clip of mono 16 kHz floats."""
     import numpy as np
@@ -98,7 +91,7 @@ def measure(pcm) -> Dict[str, Any]:
     db = 20.0 * np.log10(rms)
     floor = float(np.percentile(db, 10))
     top = float(np.percentile(db, 95))
-    if top - floor < 8.0:                       # no clear speech above the quiet level
+    if top - floor < 8.0:
         return out
     thr = floor + max(6.0, 0.35 * (top - floor))
     speech = _median_filter(db > thr, 5)
@@ -112,7 +105,6 @@ def measure(pcm) -> Dict[str, Any]:
     if speech_s < MIN_SPEECH_S:
         return out
 
-    # pauses: silent runs inside the speaking span
     inside = speech[first:last + 1]
     pauses, run = [], 0
     for s in inside:
@@ -128,10 +120,8 @@ def measure(pcm) -> Dict[str, Any]:
     out["longest_pause"] = round(max(long_), 2) if long_ else 0.0
     out["pause_share"] = round(pause_total / span, 3) if span > 0 else 0.0
 
-    # level of the speech above the clip's own quiet level
     out["level_db"] = round(float(db[speech].mean() - floor), 1)
 
-    # syllable nuclei: intensity peaks with a dip beside them, in voiced speech
     strength, f0 = _periodicity(fr)
     sm = _smooth(db, SMOOTH_FRAMES)
     peaks = []
@@ -150,7 +140,6 @@ def measure(pcm) -> Dict[str, Any]:
         lo, hi = max(0, p - 2), min(n, p + 3)
         if min(dip_l, dip_r) >= MIN_DIP_DB and strength[lo:hi].max() >= VOICED_MIN:
             keep.append(p)
-    # peaks closer than 80 ms are one syllable
     merged = []
     for p in keep:
         if merged and (p - merged[-1]) * HOP / RATE < MERGE_S:
@@ -158,12 +147,10 @@ def measure(pcm) -> Dict[str, Any]:
                 merged[-1] = p
         else:
             merged.append(p)
-    # articulation rate: syllables per second of speaking, long pauses left out
     articulation_s = max(span - pause_total, 0.1)
     out["syllables"] = len(merged)
     out["pace"] = round(len(merged) / articulation_s, 2)
 
-    # pitch movement, in semitones around the clip's own mean
     v = f0[f0 > 0]
     if len(v) >= 15:
         st = 12.0 * np.log2(v / np.median(v))
@@ -174,30 +161,22 @@ def measure(pcm) -> Dict[str, Any]:
     out["enough"] = True
     return out
 
-
-# ---- comparing with the person's own turns ---------------------------------
-
 _KEYS = ("level_db", "pace", "pause_share", "pitch_spread_st")
-
 
 def _median(vals):
     s = sorted(vals)
     n = len(s)
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
 
-
 def _word(size: float, steps) -> str:
     """none / low / medium / strong from how far a difference is past its steps."""
     a = abs(size)
     return "strong" if a >= steps[2] else "medium" if a >= steps[1] else "low" if a >= steps[0] else "none"
 
-
-# (low, medium, strong) differences: dB, fraction of usual, share of the span, fraction of usual
 _STEPS = {"level_db": (3.0, 6.0, 9.0), "pace": (0.15, 0.30, 0.50),
           "pause_share": (0.08, 0.16, 0.28), "pitch_spread_st": (0.25, 0.50, 0.80)}
 _DIRS = {"level_db": ("louder", "quieter"), "pace": ("faster", "slower"),
          "pause_share": ("more pauses", "fewer pauses"), "pitch_spread_st": ("livelier", "flatter")}
-
 
 def compare(base: Dict[str, float], m: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
@@ -213,7 +192,6 @@ def compare(base: Dict[str, float], m: Dict[str, Any]) -> Dict[str, Any]:
         out[k] = {"level": level, "dir": None if level == "none" else _DIRS[k][0 if diff > 0 else 1],
                   "value": m[k], "usual": round(base[k], 2)}
     return out
-
 
 def turn(user_id: str, pcm) -> Dict[str, Any]:
     """Measure a turn, compare it with this person's recent turns, then add it to them.
@@ -240,16 +218,13 @@ def turn(user_id: str, pcm) -> Dict[str, Any]:
         _BASE.setdefault(user_id, deque(maxlen=KEEP)).append({k: m.get(k) for k in _KEYS})
     return out
 
-
 def forget(user_id: str) -> None:
     with _LOCK:
         _BASE.pop(user_id, None)
 
-
 def turns_known(user_id: str) -> int:
     with _LOCK:
         return len(_BASE.get(user_id, ()))
-
 
 def analyse_path(user_id: str, path: str) -> Optional[Dict[str, Any]]:
     """Decode a recording and run turn(). None if it cannot be read."""

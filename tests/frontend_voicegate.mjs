@@ -1,4 +1,3 @@
-// Owner-only listening: the decision rule, the request flag, and the wiring.
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
 const ROOT = process.argv[2] || "frontend";

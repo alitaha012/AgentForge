@@ -15,8 +15,6 @@ function figure(name, { lead = false, size = 40, state = "idle" } = {}) {
   const antenna = (hu >> 9) % 3 === 0;
   const sw = shoulders + 6;
   const w = size, h = size;
-  // Same robot as the 3D office (DESIGN.md section 8): head, visor, antenna, shoulders, two arms.
-  // Groups: f-all (hop), f-head (look / tilt), f-arm l / r (wave, type).
   const arm = (side) => `<rect class="f-arm ${side < 0 ? "l" : "r"}" x="${20 + side * (sw - 0.5) - 1.6}" y="27" width="3.2"
          height="9" rx="1.6" fill="${body}" opacity="${lead ? 1 : .88}"/>`;
   return `
@@ -42,8 +40,6 @@ function figure(name, { lead = false, size = 40, state = "idle" } = {}) {
   </svg>`;
 }
 
-// The figures follow the pointer with their heads (one listener for all of them),
-// and hop when clicked. Skipped for touch, and when the person asks for less motion.
 const FIG_LOOK = { raf: 0, x: 0, y: 0, on: false };
 function figLook() {
   FIG_LOOK.raf = 0;

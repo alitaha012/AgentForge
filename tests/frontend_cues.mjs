@@ -1,4 +1,3 @@
-// Camera awareness C4: detector numbers to named cues, and the live cue panel.
 import fs from "node:fs";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
@@ -19,7 +18,6 @@ function load(extra = "") {
   return ctx.X;
 }
 
-// a rotation from yaw, pitch, roll in degrees: R = Ry * Rx * Rz, stored column by column
 function matrix(yaw = 0, pitch = 0, roll = 0) {
   const d = Math.PI / 180, cy = Math.cos(yaw * d), sy = Math.sin(yaw * d), c = Math.cos(pitch * d), s = Math.sin(pitch * d), cr = Math.cos(roll * d), sr = Math.sin(roll * d);
   const r = [[cy * cr + sy * s * sr, -cy * sr + sy * s * cr, sy * c], [c * sr, c * cr, -s], [-sy * cr + cy * s * sr, sy * sr + cy * s * cr, cy * c]];
@@ -34,7 +32,6 @@ function pose(o = {}) {
   p[15] = o.lw || [0.3, 0.9, 0, o.wrVis ?? 0.99]; p[16] = o.rw || [0.7, 0.9, 0, o.wrVis ?? 0.99];
   return p;
 }
-// feed `sec` seconds of frames at 8 fps; fn(i, t) returns the frame's options
 function feed(X, sec, fn, t0 = 0) {
   let snap = null; const n = Math.round(sec * 8);
   for (let i = 0; i < n; i++) {
@@ -143,7 +140,7 @@ console.log("\n-- head gestures");
   X = load();
   feed(X, 2, nod(1.5, 10));
   s = feed(X, 1, () => ({}), 2000);
-  const peak = 1;   // a full-strength nod
+  const peak = 1;
   check("a nod fades after it stops", val(s, "head_nod") < peak, true);
   s = feed(X, 3, () => ({}), 3000);
   check("and is gone a few seconds later", lvl(s, "head_nod"), "none");
@@ -246,7 +243,6 @@ console.log("\n-- the output is safe to hand on");
 console.log("\n-- following the detector");
 {
   let cb = null;
-  // the file registers its listener when detOn exists at load time
   const ctx2 = { Math, Array, Object, Number, String, JSON, Date, console, detOn: (f) => { cb = f; } };
   vm.createContext(ctx2);
   vm.runInContext(SRC + "\n;this.X = { CUES, cuesSnapshot, cuesPush };", ctx2);

@@ -1,9 +1,3 @@
-// Team map: the team as a graph. The supervisor sits on top, each manager
-// leads the agents under it, and arrows show who hands work to whom. While a
-// run is going the arrows and cards light up from the same events the trace
-// shows: handed over, thinking, tool used, answered, failed, retried, and
-// which model each agent was given. Clicking a card picks that agent, as the
-// crew strip does. Wide panes draw a tree; narrow ones draw an indented list.
 
 const mapEsc = (s) => esc(s).replace(/"/g, "&quot;");
 const MAP = { state: {}, spec: null, view: "list", full: false, drawn: null };
@@ -11,8 +5,6 @@ const MAP_WIDE = { w: 208, h: 96, gx: 24, gy: 56 };
 const MAP_LIST = { h: 80, gap: 12, indent: 24, pad: 8 };
 const MAP_WORDS = { idle: "", working: "working", done: "done", failed: "failed",
                     blocked: "blocked", stopped: "stopped" };
-
-// ---- the shape of the team -------------------------------------------------
 
 function mapModel(spec) {
   if (!spec || !spec.main_agent) return null;
@@ -37,8 +29,6 @@ function mapModel(spec) {
     }
   };
   walk(root);
-  // Agents that only manage each other in a loop are not under anyone; hang
-  // them from the supervisor rather than lose them.
   subs.forEach(a => {
     if (!level.has(a.name)) {
       level.set(a.name, 1); parent.set(a.name, root); order.push(a.name); walk(a.name);
@@ -63,8 +53,6 @@ function mapModel(spec) {
 
 function mapHue(text) { return FIG_HUES[hash32(text) % FIG_HUES.length]; }
 
-// Positions for every card and a path for every arrow. `width` is the room
-// the pane has; a tree is used only when it fits in it.
 function mapLayout(model, width) {
   const W = MAP_WIDE, L = MAP_LIST;
   const leaves = model.nodes.filter(n => !model.childrenOf(n.name).length).length;
@@ -110,8 +98,6 @@ function mapLayout(model, width) {
   });
   return { wide, pos, paths, width: total, height };
 }
-
-// ---- what the run is doing -------------------------------------------------
 
 function mapNode(name) {
   return MAP.state[name] || (MAP.state[name] = { s: "idle", note: "", model: "", calls: 0, t0: 0, t1: 0 });
@@ -174,8 +160,6 @@ function mapReplay(events) {
   (events || []).forEach(e => mapEvent(e, true));
   mapPaint();
 }
-
-// ---- drawing -----------------------------------------------------------------
 
 function mapSeconds(n) {
   if (!n.t0 || !n.t1) return "";
@@ -266,7 +250,6 @@ function mapPaint() {
   });
 }
 
-// A dot that travels from the one who handed work over to the one who got it.
 function mapPacket(from, to) {
   const box = document.getElementById("teammap");
   if (!box || !MAP.drawn || !from || !to || MAP.view !== "map") return;
@@ -281,8 +264,6 @@ function mapPacket(from, to) {
   dot.addEventListener("animationend", () => dot.remove());
   canvas.appendChild(dot);
 }
-
-// ---- switching between the list and the map ----------------------------------
 
 function setMapView(v) {
   MAP.view = v === "map" || v === "office" ? v : "list";
@@ -316,8 +297,6 @@ function setMapFull(on) {
   if (MAP.view === "office" && typeof officeShow === "function") officeShow();
 }
 
-// Called by the mode switch: the dashboard and admin show their own things on
-// the right, so the map is only offered where a team is on screen.
 function syncMapView() {
   const seg = document.getElementById("viewseg");
   const here = typeof mode !== "undefined" && (mode === "build" || mode === "run");

@@ -39,11 +39,9 @@ DEFAULTS: List[Dict[str, Any]] = [
 ENV_MODELS = ("HERMES_MODEL", "HERMES_INTERVIEW_MODEL", "HERMES_WORKER_MODEL",
               "HERMES_SUPERVISOR_MODEL", "HERMES_CHEAP_MODEL")
 
-
 def _env_provider(var: str) -> str:
     stem = var[:-len("_MODEL")]
     return os.getenv(stem + "_PROVIDER", "").strip()
-
 
 def configured() -> List[tuple]:
     """(provider, model) pairs the server's environment already uses."""
@@ -56,11 +54,9 @@ def configured() -> List[tuple]:
                 out.append((p, m))
     return out
 
-
 def _overrides() -> Dict[tuple, Dict[str, Any]]:
     rows = DB.execute("SELECT * FROM model_catalogue").fetchall()
     return {(r["provider"], r["model"]): dict(r) for r in rows}
-
 
 def entries() -> List[Dict[str, Any]]:
     """Every known model: built-ins, then admin changes and additions on top,
@@ -88,8 +84,6 @@ def entries() -> List[Dict[str, Any]]:
         e["in_environment"] = e["model"] in conf
         e["enabled"] = bool(flag) if flag is not None else e["in_environment"]
         out.append(e)
-    # A model the server is configured for but the list has never heard of
-    # still deserves a place, with unknown price.
     known = {(e["provider"], e["model"]) for e in out}
     for p, m in configured():
         if (p, m) not in known and not any(e["model"] == m for e in out):
@@ -100,17 +94,14 @@ def entries() -> List[Dict[str, Any]]:
     out.sort(key=lambda e: (-int(e["enabled"]), e["quality"], e["model"]))
     return out
 
-
 def enabled() -> List[Dict[str, Any]]:
     return [e for e in entries() if e["enabled"]]
-
 
 def find(model: str, provider: str = "") -> Optional[Dict[str, Any]]:
     for e in entries():
         if e["model"] == model and (not provider or e["provider"] == provider):
             return e
     return None
-
 
 def save(provider: str, model: str, **fields: Any) -> Dict[str, Any]:
     """Change or add one entry. Only the given fields change."""
@@ -134,7 +125,6 @@ def save(provider: str, model: str, **fields: Any) -> Dict[str, Any]:
              row["quality"], row["enabled"]))
         DB.commit()
     return find(model, provider) or {}
-
 
 def reset(provider: str, model: str) -> bool:
     with LOCK:

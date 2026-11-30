@@ -1,5 +1,3 @@
-// "Was this good?" under a finished run. The comment goes to the team's
-// supervisor on its next runs, so mistakes are not repeated.
 
 function ratingBox() { return document.getElementById("rating"); }
 

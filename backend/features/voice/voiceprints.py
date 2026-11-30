@@ -14,14 +14,12 @@ from typing import Any, Dict, List, Optional
 from ...core.db import DB, LOCK
 
 MAX_SAMPLES = 20
-MIN_SAMPLES = 6       # enough to count as enrolled
-TARGET_SAMPLES = 10   # what the enrolment screen asks for
-
+MIN_SAMPLES = 6
+TARGET_SAMPLES = 10
 
 def _pack(vectors: List[List[float]]) -> bytes:
     flat = [x for v in vectors for x in v]
     return struct.pack(f"<{len(flat)}f", *flat)
-
 
 def _unpack(blob: bytes, dim: int) -> List[List[float]]:
     if not blob or not dim:
@@ -29,7 +27,6 @@ def _unpack(blob: bytes, dim: int) -> List[List[float]]:
     n = len(blob) // 4
     flat = struct.unpack(f"<{n}f", blob)
     return [list(flat[i:i + dim]) for i in range(0, n - n % dim, dim)]
-
 
 def get(user_id: str) -> Optional[Dict[str, Any]]:
     r = DB.execute("SELECT * FROM voiceprints WHERE user_id=?",
@@ -39,7 +36,6 @@ def get(user_id: str) -> Optional[Dict[str, Any]]:
     d = dict(r)
     d["vectors"] = _unpack(d.get("vectors") or b"", d.get("dim") or 0)
     return d
-
 
 def add_sample(user_id: str, model: str, vector: List[float]) -> int:
     """Add one enrolment clip's vector; returns how many samples there are now.
@@ -68,7 +64,6 @@ def add_sample(user_id: str, model: str, vector: List[float]) -> int:
         DB.commit()
     return len(vectors)
 
-
 def set_strictness(user_id: str, level: str) -> bool:
     with LOCK:
         cur = DB.execute("UPDATE voiceprints SET strictness=?, updated=? "
@@ -76,17 +71,14 @@ def set_strictness(user_id: str, level: str) -> bool:
         DB.commit()
         return cur.rowcount == 1
 
-
 def delete(user_id: str) -> bool:
     with LOCK:
         cur = DB.execute("DELETE FROM voiceprints WHERE user_id=?", (user_id,))
         DB.commit()
         return cur.rowcount == 1
 
-
 def enrolled(row: Optional[Dict[str, Any]]) -> bool:
     return bool(row and (row.get("samples") or 0) >= MIN_SAMPLES)
-
 
 def view(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """What the API may show: counts and settings, never the vectors."""

@@ -33,8 +33,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
-    import numpy as np  # noqa: E402
-    from backend.features.voice import speaker  # noqa: E402
+    import numpy as np
+    from backend.features.voice import speaker
 except ImportError as e:
     sys.exit(f"Missing package ({e.name}). Run this with the project's own python, "
              "for example .venv\\Scripts\\python.exe scripts/voiceid_bench.py ..., "
@@ -55,7 +55,6 @@ TESTS = [
 ]
 LENGTHS = [0.8, 1.5, 3.0]
 
-
 def say(voice, sid: int, text: str):
     from piper import SynthesisConfig
     cfg = SynthesisConfig(speaker_id=sid)
@@ -63,17 +62,14 @@ def say(voice, sid: int, text: str):
     n = int(len(out) * RATE / voice.config.sample_rate)
     return np.interp(np.linspace(0, len(out) - 1, n), np.arange(len(out)), out).astype(np.float32)
 
-
 def with_noise(x, snr_db: float, rng):
     sig = float(np.sqrt(np.mean(x ** 2))) or 1e-6
     noise = rng.standard_normal(len(x)).astype(np.float32)
     noise *= sig / (10 ** (snr_db / 20)) / (float(np.sqrt(np.mean(noise ** 2))) or 1.0)
     return np.clip(x + noise, -1, 1)
 
-
 def pct(n: int, d: int) -> str:
     return f"{100.0 * n / d:.1f}%" if d else "-"
-
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -115,7 +111,6 @@ def main() -> None:
         return x[: int(secs * RATE)]
 
     levels = list(speaker.THRESHOLDS)
-    # results[length or "snr"][level] -> counts
     def blank():
         return {l: {"g": 0, "g_ok": 0, "g_short": 0, "i": 0, "i_bad": 0} for l in levels}
     table = {f"{L:g} s": blank() for L in LENGTHS}
@@ -125,7 +120,6 @@ def main() -> None:
     scores = {k: {"g": [], "i": []} for k in table}
 
     def trial(key, pcm, vectors, genuine):
-        # One embedding per turn, like the server; the level only moves the bar.
         t0 = time.perf_counter()
         r = speaker.verify(pcm, vectors, "normal")
         times.append((time.perf_counter() - t0) * 1000)
@@ -184,7 +178,6 @@ def main() -> None:
         Path(a.json).write_text(json.dumps({"people": len(ids), "table": table,
                                             "scores": scores, "latency_ms": {"median": statistics.median(ms),
                                                            "p95": ms[int(len(ms) * 0.95) - 1]}}, indent=1))
-
 
 if __name__ == "__main__":
     main()

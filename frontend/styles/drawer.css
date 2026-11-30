@@ -1,5 +1,3 @@
-/* Team settings drawer, and the motion rules the rest of the page follows.
-   Everything here is additive: it only restyles elements that already exist. */
 
 :root {
   --ease: cubic-bezier(.2, .7, .2, 1);
@@ -7,7 +5,6 @@
   --dur: 220ms;
 }
 
-/* ---- the team bar -------------------------------------------------------- */
 #runbar { gap: var(--s3); flex-wrap: wrap; }
 #runbar select { max-width: 220px; }
 #runbar .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -21,7 +18,6 @@
 .settings-btn[aria-expanded="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .settings-btn svg { flex: none; }
 
-/* ---- the drawer ----------------------------------------------------------- */
 #right-pane { position: relative; overflow: hidden; }
 .drawer {
   position: absolute; z-index: 30; top: 0; right: 0; bottom: 0;
@@ -71,7 +67,6 @@
   @keyframes pane-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 }
 
-/* forms inside the drawer read as one set of controls */
 .drawer .label { padding: 0; margin: var(--s3) 0 var(--s1); font-size: 12px; color: var(--muted); }
 .drawer .label:first-child { margin-top: 0; }
 .drawer .sep { margin: var(--s4) 0; }
@@ -110,12 +105,10 @@
   .drawer { position: fixed; top: 52px; width: 100%; }
 }
 
-/* ---- page-wide polish ------------------------------------------------------ */
 button, select, input, textarea { transition: border-color var(--dur-quick), background-color var(--dur-quick), color var(--dur-quick), opacity var(--dur-quick); }
 button:not(:disabled):active { transform: translateY(1px); }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 
-/* a mode switch cross-fades instead of jumping */
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: var(--ease); }
 }
@@ -123,7 +116,6 @@ button:not(:disabled):active { transform: translateY(1px); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
-/* a shimmer for lists that are still loading */
 .skeleton { position: relative; overflow: hidden; background: var(--sunk); border-radius: var(--radius-sm); min-height: 1em; }
 @media (prefers-reduced-motion: no-preference) {
   .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);

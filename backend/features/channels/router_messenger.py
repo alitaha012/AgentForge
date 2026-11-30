@@ -15,17 +15,12 @@ from . import messenger
 router = APIRouter(tags=["channels"])
 MAX_BODY = 1_000_000
 
-
 class ConnectIn(BaseModel):
     token: str = ""
     app_secret: str = ""
 
-
 def _info(request: Request, team_id: str) -> Dict[str, Any]:
     return messenger.info(team_id, str(request.base_url))
-
-
-# ---- Meta calls these two: no session, protected by verify token / signature ----
 
 @router.get("/api/messenger/{team_id}/webhook", response_class=PlainTextResponse)
 def handshake(team_id: str,
@@ -35,7 +30,6 @@ def handshake(team_id: str,
     if not messenger.check_subscription(messenger.get(team_id), mode, token):
         raise HTTPException(403, "Verification failed.")
     return challenge
-
 
 @router.post("/api/messenger/{team_id}/webhook")
 async def receive(team_id: str, request: Request) -> Dict[str, Any]:
@@ -58,17 +52,12 @@ async def receive(team_id: str, request: Request) -> Dict[str, Any]:
                      name=f"agentforge-ms-in-{team_id}").start()
     return {"ok": True}
 
-
-# ---- the owner's side -------------------------------------------------------
-
 mgmt = APIRouter(prefix="/api/teams/{team_id}/messenger", tags=["channels"])
-
 
 @mgmt.get("")
 def status(team_id: str, request: Request, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team_or_404(team_id, user)
     return _info(request, team_id)
-
 
 @mgmt.put("")
 def connect(team_id: str, body: ConnectIn, request: Request,
@@ -84,7 +73,6 @@ def connect(team_id: str, body: ConnectIn, request: Request,
     messenger.save(team_id, page["id"], token, secret, page["name"])
     return _info(request, team_id)
 
-
 @mgmt.post("/pair")
 def pair(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team_or_404(team_id, user)
@@ -94,7 +82,6 @@ def pair(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     return {"code": messenger.new_pair_code(team_id), "page": link.get("display") or "",
             "expires_in": messenger.PAIR_TTL_S}
 
-
 @mgmt.delete("/people/{person}")
 def unlink(team_id: str, person: str, request: Request,
            user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -102,7 +89,6 @@ def unlink(team_id: str, person: str, request: Request,
     if not messenger.unlink_person(team_id, person):
         raise HTTPException(404, "No such person.")
     return _info(request, team_id)
-
 
 @mgmt.post("/enable")
 def enable(team_id: str, request: Request, user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -112,14 +98,12 @@ def enable(team_id: str, request: Request, user: dict = Depends(current_user)) -
     messenger.set_enabled(team_id, True)
     return _info(request, team_id)
 
-
 @mgmt.post("/disable")
 def disable(team_id: str, request: Request, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team_or_404(team_id, user)
     if messenger.get(team_id):
         messenger.set_enabled(team_id, False)
     return _info(request, team_id)
-
 
 @mgmt.delete("")
 def disconnect(team_id: str, request: Request, user: dict = Depends(current_user)) -> Dict[str, Any]:

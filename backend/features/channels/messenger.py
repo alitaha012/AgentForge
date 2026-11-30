@@ -33,15 +33,13 @@ API_HOST = "https://graph.facebook.com/v21.0"
 PAIR_TTL_S = 15 * 60
 MAX_PEOPLE = 10
 MAX_TASK_CHARS = 4000
-CHUNK = 1900            # Messenger allows 2000 characters per message
+CHUNK = 1900
 RUN_WAIT_S = 15 * 60
-SEEN_KEEP = 200         # message ids remembered, so Meta's retries do nothing
+SEEN_KEEP = 200
 ID_RE = re.compile(r"^\d{5,25}$")
-
 
 class MessengerError(Exception):
     pass
-
 
 def _http_api(token: str, method: str, path: str, body: Optional[dict] = None,
               timeout: int = 20) -> Any:
@@ -62,11 +60,7 @@ def _http_api(token: str, method: str, path: str, body: Optional[dict] = None,
     except Exception as e:
         raise MessengerError(f"Could not reach Messenger ({type(e).__name__}).")
 
-
 transport = _http_api
-
-
-# ---- storage -----------------------------------------------------------
 
 def get(team_id: str) -> Optional[Dict[str, Any]]:
     row = DB.execute("SELECT * FROM messenger_link WHERE team_id=?", (team_id,)).fetchone()
@@ -80,11 +74,9 @@ def get(team_id: str) -> Optional[Dict[str, Any]]:
             d[k] = []
     return d
 
-
 def page_in_use(page_id: str, except_team: str = "") -> bool:
     return bool(DB.execute("SELECT 1 FROM messenger_link WHERE page_id=? AND team_id<>?",
                            (page_id, except_team)).fetchone())
-
 
 def save(team_id: str, page_id: str, token: str, app_secret: str, display: str) -> None:
     with LOCK:
@@ -97,7 +89,6 @@ def save(team_id: str, page_id: str, token: str, app_secret: str, display: str) 
             (team_id, page_id, token, app_secret, secrets.token_urlsafe(16), display, time.time()))
         DB.commit()
 
-
 def _set(team_id: str, **fields: Any) -> None:
     keys = list(fields)
     with LOCK:
@@ -105,26 +96,21 @@ def _set(team_id: str, **fields: Any) -> None:
                    + " WHERE team_id=?", [fields[k] for k in keys] + [team_id])
         DB.commit()
 
-
 def set_enabled(team_id: str, on: bool) -> None:
     _set(team_id, enabled=1 if on else 0)
-
 
 def remove(team_id: str) -> None:
     with LOCK:
         DB.execute("DELETE FROM messenger_link WHERE team_id=?", (team_id,))
         DB.commit()
 
-
 def _hash(code: str) -> str:
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
-
 
 def new_pair_code(team_id: str) -> str:
     code = secrets.token_hex(4).upper()
     _set(team_id, pair_hash=_hash(code), pair_expires=time.time() + PAIR_TTL_S)
     return code
-
 
 def _consume_code(link: Dict[str, Any], code: str) -> bool:
     ok = bool(code and link.get("pair_hash") and (link.get("pair_expires") or 0) > time.time()
@@ -132,7 +118,6 @@ def _consume_code(link: Dict[str, Any], code: str) -> bool:
     if ok:
         _set(link["team_id"], pair_hash=None, pair_expires=None)
     return ok
-
 
 def unlink_person(team_id: str, person: str) -> bool:
     link = get(team_id)
@@ -143,7 +128,6 @@ def unlink_person(team_id: str, person: str) -> bool:
         return False
     _set(team_id, people=json.dumps(keep))
     return True
-
 
 def info(team_id: str, base_url: str = "") -> Dict[str, Any]:
     link = get(team_id)
@@ -158,7 +142,6 @@ def info(team_id: str, base_url: str = "") -> Dict[str, Any]:
             "webhook_url": f"{base_url.rstrip('/')}/api/messenger/{team_id}/webhook" if base_url else "",
             "verify_token": link["verify_token"]}
 
-
 def verify_credentials(token: str, app_secret: str) -> Dict[str, str]:
     """Ask Meta which Page this token belongs to; returns {id, name}, or raises."""
     if len(token or "") < 20:
@@ -171,9 +154,6 @@ def verify_credentials(token: str, app_secret: str) -> Dict[str, str]:
         raise MessengerError("That token is not for a Facebook Page. Use a Page access token.")
     return {"id": pid, "name": me.get("name") or pid}
 
-
-# ---- sending -----------------------------------------------------------
-
 def send(link: Dict[str, Any], to: str, text: str) -> None:
     text = (text or "").strip() or "(empty)"
     for i in range(0, len(text), CHUNK):
@@ -184,7 +164,6 @@ def send(link: Dict[str, Any], to: str, text: str) -> None:
         except MessengerError as e:
             _set(link["team_id"], last_error=str(e)[:200])
             return
-
 
 def _remember(team_id: str, person: str, question: str, answer: str) -> None:
     """Add a finished exchange to the chat's memory. Re-reads the link so a
@@ -198,7 +177,6 @@ def _remember(team_id: str, person: str, question: str, answer: str) -> None:
         return
     chat_memory.remember(rec, question, answer)
     _set(team_id, people=json.dumps(people))
-
 
 def _deliver_when_done(link: Dict[str, Any], to: str, run_id: str, name: str,
                        question: str = "") -> None:
@@ -220,9 +198,6 @@ def _deliver_when_done(link: Dict[str, Any], to: str, run_id: str, name: str,
             return
         time.sleep(2)
     send(link, to, f"{name} is still working. Check the dashboard for the result.")
-
-
-# ---- one incoming message ----------------------------------------------
 
 def handle_message(team: Dict[str, Any], link: Dict[str, Any], event: Dict[str, Any],
                    wait: bool = False) -> str:
@@ -306,19 +281,14 @@ def handle_message(team: Dict[str, Any], link: Dict[str, Any], event: Dict[str, 
         t.join(30)
     return "started"
 
-
-# ---- the webhook ---------------------------------------------------------
-
 def signature_ok(link: Dict[str, Any], raw: bytes, header: str) -> bool:
     want = "sha256=" + hmac.new(link["app_secret"].encode(), raw, hashlib.sha256).hexdigest()
     return hmac.compare_digest(want, header or "")
-
 
 def check_subscription(link: Optional[Dict[str, Any]], mode: str, token: str) -> bool:
     """Meta's one-time handshake when the webhook is saved in its console."""
     return bool(link and mode == "subscribe" and token
                 and hmac.compare_digest(token, link["verify_token"]))
-
 
 def process(team_id: str, payload: Dict[str, Any], wait: bool = False) -> int:
     """Handle a verified delivery. Returns how many messages were seen."""

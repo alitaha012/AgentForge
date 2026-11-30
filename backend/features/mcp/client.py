@@ -35,14 +35,11 @@ MAX_RESPONSE = 1_000_000
 MAX_TOOLS = 100
 MAX_TEXT = 8000
 
-
 class McpError(Exception):
     """Anything that stopped a request; the message is safe to show."""
 
-
 def allow_private() -> bool:
     return os.getenv("AGENTFORGE_MCP_ALLOW_PRIVATE", "") == "1"
-
 
 def check_url(url: str) -> str:
     """Return "" if `url` is acceptable, else a plain-language reason."""
@@ -63,7 +60,6 @@ def check_url(url: str) -> str:
     except ValueError:
         return "That address has an invalid port."
     return ""
-
 
 def _resolve(host: str, port: int) -> List[str]:
     try:
@@ -88,7 +84,6 @@ def _resolve(host: str, port: int) -> List[str]:
                 raise McpError("That address is private or internal; only "
                                "public servers are allowed.")
     return addrs
-
 
 def _open(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
           method: str, timeout: int):
@@ -124,7 +119,6 @@ def _open(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
                 pass
         raise McpError(f"Could not reach the server ({type(e).__name__}).")
 
-
 def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
           method: str = "POST", timeout: int = TIMEOUT_S
           ) -> Tuple[int, Dict[str, str], bytes]:
@@ -141,9 +135,7 @@ def _post(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
         raise McpError("The server's answer was too large.")
     return status, hdrs, data
 
-
 MAX_STREAM = 2_000_000
-
 
 def stream_lines(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, str],
                  timeout: int, total_s: int):
@@ -175,7 +167,6 @@ def stream_lines(url: str, body: Optional[Dict[str, Any]], headers: Dict[str, st
     finally:
         c.close()
 
-
 def _extract(data: bytes, content_type: str, want_id: Optional[int]) -> Dict[str, Any]:
     """The reply is JSON, or an event stream carrying JSON messages."""
     text = data.decode("utf-8", "replace")
@@ -200,7 +191,6 @@ def _extract(data: bytes, content_type: str, want_id: Optional[int]) -> Dict[str
                 "result" in m or "error" in m):
             return m
     raise McpError("The server sent no answer to the request.")
-
 
 class Session:
     """One conversation with one server. Short-lived: open, ask, close."""
@@ -244,7 +234,7 @@ class Session:
         try:
             _post(self.url, {"jsonrpc": "2.0", "method": method}, self._headers())
         except McpError:
-            pass  # a server that ignores the notification is still usable
+            pass
 
     def __enter__(self) -> "Session":
         self._rpc("initialize", {

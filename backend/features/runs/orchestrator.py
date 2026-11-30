@@ -27,7 +27,6 @@ from ..knowledge import service as knowledge
 from . import limits
 from ..teams.schema import TeamSpec
 
-
 def _ws_files(root: str) -> Dict[str, int]:
     try:
         return {p.name: p.stat().st_size
@@ -35,7 +34,6 @@ def _ws_files(root: str) -> Dict[str, int]:
                 if p.is_file() and not workspace.is_machinery(p.name)}
     except OSError:
         return {}
-
 
 def _plan_steps(reply: str) -> List[Dict[str, str]]:
     m = _PLAN.search(reply)
@@ -56,7 +54,6 @@ def _plan_steps(reply: str) -> List[Dict[str, str]]:
             out.append({"text": text[:120], "state": state})
     return out[:12]
 
-
 def _plan_event(name: str, reply: str, last: List[Dict[str, str]]):
     steps = _plan_steps(reply)
     if not steps or steps == last:
@@ -64,7 +61,6 @@ def _plan_event(name: str, reply: str, last: List[Dict[str, str]]):
     summary = " · ".join(
         ("done: " if s["state"] == "done" else "") + s["text"] for s in steps)
     return _event("plan", name, summary, steps=steps), steps
-
 
 def _mine(name: str, reply: str, appeared: List[Dict[str, Any]],
           claimed_by: Dict[str, str]) -> List[Dict[str, Any]]:
@@ -81,7 +77,6 @@ def _mine(name: str, reply: str, appeared: List[Dict[str, Any]],
         elif owner == name:
             mine.append(m)
     return mine
-
 
 def _audit(name: str, reply: str, ws_dir: str,
            before: Dict[str, int], prior: Optional[Set[str]] = None,
@@ -128,9 +123,7 @@ def _audit(name: str, reply: str, ws_dir: str,
                                  files=ours))
     return made, events, ""
 
-
 _CARRY_CHARS = int_env("AGENTFORGE_CARRY_CHARS", 240)
-
 
 def _condense(text: str) -> str:
     out: List[str] = []
@@ -149,7 +142,6 @@ def _condense(text: str) -> str:
         out.append(line)
     return "\n\n".join(out)
 
-
 def _carry(convo: List[Dict[str, str]], reply: str, merged: str,
            prior: Optional[int],
            tail: str = "\n\nDelegate again or give FINAL.") -> int:
@@ -159,7 +151,6 @@ def _carry(convo: List[Dict[str, str]], reply: str, merged: str,
     convo.append({"role": "user", "content": merged + tail})
     return len(convo) - 1
 
-
 def _event(kind: str, agent: str = "", text: str = "", **extra) -> Dict[str, Any]:
     clean, removed = trust.redact(text)
     ev = {"kind": kind, "agent": agent, "text": clean, **extra}
@@ -167,10 +158,8 @@ def _event(kind: str, agent: str = "", text: str = "", **extra) -> Dict[str, Any
         ev["redacted"] = removed
     return ev
 
-
 class Failed(str):
     __slots__ = ()
-
 
 class Deadline:
 
@@ -189,8 +178,6 @@ class Deadline:
     def expired(self) -> bool:
         return bool(self.limit) and self.spent >= self.limit
 
-
-
 _WORKFLOW_TEXT = {
     "sequential": (
         "\n\nTEAM WORKFLOW: SEQUENTIAL (this overrides the advice above about "
@@ -206,7 +193,6 @@ _WORKFLOW_TEXT = {
         "later turn only for work that truly needs an earlier result."),
 }
 
-
 def apply_workflow(spec, asks: list) -> tuple:
     """Hold back delegations that the team's workflow does not allow yet.
     Returns (asks to start now, names held). Only 'sequential' holds work:
@@ -214,7 +200,6 @@ def apply_workflow(spec, asks: list) -> tuple:
     if getattr(spec, "workflow", "auto") != "sequential" or len(asks) <= 1:
         return asks, []
     return asks[:1], [t for t, _ in asks[1:]]
-
 
 def held_note(held: list) -> str:
     if not held:
@@ -231,10 +216,7 @@ class Orchestrator(Protocol):
             history: Optional[List[tuple]] = None,
             context: str = "") -> Iterator[Dict[str, Any]]: ...
 
-
 _TOOL_CALL = re.compile(r"TOOL\s*:\s*(\w+)\s*\(\s*(.*?)\s*\)", re.S)
-# A connector tool takes a JSON object, which can itself contain ")", so it
-# is read up to the last ")" rather than the first.
 _CONNECTOR_CALL = re.compile(r"TOOL\s*:\s*(mcp__\w+)\s*\(\s*(.*)\s*\)", re.S)
 _DELEGATE = re.compile(
     r"DELEGATE\s*:\s*(\w+)\s*\|\s*(.+?)"
@@ -242,7 +224,6 @@ _DELEGATE = re.compile(
     re.S)
 _PLAN = re.compile(r"^\s*PLAN\s*:\s*(.+)$", re.M)
 _FINAL = re.compile(r"FINAL\s*:\s*(.+)", re.S)
-
 
 class LocalOrchestrator:
     name = "local"
@@ -255,9 +236,6 @@ class LocalOrchestrator:
         return str(built["team_dir"])
 
     def _direct_reports(self, spec: TeamSpec, manager: str = "") -> List:
-        # Deactivated agents are invisible here, so they are never offered
-        # work. If a manager is switched off, its reports are no longer
-        # "managed" by anyone and answer to the supervisor directly.
         by_name = {a.name: a for a in spec.sub_agents if a.active}
         if manager:
             return [by_name[n] for n in by_name[manager].manages if n in by_name]
@@ -305,8 +283,6 @@ class LocalOrchestrator:
             f"- {r.from_agent} -> {r.to_agent} when {r.when}"
             for r in spec.handoff_rules
             if r.to_agent in names) or "- use your judgement"
-        # Only the top-level supervisor talks to the user; a manager inside
-        # the team is handed instructions by its own supervisor instead.
         talk = (
             "TALKING IS PART OF THE JOB.\n"
             "The user may simply talk to you: a greeting, thanks, how you "
@@ -481,14 +457,8 @@ class LocalOrchestrator:
         convo: List[Dict[str, str]] = [
             {"role": "system", "content": self._supervisor_system(spec)
                                           + "\n\n" + here
-                                          # What the camera and voice showed for this
-                                          # message: this run only, supervisor only.
                                           + (("\n\n" + context) if context else "")},
         ]
-        # Earlier turns of this chat, so "and the second one?" or "thanks,
-        # now shorten it" make sense. Answers are shown the way the
-        # supervisor itself writes them (FINAL: ...), keeping the format
-        # it is asked to follow consistent across the whole transcript.
         for past_q, past_a in (history or []):
             convo.append({"role": "user", "content": past_q})
             convo.append({"role": "assistant", "content": f"FINAL: {past_a}"})
@@ -675,11 +645,6 @@ class LocalOrchestrator:
                 store.save_step(getattr(self, "run_id", ""), agent.name,
                                 instruction, result)
             return result
-        # An agent granted connector tools runs through the tool loop below
-        # on every runtime: the native runtime executes its own toolsets and
-        # knows nothing of connectors.
-        # The knowledge search is a registry tool too, so it takes this path
-        # for the same reason.
         has_connector = any(connectors.is_connector_tool(t)
                             or t == "search_knowledge" for t in agent.tools)
         if getattr(self.runtime, "supports_native_tools", False) and not has_connector:
@@ -704,8 +669,6 @@ class LocalOrchestrator:
             return instruction
         run = store.get_run(run_id) or {}
         if run.get("source") == "test":
-            # Nobody is there to answer during a test, and an agent that
-            # needs a person's OK must not act just because it was tested.
             why = "skipped: approvals can't be given during a test run"
             yield _event("approval_decided", agent.name, why,
                          status="expired")
@@ -730,8 +693,6 @@ class LocalOrchestrator:
         return Failed(f"[{agent.name} was not run -- {why}]")
 
     def _wait_for_approval(self, aid: str, run_id: str):
-        # Wait in short slices so the stream can show a sign of life; a
-        # silent connection can be dropped by a proxy while a human thinks.
         deadline = time.monotonic() + approvals.timeout_s()
         while True:
             left = deadline - time.monotonic()
@@ -956,7 +917,6 @@ class LocalOrchestrator:
         summary = f"(tool budget spent) last tool output:\n{last[:1000]}"
         yield _event("agent_result", agent.name, summary)
         return summary
-
 
 def build_orchestrator(runtime):
     return LocalOrchestrator(runtime)

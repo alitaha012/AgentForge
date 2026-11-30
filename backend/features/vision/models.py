@@ -19,7 +19,6 @@ from typing import Any, Dict
 _log = logging.getLogger("agentforge.vision.models")
 
 BASE = ("https://storage.googleapis.com/mediapipe-models/")
-# name -> (path under BASE, smallest believable size in bytes)
 MODELS: Dict[str, Any] = {
     "face_landmarker.task": ("face_landmarker/face_landmarker/float16/1/face_landmarker.task", 2_000_000),
     "pose_landmarker_lite.task": ("pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", 2_000_000),
@@ -28,31 +27,25 @@ MODELS: Dict[str, Any] = {
 _LOCK = threading.Lock()
 _STATE: Dict[str, Dict[str, Any]] = {n: {"busy": False, "error": ""} for n in MODELS}
 
-
 def base_url() -> str:
     return os.getenv("AGENTFORGE_VISION_BASE", "").strip() or BASE
-
 
 def model_dir() -> Path:
     from ...config import PROJECT_ROOT
     env = os.getenv("AGENTFORGE_VISION_MODEL_DIR", "").strip()
     return Path(env) if env else PROJECT_ROOT / "voices" / "vision"
 
-
 def path(name: str) -> Path:
     if name not in MODELS:
         raise KeyError(name)
     return model_dir() / name
 
-
 def ready(name: str) -> bool:
     p = path(name)
     return p.is_file() and p.stat().st_size >= MODELS[name][1]
 
-
 def all_ready() -> bool:
     return all(ready(n) for n in MODELS)
-
 
 def status() -> Dict[str, Any]:
     out = {}
@@ -60,7 +53,6 @@ def status() -> Dict[str, Any]:
         s = _STATE[n]
         out[n] = {"ready": ready(n), "busy": s["busy"], "error": s["error"]}
     return {"ready": all_ready(), "models": out}
-
 
 def _download(name: str) -> None:
     rel, floor = MODELS[name]
@@ -90,7 +82,6 @@ def _download(name: str) -> None:
         _log.warning("%s", _STATE[name]["error"])
     finally:
         _STATE[name]["busy"] = False
-
 
 def prepare(wait: bool = False) -> Dict[str, Any]:
     """Start downloading whatever is missing (once at a time per model)."""

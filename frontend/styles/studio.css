@@ -1,8 +1,4 @@
-/* Forge Studio — shell, navigation, surfaces and live states.
-   Every value comes from DESIGN.md / tokens.css. Loaded last on purpose: it
-   restyles elements that already exist and adds the command palette. */
 
-/* ---- page shell: rail | top bar / panes --------------------------------- */
 body {
   display: grid; height: 100%;
   grid-template-columns: var(--rail-w, 64px) minmax(0, 1fr);
@@ -13,7 +9,6 @@ body {
 .shell { display: contents; }
 body.rail-pinned { --rail-w: 208px; }
 
-/* ---- rail ---------------------------------------------------------------- */
 .rail {
   grid-area: rail; justify-self: start; position: relative; z-index: 35;
   width: 64px; height: 100%; padding: var(--s3) var(--s2); gap: var(--s1);
@@ -22,7 +17,7 @@ body.rail-pinned { --rail-w: 208px; }
   transition: width var(--d-base) var(--ease-out), box-shadow var(--d-base);
 }
 body.rail-pinned .rail, .rail:has(:focus-visible) { width: 208px; }
-.rail:hover { width: 208px; transition-delay: 160ms; } /* hover intent: no flicker when the pointer just passes */
+.rail:hover { width: 208px; transition-delay: 160ms; }
 .rail:hover, .rail:has(:focus-visible) { box-shadow: var(--shadow-3); }
 body.rail-pinned .rail { box-shadow: none; }
 .rail button {
@@ -57,7 +52,6 @@ body.rail-pinned .rail .lbl, .rail:hover .lbl, .rail:has(:focus-visible) .lbl { 
 }
 .rail #rail-acct[aria-expanded="true"] { background: var(--sunk); }
 
-/* ---- top bar ------------------------------------------------------------- */
 header.topbar {
   grid-area: top; height: 56px; gap: var(--s4); padding: 0 var(--s5) 0 var(--s4);
   background: transparent; border-bottom: 0;
@@ -91,7 +85,6 @@ kbd {
 .livechip[hidden] { display: none; }
 .livedot2 { width: 8px; height: 8px; border-radius: 50%; background: var(--ember-fill); }
 
-/* ---- panes: floating panels on the canvas -------------------------------- */
 main {
   grid-area: main; padding: 0 var(--s4) var(--s4);
   grid-template-columns: minmax(0, var(--split, 1.6fr)) 16px minmax(0, 1fr);
@@ -120,7 +113,6 @@ section:last-child { background: var(--surface); }
 .tag, .shead .tag { font-size: var(--t-xs); border-radius: var(--r-pill); padding: 2px var(--s2); }
 .tag:empty { display: none; }
 
-/* ---- conversation -------------------------------------------------------- */
 .msg { gap: var(--s4); margin-bottom: var(--s5); }
 @media (prefers-reduced-motion: no-preference) {
   .msg { animation: rise var(--d-base) var(--ease-out); }
@@ -140,7 +132,6 @@ section:last-child { background: var(--surface); }
 .meter i { height: 4px; }
 .meter i.on { background: var(--accent); }
 
-/* hero + starter prompts (added by studio.js into an empty conversation) */
 .hero { padding: var(--s6) 0 var(--s4); max-width: var(--measure); }
 .hero h2 { margin: 0; font: 650 var(--t-xl)/36px var(--display); letter-spacing: -.02em; color: var(--ink); }
 .hero p { margin: var(--s2) 0 0; color: var(--muted); font-size: var(--t-sm); }
@@ -154,7 +145,6 @@ section:last-child { background: var(--surface); }
 }
 .chip:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); transform: translateY(-1px); }
 
-/* ---- composer ------------------------------------------------------------ */
 form.composer {
   margin: 0 var(--s4) var(--s2); padding: var(--s2); gap: var(--s2); align-items: flex-end;
   background: var(--surface); border: 1px solid var(--edge);
@@ -173,7 +163,6 @@ form.composer textarea:focus { outline: none; }
 .wakebar .ptt, .wakebar #wakephrase { font-size: var(--t-xs); }
 .livebar { padding: 0 var(--s5) var(--s3); font-size: var(--t-xs); }
 
-/* ---- buttons, inputs ------------------------------------------------------ */
 button.primary {
   background: var(--accent); color: var(--on-accent); height: 40px; padding: 0 var(--s4);
   border-radius: var(--r-md); font-size: var(--t-sm); font-weight: 550;
@@ -199,7 +188,6 @@ textarea:focus, input:focus, select:focus { border-color: var(--accent); box-sha
 .drawer-head h2 { font: 650 var(--t-lg)/28px var(--display); }
 .drawer-head .sub { font-size: var(--t-sm); }
 
-/* ---- the live crew: ember means "working now" ---------------------------- */
 .crew { padding: var(--s4) var(--s5); gap: var(--s2); }
 .fig-wrap {
   width: 88px; padding: var(--s3) var(--s2) var(--s2); gap: var(--s2);
@@ -232,14 +220,12 @@ textarea:focus, input:focus, select:focus { border-color: var(--accent); box-sha
   @keyframes settle { from { opacity: 0; transform: translateY(6px); } }
 }
 
-/* ---- trace --------------------------------------------------------------- */
 .ev { padding: var(--s2) 0 var(--s2) var(--s4); font-size: var(--t-sm); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 .ev .k { font-size: var(--t-xs); }
 .ev.delegate, .ev.manages { border-left-color: var(--accent); }
 .ev.tool_call, .ev.tool_result { font-size: var(--t-xs); }
 .ev:hover { background: var(--accent-soft); }
 
-/* ---- dashboard ----------------------------------------------------------- */
 .kpis.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: var(--s3); margin: 0 0 var(--s5); }
 .kpis.cards .kpi {
   padding: var(--s4); background: var(--surface); border: 1px solid var(--rule);
@@ -262,7 +248,6 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .pill-s.running { color: var(--ember); }
 .pill-s.done { color: var(--running); }
 
-/* ---- command palette ------------------------------------------------------ */
 .palette {
   position: fixed; inset: 0; z-index: 100; display: flex; justify-content: center;
   align-items: flex-start; padding: 12vh var(--s4) 0; background: var(--scrim);
@@ -297,8 +282,6 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
   font-size: var(--t-xs); color: var(--muted); background: var(--paper);
 }
 
-
-/* ---- speech bubble: one line, never clipped by the crew strip ------------- */
 .crew { padding-top: var(--s6); }
 .bubble {
   max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -307,7 +290,6 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .bubble::after { display: none; }
 .fig-wrap:first-of-type .bubble, .fig-wrap:first-of-type .bubble.show { left: 0; transform: none; }
 
-/* ---- smaller screens ------------------------------------------------------ */
 .paneswitch { grid-area: sw; display: none; gap: var(--s1); padding: 0 var(--s4) var(--s3); }
 .paneswitch button {
   height: 36px; padding: 0 var(--s4); cursor: pointer; font-size: var(--t-sm); color: var(--muted);
@@ -378,7 +360,6 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
   *, *::before, *::after { animation: none !important; }
 }
 
-/* ---- switched-off agents and the team switch ----------------------------- */
 .fig-wrap.off { opacity: .55; border-style: dashed; }
 .fig-wrap.off .state-word { color: var(--muted); }
 .team-life { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: var(--s4); margin-bottom: var(--s4); border-bottom: 1px solid var(--rule); }
@@ -394,12 +375,10 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .telegram-pane code { overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--t-xs); }
 #tg-linked { display: flex; flex-direction: column; gap: var(--s3); }
 
-/* Sharing and activity inside the Team pane */
 .team-share h4 { margin: var(--s4) 0 var(--s2); }
 .share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
 .share-list li { display: flex; align-items: center; gap: var(--s2); }
 
-/* Org chart: a top-down tree with a connector line down each branch */
 .org-tree { overflow: auto; padding: var(--s2) 0; }
 .org-tree ul { list-style: none; margin: 0; padding: 0 0 0 var(--s5); position: relative; }
 .org-tree > ul { padding-left: 0; }
@@ -411,7 +390,6 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .org-dept { font-size: var(--t-xs); color: var(--accent); font-weight: 600; }
 .org-role { font-size: var(--t-xs); color: var(--muted); }
 
-/* Rating under a finished run */
 .rating { display: inline-flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-size: var(--t-sm); }
 .rate-q { color: var(--muted); }
 .rate-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -424,14 +402,12 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 .drawer .mem-note button { min-height: 32px; padding: 0 var(--s3); flex: none; }
 .drawer #memory-pop { min-width: 0 !important; }
 
-/* Models tab */
 .model-table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
 .model-table th { text-align: left; color: var(--muted); font-weight: 600; padding: var(--s1) var(--s2); }
 .model-table td { padding: var(--s2); border-top: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }
 .model-table td:last-child, .model-table th:last-child { text-align: right; white-space: nowrap; }
 .model-table td:first-child { overflow-wrap: normal; word-break: normal; font-weight: 600; }
 
-/* ---- team map ------------------------------------------------------------ */
 .shead .seg { margin-left: auto; display: inline-flex; gap: 2px; padding: 2px; background: var(--sunk); border-radius: var(--r-pill); align-self: center; }
 .shead .seg[hidden] { display: none; }
 .seg button { border: 0; background: transparent; color: var(--muted); font: 550 var(--t-xs)/16px var(--sans); padding: var(--s1) var(--s3); border-radius: var(--r-pill); cursor: pointer; min-height: 28px; transition: background var(--d-fast) var(--ease-out), color var(--d-fast); }
@@ -489,7 +465,6 @@ table.adm tbody tr:hover td, table.adm tr:hover td { background: var(--accent-so
 @media (max-width: 640px) { .teammap.full { inset: 0; border-radius: 0; } .seg button { min-height: 44px; } #map-full { min-height: 44px; } }
 .mclose { position: sticky; top: 0; float: right; z-index: 2; min-height: 44px; margin: 0 0 var(--s2) var(--s2); }
 
-/* ---- offer a Telegram bot for a team ---- */
 .teambot { font-family: var(--sans, system-ui, sans-serif); max-width: var(--measure); padding: var(--s4); border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--surface); }
 .teambot .tb-text { margin: 0 0 var(--s3); font-size: var(--t-sm); line-height: 22px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .teambot .tb-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }

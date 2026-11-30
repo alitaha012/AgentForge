@@ -33,10 +33,8 @@ TEXT_EXT = {".txt", ".md", ".markdown", ".rst", ".csv", ".tsv", ".json", ".log",
 HTML_EXT = {".html", ".htm", ".xhtml"}
 SUPPORTED = sorted(TEXT_EXT | HTML_EXT | {".pdf", ".docx"})
 
-
 class ExtractError(Exception):
     """Why a file or page could not be read; the message is safe to show."""
-
 
 def decode(data: bytes) -> str:
     if b"\x00" in data[:4096] and not data.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -47,12 +45,10 @@ def decode(data: bytes) -> str:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         pass
-    # Arabic text saved by older Windows tools is often Windows-1256.
     text = data.decode("cp1256", errors="replace")
     if text.count("�") > max(5, len(text) // 50):
         raise ExtractError("That file's text encoding could not be read.")
     return text
-
 
 class _Text(HTMLParser):
     _BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -90,7 +86,6 @@ class _Text(HTMLParser):
         if not self._skip and not self._in_title:
             self.out.append(data)
 
-
 def html_to_text(raw: str) -> Tuple[str, str]:
     """(text, title). Headings become markdown '# ' lines so passages can
     carry the section they came from."""
@@ -104,7 +99,6 @@ def html_to_text(raw: str) -> Tuple[str, str]:
     text = re.sub(r" ?\n ?", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text, " ".join(p.title.split())[:200]
-
 
 def docx_text(data: bytes) -> str:
     try:
@@ -130,7 +124,6 @@ def docx_text(data: bytes) -> str:
         paras.append(("#" * int(level.group(1)) + " " if level else "") + text)
     return "\n\n".join(paras)
 
-
 def pdf_text(data: bytes) -> str:
     try:
         from pypdf import PdfReader
@@ -152,7 +145,6 @@ def pdf_text(data: bytes) -> str:
         raise ExtractError("That PDF has no text in it (it may be a scan).")
     return "\f".join(pages)
 
-
 def from_bytes(name: str, data: bytes) -> Tuple[str, str, str]:
     """(text, kind, suggested title) for an uploaded file."""
     ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
@@ -168,7 +160,6 @@ def from_bytes(name: str, data: bytes) -> Tuple[str, str, str]:
         return decode(data), ext.lstrip(".") or "text", title
     raise ExtractError(f"{ext} files are not supported. Use one of: "
                        + ", ".join(SUPPORTED) + ".")
-
 
 def _get(url: str) -> Tuple[int, dict, bytes]:
     reason = net.check_url(url)
@@ -210,7 +201,6 @@ def _get(url: str) -> Tuple[int, dict, bytes]:
     if len(data) > MAX_FETCH:
         raise ExtractError("That page is too large (over 2 MB).")
     return status, headers, data
-
 
 def fetch_page(url: str) -> Tuple[str, str]:
     """(text, title) of a public web page. Redirects are followed a few

@@ -1,22 +1,17 @@
-// Camera awareness C3: runs the detection worker while the camera is on.
-// It takes about 8 pictures a second from the camera preview, hands them to the
-// worker and passes the numbers that come back to whoever listens (DET.last).
-// A picture is skipped, never queued, when the worker is still busy, so a slow
-// computer gets a lower rate instead of a growing delay.
 
 const DET = {
-  state: "off",          // off | loading | running | error
+  state: "off",
   worker: null, busy: false, timer: null, token: 0,
   fps: 0, ms: 0, delegate: "", last: null, error: "",
   targetFps: 8, base: "/static/vendor/mediapipe/",
-  width: 480,            // pictures are shrunk to this width before they go to the worker
-  stuckMs: 5000,         // a worker that has not answered for this long is stopped
+  width: 480,
+  stuckMs: 5000,
   sentAt: -1,
   frames: 0, windowStart: 0, listeners: [],
   poll: 1500, maxWaitMs: 10 * 60 * 1000,
 };
 function detOn(fn) { DET.listeners.push(fn); }
-function detEmit() { for (const f of DET.listeners) { try { f(DET); } catch { /* a listener must not stop detection */ } } }
+function detEmit() { for (const f of DET.listeners) { try { f(DET); } catch { } } }
 
 function detStatus() {
   if (DET.state === "loading") return DET.note || "starting";
@@ -31,7 +26,6 @@ function detPush(state, note) {
   detEmit();
 }
 
-// The server fetches the two models once; wait for them here.
 async function detModels(token) {
   const get = async () => (await api("/api/vision/models")).json();
   let s = await get();
@@ -89,11 +83,9 @@ function detLoop(token) {
   if (token !== DET.token || DET.state !== "running") return;
   const v = typeof CAM !== "undefined" ? CAM.video : null;
   if (DET.busy && DET.sentAt >= 0 && performance.now() - DET.sentAt > DET.stuckMs) { detFail("the detector stopped answering", token); return; }
-  // a tab nobody is looking at is not worth the battery
   const hidden = typeof document !== "undefined" && document.hidden;
   if (!hidden && !DET.busy && v && v.readyState >= 2 && v.videoWidth > 0 && typeof createImageBitmap === "function") {
     DET.busy = true; DET.sentAt = performance.now();
-    // the models look at a small picture anyway; a smaller one is cheaper to copy and to read
     const shrink = v.videoWidth > DET.width ? { resizeWidth: DET.width, resizeQuality: "low" } : undefined;
     createImageBitmap(v, shrink).then(bmp => {
       if (token !== DET.token || !DET.worker) { bmp.close && bmp.close(); return; }
@@ -113,7 +105,7 @@ function detFail(message, token) {
 function detTeardown() {
   DET.token++;
   clearTimeout(DET.timer); DET.timer = null;
-  if (DET.worker) { try { DET.worker.postMessage({ type: "close" }); DET.worker.terminate(); } catch { /* gone */ } DET.worker = null; }
+  if (DET.worker) { try { DET.worker.postMessage({ type: "close" }); DET.worker.terminate(); } catch { } DET.worker = null; }
   DET.busy = false; DET.sentAt = -1; DET.last = null; DET.fps = 0; DET.ms = 0;
 }
 
@@ -124,7 +116,6 @@ function detStop() {
   if (was !== "off") detPush("off");
 }
 
-// Follow the camera switch: run while it is on, stop when it goes off.
 if (typeof camOn === "function") {
   camOn((state) => {
     if (state === "on") detStart();

@@ -1,4 +1,3 @@
-// Camera awareness C1: consent, switch, indicator, releasing the camera.
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
 const ROOT = process.argv[2] || "frontend";

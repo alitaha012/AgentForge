@@ -64,15 +64,14 @@ const { scheduleFromForm, fillScheduleForm, openSchedulePop, saveSchedule } = wi
 
 async function tick() { await new Promise(res => setTimeout(res, 0)); }
 
-
 console.log("\n=== reading the schedule form into a payload ===");
 
 {
   window.$("sched-enabled").checked = true;
   window.$("sched-hour").value = "8";
   window.$("sched-minute").value = "30";
-  window.document.querySelectorAll("#sched-days input")[1].checked = true; // Tue
-  window.document.querySelectorAll("#sched-days input")[3].checked = true; // Thu
+  window.document.querySelectorAll("#sched-days input")[1].checked = true;
+  window.document.querySelectorAll("#sched-days input")[3].checked = true;
   window.$("sched-message").value = "  good morning team  ";
   check("the form reads back as a Schedule payload",
     ev("scheduleFromForm()"),
@@ -88,7 +87,6 @@ console.log("\n=== reading the schedule form into a payload ===");
   check("no days checked falls back to every day, not an empty schedule",
     ev("scheduleFromForm()").days, [0, 1, 2, 3, 4, 5, 6]);
 }
-
 
 console.log("\n=== populating the form from a fetched schedule ===");
 
@@ -118,7 +116,6 @@ console.log("\n=== populating the form from a fetched schedule ===");
     [window.$("sched-hour").value, window.$("sched-minute").value], ["7", "0"]);
 }
 
-
 console.log("\n=== opening the popover ===");
 
 {
@@ -139,7 +136,6 @@ console.log("\n=== opening the popover ===");
   check("...and toggles the popover open",
     togglePopCalls.length, 1);
 }
-
 
 console.log("\n=== saving the schedule ===");
 
@@ -186,7 +182,6 @@ console.log("\n=== saving the schedule ===");
   check("saving with no active team does nothing",
     jpatchCalls.length, 0);
 }
-
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

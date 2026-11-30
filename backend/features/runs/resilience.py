@@ -30,18 +30,15 @@ _LOCK = threading.Lock()
 _POLICY: Dict[str, Tuple[int, List[str]]] = {}
 _NOTES: Dict[str, List[Dict[str, str]]] = {}
 
-
 def _env_int(name: str, default: int) -> int:
     try:
         return max(0, int(os.getenv(name, default)))
     except ValueError:
         return default
 
-
 def env_fallbacks() -> List[str]:
     raw = os.getenv("AGENTFORGE_FALLBACK_MODELS", "")
     return [m.strip() for m in raw.split(",") if m.strip()]
-
 
 def set_policy(run_id: str, retries: int, fallbacks: List[str]) -> None:
     """Called once when a run starts. 0 retries means the server default."""
@@ -51,23 +48,19 @@ def set_policy(run_id: str, retries: int, fallbacks: List[str]) -> None:
         _POLICY[run_id] = (retries or _env_int("AGENTFORGE_RETRIES", 1),
                            [f for f in (fallbacks or env_fallbacks()) if f])
 
-
 def end(run_id: str) -> None:
     with _LOCK:
         _POLICY.pop(run_id, None)
         _NOTES.pop(run_id, None)
 
-
 def drain(run_id: str) -> List[Dict[str, str]]:
     with _LOCK:
         return _NOTES.pop(run_id, [])
-
 
 def _note(run_id: str, kind: str, text: str) -> None:
     if run_id:
         with _LOCK:
             _NOTES.setdefault(run_id, []).append({"kind": kind, "text": text})
-
 
 def split_model(spec: str) -> Tuple[str, str]:
     """'anthropic/claude-haiku-4-5' -> (provider, model); 'm' -> ('', 'm')."""
@@ -76,16 +69,13 @@ def split_model(spec: str) -> Tuple[str, str]:
         return p.strip(), m.strip()
     return "", spec.strip()
 
-
 def _fatal(e: Exception) -> bool:
     text = str(e).lower()
     return ("binary not found" in text or "budget for this run" in text
             or "exhausted" in text)
 
-
 def _timed_out(e: Exception) -> bool:
     return "exceeded" in str(e).lower() and "s." in str(e).lower()
-
 
 class Resilient:
     def __init__(self, inner, backoff: float | None = None) -> None:
@@ -97,7 +87,7 @@ class Resilient:
         self.retried = 0
         self.fell_back = 0
 
-    def __getattr__(self, name):  # begin_run, probe, ... of the wrapped runtime
+    def __getattr__(self, name):
         return getattr(self.inner, name)
 
     def _wait(self, run_id: str, seconds: float) -> None:
@@ -120,7 +110,7 @@ class Resilient:
                 return self.inner.chat(messages, **kw)
             except RunCancelled:
                 raise
-            except Exception as e:  # noqa: BLE001 - any runtime failure
+            except Exception as e:
                 last = e
                 if _fatal(e):
                     raise
@@ -145,7 +135,7 @@ class Resilient:
                                                     "provider": provider})
             except RunCancelled:
                 raise
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 last = e
                 if _fatal(e):
                     raise

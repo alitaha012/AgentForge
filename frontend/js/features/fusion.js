@@ -1,22 +1,6 @@
-// Camera awareness C7: the camera cues and the voice numbers of one spoken turn
-// become one short, hedged line the agent can be given as context (C8).
-//
-// This is "late" fusion: each side has already made its own plain-word reading
-// (cues.js for the body and face, prosody for the voice), and they are only
-// combined here, by simple rules that can be read and tested. Rules:
-//   - weak readings (none, low) are dropped; a quiet turn gives no line at all;
-//   - without a calibration, face and posture cues must be strong to count,
-//     because they are compared with an average face, not with this person;
-//   - not enough camera readings in the window means no camera part;
-//   - cues that contradict each other (smile and frown, nod and shake, leaning
-//     in and back) are not averaged away: they are reported as mixed;
-//   - at most four items, strongest first, and the line has a length limit;
-//   - the line says what the body and voice did, never what the person feels,
-//     and always says it is only a hint.
-// Pure functions: no page, network or storage, so it is the same in the tests.
 
-const FUSE_WINDOW_MS = 6000;       // the last few seconds before the turn ended
-const FUSE_MIN_FRAMES = 12;        // about 1.5 s of readings with a face
+const FUSE_WINDOW_MS = 6000;
+const FUSE_MIN_FRAMES = 12;
 const FUSE_MAX_ITEMS = 4;
 const FUSE_MAX_CHARS = 260;
 const FUSE_RANK = { medium: 1, strong: 2 };
@@ -33,17 +17,13 @@ const FUSE_VOICE_WORDS = {
   pause_share: { "more pauses": "pausing more than usual", "fewer pauses": "pausing less than usual" },
   pitch_spread_st: { livelier: "voice more varied than usual", flatter: "voice flatter than usual" },
 };
-// pairs that cannot both be true at once
 const FUSE_CLASH = [["smile", "frown"], ["head_nod", "head_shake"], ["lean_in", "lean_back"]];
-// these need the person's own calibration before a medium reading is trusted
 const FUSE_NEEDS_BASELINE = new Set(["smile", "frown", "brow_furrow", "brow_raise", "looking_away", "looking_down", "head_tilt", "lean_in", "lean_back", "slump"]);
 
 function fuseItems(win, prosody, calibrated) {
   const items = [];
   for (const [name, c] of Object.entries(win || {})) {
     if (!c || !FUSE_FACE_WORDS[name]) continue;
-    // A camera below eye level makes everyone look "down" at the screen, so that
-    // cue is only trusted once the person's own rest is known.
     if (!calibrated && name === "looking_down") continue;
     const need = !calibrated && FUSE_NEEDS_BASELINE.has(name) ? "strong" : "medium";
     if ((FUSE_RANK[c.level] || 0) < FUSE_RANK[need]) continue;
@@ -58,11 +38,9 @@ function fuseItems(win, prosody, calibrated) {
   return items;
 }
 
-// win: cuesWindow(...) result; frames: {frames, face}; prosody: the /api/voice "prosody" object or null.
 function fuse({ win, frames, prosody, calibrated }) {
   const cameraOk = !!(win && frames && frames.face >= FUSE_MIN_FRAMES);
   let items = fuseItems(cameraOk ? win : null, prosody, !!calibrated);
-  // contradictions are said, not averaged away
   const mixed = [], mixedPairs = [];
   for (const [a, b] of FUSE_CLASH) {
     if (items.some(i => i.key === a) && items.some(i => i.key === b)) {
@@ -90,7 +68,6 @@ function fuse({ win, frames, prosody, calibrated }) {
   return out;
 }
 
-// The line for the turn that just ended, from the live cues and this turn's voice numbers.
 function fuseNow(prosody, ms) {
   if (typeof cuesWindow !== "function") return fuse({ win: null, frames: null, prosody, calibrated: false });
   const w = ms || FUSE_WINDOW_MS;

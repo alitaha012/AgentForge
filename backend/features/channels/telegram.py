@@ -39,10 +39,8 @@ _THREADS: Dict[str, threading.Thread] = {}
 _TLOCK = threading.Lock()
 _started = False
 
-
 class TelegramError(Exception):
     pass
-
 
 def _http_api(token: str, method: str, params: Optional[dict] = None,
               timeout: int = 30) -> Any:
@@ -65,15 +63,10 @@ def _http_api(token: str, method: str, params: Optional[dict] = None,
         raise TelegramError(body.get("description") or "Telegram refused the request.")
     return body.get("result")
 
-
 transport = _http_api
-
 
 def _call(token: str, method: str, params: Optional[dict] = None, timeout: int = 30):
     return transport(token, method, params, timeout)
-
-
-# ---- storage -----------------------------------------------------------
 
 def get(team_id: str) -> Optional[Dict[str, Any]]:
     row = DB.execute("SELECT * FROM telegram_link WHERE team_id=?", (team_id,)).fetchone()
@@ -86,17 +79,15 @@ def get(team_id: str) -> Optional[Dict[str, Any]]:
         d["chats"] = []
     return d
 
-
 def token_in_use(token: str, except_team: str = "") -> bool:
     row = DB.execute("SELECT team_id FROM telegram_link WHERE token=? AND team_id<>?",
                      (token, except_team)).fetchone()
     if row:
         return True
-    try:  # the account-level builder bot may not exist in a bare test database
+    try:
         return bool(DB.execute("SELECT 1 FROM builder_bot WHERE token=?", (token,)).fetchone())
     except Exception:
         return False
-
 
 def save_token(team_id: str, token: str, bot: str) -> None:
     with LOCK:
@@ -108,7 +99,6 @@ def save_token(team_id: str, token: str, bot: str) -> None:
             (team_id, token, bot, time.time()))
         DB.commit()
 
-
 def _set(team_id: str, **fields: Any) -> None:
     keys = list(fields)
     with LOCK:
@@ -116,26 +106,21 @@ def _set(team_id: str, **fields: Any) -> None:
                    + " WHERE team_id=?", [fields[k] for k in keys] + [team_id])
         DB.commit()
 
-
 def set_enabled(team_id: str, on: bool) -> None:
     _set(team_id, enabled=1 if on else 0)
-
 
 def remove(team_id: str) -> None:
     with LOCK:
         DB.execute("DELETE FROM telegram_link WHERE team_id=?", (team_id,))
         DB.commit()
 
-
 def _hash(code: str) -> str:
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
-
 
 def new_pair_code(team_id: str) -> str:
     code = secrets.token_hex(4).upper()
     _set(team_id, pair_hash=_hash(code), pair_expires=time.time() + PAIR_TTL_S)
     return code
-
 
 def _consume_code(link: Dict[str, Any], code: str) -> bool:
     ok = bool(code and link.get("pair_hash") and (link.get("pair_expires") or 0) > time.time()
@@ -144,10 +129,8 @@ def _consume_code(link: Dict[str, Any], code: str) -> bool:
         _set(link["team_id"], pair_hash=None, pair_expires=None)
     return ok
 
-
 def _write_chats(team_id: str, chats: List[dict]) -> None:
     _set(team_id, chats=json.dumps(chats))
-
 
 def unlink_chat(team_id: str, chat_id: int) -> bool:
     link = get(team_id)
@@ -159,7 +142,6 @@ def unlink_chat(team_id: str, chat_id: int) -> bool:
     _write_chats(team_id, keep)
     return True
 
-
 def info(team_id: str) -> Dict[str, Any]:
     link = get(team_id)
     if not link:
@@ -170,16 +152,12 @@ def info(team_id: str) -> Dict[str, Any]:
             "pairing": bool(link.get("pair_hash") and (link.get("pair_expires") or 0) > time.time()),
             "error": link.get("last_error") or ""}
 
-
 def verify_token(token: str) -> str:
     """Ask Telegram who the bot is; returns its username or raises."""
     if not TOKEN_RE.match(token or ""):
         raise TelegramError("That does not look like a bot token.")
     me = _call(token, "getMe", timeout=15) or {}
     return me.get("username") or ""
-
-
-# ---- sending -----------------------------------------------------------
 
 def send(token: str, chat_id: int, text: str) -> None:
     text = (text or "").strip() or "(empty)"
@@ -189,7 +167,6 @@ def send(token: str, chat_id: int, text: str) -> None:
                   timeout=20)
         except TelegramError:
             return
-
 
 def _remember(team_id: str, chat_id: int, question: str, answer: str) -> None:
     """Add a finished exchange to the chat's memory. Re-reads the link so a
@@ -203,7 +180,6 @@ def _remember(team_id: str, chat_id: int, question: str, answer: str) -> None:
         return
     chat_memory.remember(chat, question, answer)
     _write_chats(team_id, chats)
-
 
 def _deliver_when_done(token: str, chat_id: int, run_id: str, name: str,
                        team_id: str = "", question: str = "") -> None:
@@ -226,9 +202,6 @@ def _deliver_when_done(token: str, chat_id: int, run_id: str, name: str,
             return
         time.sleep(2)
     send(token, chat_id, f"{name} is still working. Check the dashboard for the result.")
-
-
-# ---- handling one incoming message -------------------------------------
 
 def handle_update(team: Dict[str, Any], link: Dict[str, Any], update: Dict[str, Any],
                   wait: bool = False) -> str:
@@ -308,9 +281,6 @@ def handle_update(team: Dict[str, Any], link: Dict[str, Any], update: Dict[str, 
         t.join(30)
     return "started"
 
-
-# ---- polling -----------------------------------------------------------
-
 def poll_once(team_id: str, wait_s: int = 0, wait: bool = False) -> int:
     """Fetch and handle new messages for one team. Returns how many."""
     from ..teams import repository as teams_repo
@@ -329,8 +299,6 @@ def poll_once(team_id: str, wait_s: int = 0, wait: bool = False) -> int:
     team = teams_repo.get_team(team_id)
     n = 0
     for u in updates:
-        # Move the offset first: a message that crashes the handler must not
-        # come back forever.
         _set(team_id, offset=int(u["update_id"]) + 1)
         link = get(team_id) or link
         if team:
@@ -340,7 +308,6 @@ def poll_once(team_id: str, wait_s: int = 0, wait: bool = False) -> int:
                 pass
         n += 1
     return n
-
 
 def _worker(team_id: str) -> None:
     pause = 3
@@ -359,7 +326,6 @@ def _worker(team_id: str) -> None:
     with _TLOCK:
         _THREADS.pop(team_id, None)
 
-
 def _loop() -> None:
     while True:
         try:
@@ -375,7 +341,6 @@ def _loop() -> None:
         except Exception:
             pass
         time.sleep(10)
-
 
 def start() -> None:
     """Start the background poller. Idempotent. Off when

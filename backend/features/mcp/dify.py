@@ -38,7 +38,6 @@ KNOWN_MODES = CHAT_MODES + ("completion", "workflow")
 _CONV_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _TEXT_TYPES = ("text-input", "paragraph")
 
-
 def total_seconds() -> int:
     """How long a streaming app may run before we stop waiting for it."""
     try:
@@ -47,7 +46,6 @@ def total_seconds() -> int:
         n = 240
     return max(10, min(n, 900))
 
-
 def _headers(server: Dict[str, Any]) -> Dict[str, str]:
     h = {"Content-Type": "application/json", "Accept": "application/json",
          "User-Agent": "AgentForge-Dify/1"}
@@ -55,10 +53,8 @@ def _headers(server: Dict[str, Any]) -> Dict[str, str]:
         h[server["header_name"]] = server["header_value"]
     return h
 
-
 def _base(server: Dict[str, Any]) -> str:
     return (server.get("url") or "").rstrip("/")
-
 
 def _hint(e: McpError) -> McpError:
     """Say what to do about the two failures a self-hosted Dify causes most."""
@@ -70,7 +66,6 @@ def _hint(e: McpError) -> McpError:
         return McpError(msg + " Check that Dify is running and that the address "
                               "is its API address, ending in /v1.")
     return e
-
 
 def _request(server: Dict[str, Any], method: str, path: str,
              body: Any = None) -> Tuple[int, Dict[str, Any]]:
@@ -85,7 +80,6 @@ def _request(server: Dict[str, Any], method: str, path: str,
         parsed = {}
     return status, parsed if isinstance(parsed, dict) else {}
 
-
 _CODES = {
     "app_unavailable": "The Dify app is not available. Publish it and make sure "
                        "its API access is switched on.",
@@ -98,7 +92,6 @@ _CODES = {
     "not_chat_app": "This Dify app is not a chat app.",
     "not_completion_app": "This Dify app is not a completion app.",
 }
-
 
 def _fail(status: int, body: Dict[str, Any]) -> McpError:
     if status in (401, 403):
@@ -114,9 +107,6 @@ def _fail(status: int, body: Dict[str, Any]) -> McpError:
         return McpError("Dify is limiting requests to this app; try again shortly.")
     msg = str(body.get("message") or body.get("error") or "").strip()[:200]
     return McpError(f"Dify answered HTTP {status}" + (f": {msg}" if msg else "."))
-
-
-# -- the app's own description ---------------------------------------------
 
 def parse_form(parameters: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Turn Dify's `user_input_form` into [{name, type, label, required, kind,
@@ -148,7 +138,6 @@ def parse_form(parameters: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[s
         fields.append(f)
     return fields, skipped
 
-
 def _query_var(fields: List[Dict[str, Any]]) -> str:
     """The input the plain question goes into when the agent gave no inputs."""
     texts = [f for f in fields if f["kind"] in _TEXT_TYPES]
@@ -156,7 +145,6 @@ def _query_var(fields: List[Dict[str, Any]]) -> str:
         if f["required"]:
             return f["name"]
     return texts[0]["name"] if texts else "query"
-
 
 def build_schema(mode: str, fields: List[Dict[str, Any]]) -> Dict[str, Any]:
     props: Dict[str, Any] = {
@@ -180,10 +168,8 @@ def build_schema(mode: str, fields: List[Dict[str, Any]]) -> Dict[str, Any]:
             "type": "string",
             "description": "To continue an earlier conversation, pass the "
                            "conversation id shown at the end of its answer."}
-    # A workflow is driven by its named inputs; the plain question is the fallback.
     return {"type": "object", "properties": props,
             "required": [] if mode == "workflow" else ["query"]}
-
 
 def describe_app(server: Dict[str, Any]) -> Dict[str, Any]:
     """What the connector learns about the app: name, description, mode, the
@@ -196,8 +182,6 @@ def describe_app(server: Dict[str, Any]) -> Dict[str, Any]:
                "description": str(body.get("description") or "")[:300],
                "mode": str(body.get("mode") or "chat")}
     else:
-        # Older Dify versions have no /info: the key is checked through
-        # /parameters and the app is treated as a chat app.
         out = {"name": "", "description": "", "mode": "chat"}
     pstatus, params = _request(server, "GET", "/parameters")
     if pstatus != 200:
@@ -211,11 +195,9 @@ def describe_app(server: Dict[str, Any]) -> Dict[str, Any]:
     out["schema"] = build_schema(out["mode"], fields)
     return out
 
-
 def info(server: Dict[str, Any]) -> Dict[str, Any]:
     app = describe_app(server)
     return {k: app[k] for k in ("name", "description", "mode")}
-
 
 def refresh_tools(server: Dict[str, Any]) -> List[Dict[str, Any]]:
     app = describe_app(server)
@@ -223,7 +205,6 @@ def refresh_tools(server: Dict[str, Any]) -> List[Dict[str, Any]]:
     desc = f"Ask {what}" + (f": {app['description']}" if app["description"] else ".")
     return [{"name": "ask", "description": desc[:500], "schema": app["schema"],
              "read_only": False}]
-
 
 def check(server: Dict[str, Any]) -> Dict[str, Any]:
     """For `agentforge dify check`: say whether the address and key work and
@@ -242,18 +223,13 @@ def check(server: Dict[str, Any]) -> Dict[str, Any]:
             "problem": "" if known else
             f"Dify app type '{app['mode']}' is not supported by this connector."}
 
-
-# -- asking ------------------------------------------------------------------
-
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-
 
 def _outputs_text(outputs: Any) -> str:
     outputs = outputs if isinstance(outputs, dict) else {}
     vals = list(outputs.values())
     return _text(vals[0]) if len(vals) == 1 else _text(outputs)
-
 
 def _stream(server: Dict[str, Any], path: str,
             body: Dict[str, Any]) -> Tuple[str, str]:
@@ -306,7 +282,6 @@ def _stream(server: Dict[str, Any], path: str,
     if not text and not finished:
         raise McpError("The Dify app ended without an answer.")
     return text, conv
-
 
 def call(server: Dict[str, Any], args: Dict[str, Any]) -> str:
     query = str(args.get("query") or "").strip()

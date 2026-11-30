@@ -1,6 +1,3 @@
-// Team knowledge base: the documents a team's agents can search, how to add
-// them (files, pasted text, a web page), which agents may search them, and a
-// way to try a search. Everything a document contains is shown as text.
 
 let kbData = { docs: [], totals: { docs: 0, chunks: 0 }, limits: {}, types: [], agents: {} };
 

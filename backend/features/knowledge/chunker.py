@@ -20,12 +20,11 @@ MIN_CHUNK = 40
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 _SENTENCE = re.compile(r"(?<=[.!?؟。])\s+")
 
-
 def _split_long(block: str, target: int) -> List[str]:
     parts: List[str] = []
     cur = ""
     for sent in _SENTENCE.split(block):
-        while len(sent) > target:                # no punctuation to cut at
+        while len(sent) > target:
             cut = sent.rfind(" ", 0, target)
             cut = cut if cut > target // 2 else target
             if cur:
@@ -42,14 +41,12 @@ def _split_long(block: str, target: int) -> List[str]:
         parts.append(cur)
     return parts
 
-
 def _tail(text: str, size: int) -> str:
     if size <= 0 or len(text) <= size:
         return ""
     t = text[-size:]
     cut = t.find(" ")
     return t[cut + 1:] if 0 <= cut < size // 2 else t
-
 
 def chunk(text: str, target: int = TARGET,
           overlap: int = OVERLAP) -> List[Tuple[str, str]]:
@@ -73,7 +70,7 @@ def chunk(text: str, target: int = TARGET,
             m = _HEADING.match(lines[0])
             if m:
                 flush()
-                cur = ""            # a new section starts clean, no overlap
+                cur = ""
                 heading = m.group(2).strip()[:120]
                 para = "\n".join(lines[1:]).strip()
                 if not para:
@@ -89,5 +86,4 @@ def chunk(text: str, target: int = TARGET,
                 cur = (cur + "\n\n" + block).strip() if cur else block
         flush()
         cur = ""
-    # drop passages that are only a repeat of the previous tail
     return [(s, t) for s, t in out if t.strip()]

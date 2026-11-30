@@ -1,12 +1,4 @@
-// Voice ID: teach the builder your voice so it answers only you.
-// A dialog opened from the account menu: record ten short phrases, test it,
-// pick how strict it is, or delete it. Only the server-side voiceprint (numbers)
-// is kept, never the recordings. The engine and thresholds are in
-// backend/features/voice/speaker.py; the plan is docs/VOICE-ID-PLAN.md.
 
-// Ten phrases, each asked a little differently (closer, softer, faster, as a
-// question) so the voiceprint covers how you really sound, not one read-out.
-// The wake word is spoken inside a sentence because a clip needs 1.2 s.
 function vidWake() {
   const w = (typeof liveWakePhrase !== "undefined" && liveWakePhrase) || "let start build";
   return w[0].toUpperCase() + w.slice(1);
@@ -58,7 +50,6 @@ function vidBtn(label, cls, onclick, disabled) {
   return b;
 }
 
-// ---- recording -------------------------------------------------------------
 async function vidRecordStart(onLevel) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
     throw new Error("This browser cannot record audio here. Use a recent Chrome, Edge, Firefox or Safari over https or localhost.");
@@ -88,7 +79,7 @@ async function vidRecordStart(onLevel) {
       };
       tick();
     }
-  } catch { /* the meter is a nicety */ }
+  } catch { }
   const started = Date.now();
   const done = new Promise(resolve => {
     rec.onstop = () => {
@@ -108,7 +99,6 @@ async function vidRecordStart(onLevel) {
   };
 }
 
-// ---- the dialog ------------------------------------------------------------
 async function vidOpen(opener) {
   if (VID.root) return;
   VID.opener = opener || document.activeElement;
@@ -252,7 +242,6 @@ function vidEnroll(box, st) {
   }
 }
 
-// Suggest the strictest level your own voice clears with a safe margin.
 function vidAdvise(scores, levels) {
   const own = scores.filter(x => x >= 0.3);
   if (own.length < 3) return { ready: false, need: 3 - own.length };
@@ -355,7 +344,6 @@ function vidReady(box, st) {
   box.append(a);
 }
 
-// A row in the account menu opens it.
 (function vidMount() {
   const anchor = document.getElementById("acct-add");
   if (!anchor || document.getElementById("acct-voiceid")) return;

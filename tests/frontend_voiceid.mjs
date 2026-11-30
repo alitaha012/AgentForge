@@ -1,4 +1,3 @@
-// The Voice ID dialog: enrolment steps, refusal reasons, test, strictness, delete, keyboard.
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
 const ROOT = process.argv[2] || "frontend";
@@ -14,7 +13,6 @@ const inject = (c) => { const s = window.document.createElement("script"); s.tex
 const ev = (e) => { inject("window.__v=(" + e + ")"); return window.__v; };
 const tick = (ms = 15) => new Promise(r => setTimeout(r, ms));
 
-// a fake microphone
 class FakeRec {
   constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; }
   start() { this.state = "recording"; setTimeout(() => this.ondataavailable && this.ondataavailable({ data: new window.Blob(["x"]) }), 1); }
@@ -24,7 +22,6 @@ window.MediaRecorder = FakeRec;
 let micError = null;
 window.navigator.mediaDevices = { getUserMedia: async () => { if (micError) throw micError; return { getTracks: () => [{ stop() {} }] }; } };
 
-// a fake server
 let st = { available: true, install: "", model_ready: true, enrolled: false, samples: 0, needed: 6, target: 10, strictness: "normal", threshold: 0.55, levels: { strict: 0.65, normal: 0.55, relaxed: 0.45 } };
 let enrolReplies = [], verifyReply = { band: "match", match: true, score: 0.8, threshold: 0.55 }, calls = [], recentChecks = [{ at: Math.floor(Date.now() / 1000) - 5, band: "match", score: 0.81, threshold: 0.55 }, { at: Math.floor(Date.now() / 1000) - 40, band: "other", score: 0.31, threshold: 0.55 }];
 window.API = "";

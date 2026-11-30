@@ -12,11 +12,9 @@ from . import criteria as crit_mod
 from . import schedule as sched_mod
 from . import repository, runner
 
-# Mounted by the teams router, which supplies the /api/teams/{team_id} part.
 router = APIRouter(tags=["tests"])
 
 DEFAULT_CRITERION = "The answer fully addresses the request and contains no errors."
-
 
 class CaseIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
@@ -24,13 +22,11 @@ class CaseIn(BaseModel):
     criteria: List[str] = []
     attempts: int = Field(default=1, ge=1, le=5)
 
-
 class FromRunIn(BaseModel):
     run_id: str
     name: str = Field(default="", max_length=80)
     criteria: List[str] = []
     attempts: int = Field(default=1, ge=1, le=5)
-
 
 class TestsScheduleIn(BaseModel):
     enabled: bool = False
@@ -39,13 +35,11 @@ class TestsScheduleIn(BaseModel):
     days: List[int] = []
     notify: str = "failures"
 
-
 def _team(team_id: str, user: dict) -> dict:
     team = teams_repo.get_team(team_id, user["id"])
     if not team:
         raise HTTPException(404, "No such team.")
     return team
-
 
 def _clean(criteria: List[str]) -> List[str]:
     try:
@@ -53,7 +47,6 @@ def _clean(criteria: List[str]) -> List[str]:
     except ValueError as e:
         raise HTTPException(400, str(e))
     return [p["raw"] for p in parsed]
-
 
 @router.get("/tests")
 def overview(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -65,7 +58,6 @@ def overview(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]
             "max_cases": repository.MAX_CASES,
             "max_attempts": runner.max_attempts_per_suite()}
 
-
 @router.post("/tests/cases", status_code=201)
 def add_case(team_id: str, body: CaseIn,
              user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -75,7 +67,6 @@ def add_case(team_id: str, body: CaseIn,
     cid = repository.create_case(team_id, body.name.strip(), body.message.strip(),
                                  _clean(body.criteria), body.attempts)
     return repository.get_case(team_id, cid)
-
 
 @router.post("/tests/cases/from-run", status_code=201)
 def case_from_run(team_id: str, body: FromRunIn,
@@ -99,7 +90,6 @@ def case_from_run(team_id: str, body: FromRunIn,
     out["default_criteria"] = defaulted
     return out
 
-
 @router.patch("/tests/cases/{case_id}")
 def edit_case(team_id: str, case_id: str, body: CaseIn,
               user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -111,7 +101,6 @@ def edit_case(team_id: str, case_id: str, body: CaseIn,
         raise HTTPException(404, "No such test.")
     return repository.get_case(team_id, case_id)
 
-
 @router.delete("/tests/cases/{case_id}")
 def remove_case(team_id: str, case_id: str,
                 user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -119,7 +108,6 @@ def remove_case(team_id: str, case_id: str,
     if not repository.delete_case(team_id, case_id):
         raise HTTPException(404, "No such test.")
     return {"ok": True}
-
 
 @router.post("/tests/run", status_code=202)
 def run_tests(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -138,12 +126,10 @@ def run_tests(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any
         raise HTTPException(409, "The tests are already running for this team.")
     return {"test_run_id": tid, "runs": total}
 
-
 @router.get("/tests/runs")
 def list_runs(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     _team(team_id, user)
     return {"runs": repository.list_test_runs(team_id, 20)}
-
 
 @router.get("/tests/runs/{test_run_id}")
 def get_run(team_id: str, test_run_id: str,
@@ -154,7 +140,6 @@ def get_run(team_id: str, test_run_id: str,
         raise HTTPException(404, "No such test run.")
     return run
 
-
 @router.post("/tests/runs/{test_run_id}/stop")
 def stop_run(team_id: str, test_run_id: str,
              user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -163,19 +148,14 @@ def stop_run(team_id: str, test_run_id: str,
         raise HTTPException(404, "No such test run.")
     return {"ok": repository.request_stop(test_run_id)}
 
-
-# ---- scheduled runs ---------------------------------------------------------
-
 def _schedule_view(team: dict) -> Dict[str, Any]:
     out = sched_mod.normalize(teams_repo.tests_schedule(team))
     out["delivery_configured"] = bool(team.get("delivery_url"))
     return out
 
-
 @router.get("/tests/schedule")
 def get_schedule(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     return _schedule_view(_team(team_id, user))
-
 
 @router.patch("/tests/schedule")
 def set_schedule(team_id: str, body: TestsScheduleIn,
@@ -191,15 +171,11 @@ def set_schedule(team_id: str, body: TestsScheduleIn,
     teams_repo.set_tests_schedule(team_id, sched_mod.normalize(body.model_dump()))
     return _schedule_view(teams_repo.get_team(team_id, user["id"]))
 
-
-# ---- version history --------------------------------------------------------
-
 @router.get("/versions")
 def versions(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team = _team(team_id, user)
     return {"versions": teams_repo.list_versions(team_id),
             "current": teams_repo.current_version(team_id, team["spec"])}
-
 
 @router.post("/versions/{version}/restore")
 def restore(team_id: str, version: int,

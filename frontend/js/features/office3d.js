@@ -1,35 +1,12 @@
-// 3D office: the team as a room. The supervisor has the desk at the back, the
-// other agents sit at desks in front of it, grouped by department (each
-// department has its own rug). A desk lights up from the same run state the
-// Map uses (MAP.state): the screen glows and the agent bobs while working,
-// goes green when done and red on failure, and a small orb flies from one desk
-// to another when work is handed over. Drag to turn the room, scroll or pinch
-// to zoom. The agents are the same robots as the 2D figures (same hue, visor,
-// antenna, lead/helper look; see DESIGN.md section 8): they turn their heads
-// toward the pointer, wave when hovered, hop when clicked, and a click glides
-// the camera to them with a small card ("See steps" opens their steps).
-//
-// three.js is loaded the first time the 3D view is opened, from our own
-// server (frontend/vendor/three), never from a CDN. It is a tree-shaken build
-// of r187 with only the classes used here:
-//   Scene PerspectiveCamera WebGLRenderer Group Mesh Color Vector3 Raycaster
-//   Vector2 BoxGeometry CylinderGeometry SphereGeometry PlaneGeometry
-//   RingGeometry CapsuleGeometry MeshStandardMaterial MeshBasicMaterial
-//   SpriteMaterial Sprite CanvasTexture HemisphereLight DirectionalLight
-//   AmbientLight SRGBColorSpace DoubleSide MathUtils
-// Where WebGL is missing it says so and the Map view still works.
 
 const OFFICE_SRC = "/static/vendor/three/three.office.min.js";
 const OFFICE = { T: null, loading: null, run: null };
 const OFFICE_GX = 4.2, OFFICE_GZ = 4.4;
 
-// ---- where everyone sits (pure, no graphics) --------------------------------
-
 function officeLayout(model) {
   const root = model.nodes.find(n => n.level === 0) || model.nodes[0];
   const rest = model.nodes.filter(n => n !== root);
   const depts = [...new Set(rest.map(n => n.dept || ""))];
-  // Teammates of one department sit together; otherwise the team's own order.
   rest.sort((a, b) => depts.indexOf(a.dept || "") - depts.indexOf(b.dept || "") || a.level - b.level);
   const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(rest.length))));
   const rows = Math.ceil(rest.length / cols);
@@ -44,8 +21,6 @@ function officeLayout(model) {
   return { desks, width, depth, centerZ: (depth - 6) / 2, cols, rows };
 }
 
-// ---- loading three.js --------------------------------------------------------
-
 function officeLoad() {
   if (OFFICE.T) return Promise.resolve(OFFICE.T);
   if (!OFFICE.loading) {
@@ -53,8 +28,6 @@ function officeLoad() {
   }
   return OFFICE.loading;
 }
-
-// ---- showing and hiding ------------------------------------------------------
 
 function officeHost() { return document.getElementById("office3d"); }
 
@@ -82,7 +55,7 @@ async function officeShow() {
   let T;
   try { T = await officeLoad(); }
   catch (e) { if (MAP.view === "office") officeNote(host, "The 3D library could not be loaded. The Map view shows the same team.", true); return; }
-  if (MAP.view !== "office") return;           // closed while loading
+  if (MAP.view !== "office") return;
   host.innerHTML = "";
   const run = officeBuild(T, host, model);
   if (!run) { officeNote(host, "This browser cannot draw 3D here. The Map view shows the same team.", true); return; }
@@ -93,18 +66,13 @@ function officeHide() {
   if (OFFICE.run) { OFFICE.run.dispose(); OFFICE.run = null; }
 }
 
-// Called when the team changes or the theme flips while the office is open.
 function officeRender() {
   if (typeof MAP !== "undefined" && MAP.view === "office") officeShow();
 }
 
-// Something in the run changed: draw the next frame.
 function officeTouch() { if (OFFICE.run) OFFICE.run.dirty = true; }
 
-// Work handed from one agent to another: fly an orb between their desks.
 function officeHandoff(from, to) { if (OFFICE.run) OFFICE.run.handoff(from, to); }
-
-// ---- building the room -------------------------------------------------------
 
 function officeCss(name, fallback) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -229,7 +197,6 @@ function officeBuild(T, host, model) {
     add(geo.seat, chairMat, 0, 0.55, -0.95); add(geo.back, chairMat, 0, 1.0, -1.42);
     const hue = hueOf(n.name);
     const key = (dk.root ? "L" : "P") + hue;
-    // Same look as the 2D figure(): lead = muted body and square head, helpers = saturated and round.
     if (!bodyMats.has(key)) { const m = std(new T.Color(`hsl(${hue}, ${dk.root ? 10 : 34}%, ${dk.root ? 32 : 46}%)`)); bodyMats.set(key, m); mats.push(m); }
     const bm = bodyMats.get(key);
     const hu = typeof hash32 === "function" ? hash32(n.name) : 0;
@@ -237,17 +204,17 @@ function officeBuild(T, host, model) {
     const visorW = ((10 + ((hu >> 6) % 6)) / 16) * 0.44;
     const part = (geom, mat, x, y, z, parent) => { const m = new T.Mesh(geom, mat); m.position.set(x, y, z); m.userData.agent = n.name; parent.add(m); pickables.push(m); return m; };
     const rb = new T.Group();
-    const RS = 1.3, BASE = 0.6 - 0.72 * RS;          // robots are a bit larger than a person at the desk, so they read from across the room
+    const RS = 1.3, BASE = 0.6 - 0.72 * RS;
     rb.position.set(0, BASE, -0.85);
     rb.scale.setScalar(RS);
     g.add(rb);
-    const tg = new T.Group();                       // waist pivot: lean and breathe
+    const tg = new T.Group();
     tg.position.set(0, 0.72, 0);
     rb.add(tg);
     const torso = part(geo.torso, bm, 0, 0.26, 0, tg);
     torso.scale.x = shoulder / 0.56;
     if (dk.root) part(geo.plate, plateMat, 0, 0.16, 0.18, tg);
-    const hg = new T.Group();                       // neck pivot: look, tilt, nod
+    const hg = new T.Group();
     hg.position.set(0, 0.55, 0);
     tg.add(hg);
     const headMesh = part(dk.root ? geo.headBox : geo.headBall, bm, 0, 0.22, 0, hg);
@@ -289,8 +256,7 @@ function officeBuild(T, host, model) {
     desks.set(n.name, d);
   });
 
-  // ---- the camera ----------------------------------------------------------
-  const view = { az: 0.45, el: 0.72, zoom: 1, fz: 0 };     // fz: 0 = whole room, 1 = close on one agent
+  const view = { az: 0.45, el: 0.72, zoom: 1, fz: 0 };
   const tgt = { x: 0, y: 0.8, z: lay.centerZ };
   const home = { x: 0, y: 0.8, z: lay.centerZ };
   let focusName = "";
@@ -308,7 +274,6 @@ function officeBuild(T, host, model) {
     cam.lookAt(tgt.x, tgt.y, tgt.z);
   }
 
-  // ---- what each desk shows ---------------------------------------------------
   const word = (s) => (typeof MAP_WORDS !== "undefined" ? MAP_WORDS[s] : "") || "";
   function sync(now) {
     desks.forEach(d => {
@@ -338,7 +303,6 @@ function officeBuild(T, host, model) {
     });
   }
 
-  // ---- the orbs that carry work between desks -------------------------------------
   const orbs = [];
   function handoff(from, to) {
     const a = desks.get(from), b = desks.get(to);
@@ -351,7 +315,6 @@ function officeBuild(T, host, model) {
     run.dirty = true;
   }
 
-  // ---- input ----------------------------------------------------------------------
   const ac = new AbortController();
   const sig = { signal: ac.signal };
   const ptrs = new Map();
@@ -412,7 +375,6 @@ function officeBuild(T, host, model) {
     else return;
     e.preventDefault(); run.dirty = true;
   }, sig);
-  // Pointer: who is under it (wave), and where it points (heads turn toward it).
   const look = { on: false, x: 0, z: 0 };
   let hoverName = "";
   function hover(e) {
@@ -424,7 +386,7 @@ function officeBuild(T, host, model) {
       if (d && !reduced && performance.now() - d.waveAt > 1100) d.waveAt = performance.now();
     }
     if (reduced || e.pointerType === "touch") return;
-    const o = ray.ray.origin, dir = ray.ray.direction;       // `hit` just aimed the ray
+    const o = ray.ray.origin, dir = ray.ray.direction;
     if (Math.abs(dir.y) > 1e-4) {
       const t = (1.75 - o.y) / dir.y;
       if (t > 0) { look.on = true; look.x = o.x + dir.x * t; look.z = o.z + dir.z * t; }
@@ -432,7 +394,6 @@ function officeBuild(T, host, model) {
     run.dirty = true;
   }
 
-  // A click on an agent: it hops, the camera glides to it, a small card appears.
   const chip = document.createElement("div");
   chip.className = "office-chip";
   chip.hidden = true;
@@ -473,7 +434,6 @@ function officeBuild(T, host, model) {
     setMapView("list");
   }
 
-  // The same agents as a plain list, for keyboard and screen-reader users.
   const list = document.createElement("ul");
   list.className = "office-agents";
   lay.desks.forEach(dk => {
@@ -485,12 +445,10 @@ function officeBuild(T, host, model) {
   });
   host.append(list);
 
-  // ---- the loop ----------------------------------------------------------------------
   let raf = 0, alive = true, lastNow = 0, lastDraw = 0;
   const run = {
     dirty: true, handoff,
     focus: (name) => focusOn(name),
-    // Where an agent's head is on the screen (for tests and for anything that wants to point at it).
     screenOf(name) {
       const d = desks.get(name);
       if (!d) return null;
@@ -515,7 +473,6 @@ function officeBuild(T, host, model) {
     sync(now);
     let busy = false, ambient = false;
     const kk = reduced ? 1 : 1 - Math.exp(-dt / 1000 * 7);
-    // camera glide
     const dx = focusGoal.x - tgt.x, dy = focusGoal.y - tgt.y, dz = focusGoal.z - tgt.z, df = focusGoal.fz - view.fz;
     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) + Math.abs(df) > 0.002) {
       tgt.x += dx * kk; tgt.y += dy * kk; tgt.z += dz * kk; view.fz += df * kk; busy = true;
@@ -536,7 +493,6 @@ function officeBuild(T, host, model) {
         if (th >= 0 && th < 1) { hop = Math.sin(Math.PI * th) * 0.3; busy = true; }
         const tw = now - d.waveAt;
         if (tw >= 0 && tw < 1000) { aRz = 2.25 + Math.sin(tw / 85) * 0.3; aR = -0.1; busy = true; }
-        // heads turn toward the pointer
         let goal = 0;
         if (look.on && st !== "failed") {
           const ldx = look.x - d.x, ldz = look.z - (d.z - 0.85 * d.scale);
@@ -544,7 +500,6 @@ function officeBuild(T, host, model) {
         }
         d.yawGoal = goal;
         if (Math.abs(d.yawGoal - d.yaw) > 0.003) { d.yaw += (d.yawGoal - d.yaw) * kk; busy = true; }
-        // a blink of the visor, now and then
         const bl = (now + d.phase * 1000) % 8000 < 130;
         d.visor.scale.y = bl ? 0.15 : 1;
         if (bl) busy = true;
@@ -565,14 +520,12 @@ function officeBuild(T, host, model) {
       o.mesh.position.set(o.a.x + (o.b.x - o.a.x) * t, 2.4 + Math.sin(Math.PI * t) * 1.2, o.a.z + (o.b.z - o.a.z) * t);
       busy = true;
     }
-    // Moving things draw every frame; a room that only breathes draws at ~30 fps.
     const moving = busy || (ambient && now - lastDraw > 33);
     if (moving) lastDraw = now;
     if (run.dirty || moving) { run.dirty = false; lastDraw = now; place(); renderer.render(scene, cam); }
   }
   const ro = new ResizeObserver(fit);
   ro.observe(host);
-  // A theme change repaints the room in the new colours.
   const mo = new MutationObserver(() => officeRender());
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   fit(); place();

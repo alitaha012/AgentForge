@@ -31,31 +31,24 @@ MODEL_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 MODEL_MIN_BYTES = 20_000_000
 RATE = 16000
 
-MIN_ENROL_SECONDS = 1.2      # a clip shorter than this says too little about a voice
-MIN_VERIFY_SECONDS = 0.6     # shorter than this is not scored at all
+MIN_ENROL_SECONDS = 1.2
+MIN_VERIFY_SECONDS = 0.6
 MAX_SECONDS = 20.0
-MIN_LEVEL = 0.006            # RMS of 16-bit speech below this is too quiet
-CLIP_LEVEL = 0.985           # samples at or above this count as clipped
+MIN_LEVEL = 0.006
+CLIP_LEVEL = 0.985
 
-# Scores from the benchmark in docs/VOICE-ID-PLAN.md (40 synthetic English
-# speakers, clean and noisy). One person's microphone can differ, which is why
-# the level is a setting and not a constant.
-# Set from scripts/voiceid_bench.py (see docs/VOICE-ID-PLAN.md, V9): below 0.60
-# other voices start to get through; above 0.70 your own voice is lost in noise.
 THRESHOLDS = {"strict": 0.70, "normal": 0.60, "relaxed": 0.50}
-UNCERTAIN_BAND = 0.08        # just under the threshold: "not sure it was you"
+UNCERTAIN_BAND = 0.08
 DEFAULT_LEVEL = "normal"
 
 _LOCK = threading.Lock()
 _RUN = threading.Lock()
 _EXTRACTOR = None
 
-
 def available() -> bool:
     import importlib.util
     return (importlib.util.find_spec("sherpa_onnx") is not None
             and importlib.util.find_spec("numpy") is not None)
-
 
 def _requirements() -> str:
     from ...config import PROJECT_ROOT
@@ -64,7 +57,6 @@ def _requirements() -> str:
             return rel
     return "requirements/voice.txt"
 
-
 def how_to_install() -> str:
     return (f'Voice ID needs the sherpa-onnx package. Install it with: '
             f'"{sys.executable}" -m pip install --default-timeout=120 '
@@ -72,26 +64,21 @@ def how_to_install() -> str:
             f'then restart the server. The first use downloads a small model '
             f'(about 40MB) once; after that everything is local.')
 
-
 def model_dir() -> Path:
     from ...config import PROJECT_ROOT
     env = os.getenv("AGENTFORGE_SPEAKER_MODEL_DIR", "").strip()
     return Path(env) if env else PROJECT_ROOT / "voices" / "speaker"
 
-
 def model_path() -> Path:
     env = os.getenv("AGENTFORGE_SPEAKER_MODEL", "").strip()
     return Path(env) if env else model_dir() / MODEL_FILE
 
-
 def model_name() -> str:
     return model_path().name
-
 
 def model_ready() -> bool:
     p = model_path()
     return p.is_file() and p.stat().st_size >= MODEL_MIN_BYTES
-
 
 def ensure_model() -> Path:
     """The model file, downloading it once if it is not there yet."""
@@ -122,7 +109,6 @@ def ensure_model() -> Path:
             str(p) + ". (" + str(e)[:120] + ")") from e
     return p
 
-
 def _extractor():
     global _EXTRACTOR
     with _LOCK:
@@ -134,7 +120,6 @@ def _extractor():
                     model=str(path), num_threads=2))
         return _EXTRACTOR
 
-
 def warm() -> None:
     if available():
         try:
@@ -142,14 +127,10 @@ def warm() -> None:
         except Exception as e:
             _log.warning("speaker model did not preload: %s", str(e)[:200])
 
-
-# ---- audio -----------------------------------------------------------------
-
 def load_clip(path: str):
     """Mono 16 kHz floats from a recording (wav, webm, ogg, ...)."""
     from .service import decode
     return decode(path, RATE)
-
 
 def check_clip(pcm, min_seconds: float = MIN_ENROL_SECONDS) -> Optional[str]:
     """Why this clip cannot be used, in words a person can act on; None if fine."""
@@ -167,7 +148,6 @@ def check_clip(pcm, min_seconds: float = MIN_ENROL_SECONDS) -> Optional[str]:
         return "That was too loud and distorted. Move back a little and try again."
     return None
 
-
 def embed(pcm) -> List[float]:
     """A unit-length voiceprint for this speech (clipped to MAX_SECONDS)."""
     import numpy as np
@@ -183,18 +163,15 @@ def embed(pcm) -> List[float]:
         raise ValueError("no voice could be measured in that clip")
     return (v / norm).tolist()
 
-
 def centroid(vectors: List[List[float]]) -> List[float]:
     import numpy as np
     m = np.asarray(vectors, dtype=np.float32).mean(axis=0)
     n = float(np.linalg.norm(m))
     return (m / n).tolist() if n else m.tolist()
 
-
 def score(a: List[float], b: List[float]) -> float:
     import numpy as np
     return float(np.dot(np.asarray(a, np.float32), np.asarray(b, np.float32)))
-
 
 def threshold(level: str = DEFAULT_LEVEL) -> float:
     env = os.getenv("AGENTFORGE_SPEAKER_THRESHOLD", "").strip()
@@ -205,7 +182,6 @@ def threshold(level: str = DEFAULT_LEVEL) -> float:
             pass
     return THRESHOLDS.get(level, THRESHOLDS[DEFAULT_LEVEL])
 
-
 def decide(value: float, level: str = DEFAULT_LEVEL) -> Dict[str, Any]:
     """match / uncertain / other, with the numbers behind it."""
     t = threshold(level)
@@ -213,7 +189,6 @@ def decide(value: float, level: str = DEFAULT_LEVEL) -> Dict[str, Any]:
                                        else "other")
     return {"score": round(value, 3), "threshold": round(t, 3), "band": band,
             "match": band == "match"}
-
 
 def verify(pcm, vectors: List[List[float]], level: str = DEFAULT_LEVEL) -> Dict[str, Any]:
     """Score one spoken turn against the enrolled voice.

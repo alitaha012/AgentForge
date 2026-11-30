@@ -1,5 +1,3 @@
-// Run limits: how long a run may take and how much it may spend before it
-// stops with a clear message. 0 on a field means "use the server default".
 
 const LIMIT_FIELDS = [
   { id: "lim-seconds", key: "max_run_seconds", label: "Time (seconds)", hint: "Longest a run may take." },

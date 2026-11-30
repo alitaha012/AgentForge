@@ -1,7 +1,3 @@
-// Camera awareness C4: a small live panel that shows every cue as it is read,
-// so the cut-off numbers can be checked against a real face. Off by default;
-// the pill has a "Show cues" button while the camera is on. Shows words and
-// bars only. No picture, no history, nothing is sent anywhere.
 
 const CUEP = { open: false, el: null, rows: {}, head: null, fuse: null, fuseAt: -9 };
 
@@ -56,7 +52,6 @@ function cuesPanelRender() {
   if (typeof cuesSnapshot === "function" && cuesSnapshot()) cuesPanelUpdate(cuesSnapshot());
 }
 
-// What the agent would be told right now, refreshed about once a second. Test view only.
 function cuesFuseUpdate(snap) {
   if (!CUEP.fuse || typeof fuseNow !== "function" || snap.t - CUEP.fuseAt < 1) return;
   CUEP.fuseAt = snap.t;

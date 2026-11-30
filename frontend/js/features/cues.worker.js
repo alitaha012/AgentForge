@@ -1,10 +1,3 @@
-// Camera awareness C3: face and body detection, off the page's main thread.
-// A classic worker (MediaPipe's loader needs importScripts here). It receives
-// video frames as ImageBitmaps and answers with numbers only: face expression
-// scores, a head-pose matrix and 33 body points. Nothing is stored or sent on.
-//
-// Messages in:  {type:"init", base, faceUrl, poseUrl}   {type:"frame", bitmap, t}   {type:"close"}
-// Messages out: {type:"ready", delegate}  {type:"result", ...}  {type:"error", message}
 
 let face = null, pose = null, lastT = 0, delegate = "CPU";
 
@@ -18,7 +11,6 @@ async function load(base, faceUrl, poseUrl) {
     return new Uint8Array(await r.arrayBuffer());
   };
   const [faceBuf, poseBuf] = await Promise.all([fetchModel(faceUrl), fetchModel(poseUrl)]);
-  // The GPU needs OffscreenCanvas in a worker; if it cannot start, use the CPU.
   const make = async (kind, buf, extra) => {
     for (const d of ["GPU", "CPU"]) {
       try {
@@ -34,7 +26,6 @@ async function load(base, faceUrl, poseUrl) {
   face = f.o; pose = p.o; delegate = f.d === "GPU" && p.d === "GPU" ? "GPU" : "CPU";
 }
 
-// With several faces in view, the largest one (nearest the camera) is the person.
 function biggest(faces) {
   let best = 0, area = -1;
   (faces || []).forEach((lm, i) => {
@@ -54,7 +45,7 @@ function blend(r, i) {
 }
 
 function run(bitmap, t) {
-  const ts = Math.max(t, lastT + 1); lastT = ts;       // MediaPipe needs rising timestamps
+  const ts = Math.max(t, lastT + 1); lastT = ts;
   const t0 = performance.now();
   const fr = face.detectForVideo(bitmap, ts);
   const pr = pose.detectForVideo(bitmap, ts);
@@ -79,9 +70,9 @@ self.onmessage = async (e) => {
       if (face && pose) self.postMessage(run(m.bitmap, m.t));
       else self.postMessage({ type: "result", t: m.t, ms: 0, faces: 0, face: null, pose: null });
     } catch (err) { self.postMessage({ type: "error", message: String((err && err.message) || err).slice(0, 200) }); }
-    finally { try { m.bitmap && m.bitmap.close && m.bitmap.close(); } catch { /* already closed */ } }
+    finally { try { m.bitmap && m.bitmap.close && m.bitmap.close(); } catch { } }
   } else if (m.type === "close") {
-    try { face && face.close(); pose && pose.close(); } catch { /* ignore */ }
+    try { face && face.close(); pose && pose.close(); } catch { }
     face = pose = null; self.close();
   }
 };

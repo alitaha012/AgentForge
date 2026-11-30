@@ -17,7 +17,6 @@ from .schema import TeamSpec, clone_agent, remove_agent, validate_spec
 
 router = APIRouter(prefix="/api/teams/{team_id}/agents", tags=["agents"])
 
-
 @router.patch("/{agent_name}")
 def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
                user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -49,9 +48,6 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
             raise HTTPException(422, "timeout_s must be between 0 and 3600.")
         setattr(target, field, value)
 
-    # Re-run the field validators (reasoning level, tier, names...) on the
-    # edited copy, and make sure the edit does not hand out tools its owner
-    # is not allowed to give.
     try:
         spec = TeamSpec.model_validate(spec.model_dump(by_alias=True))
     except Exception as e:
@@ -71,7 +67,6 @@ def edit_agent(team_id: str, agent_name: str, body: AgentEditIn,
     repository.update_team_spec(team_id, spec.model_dump(by_alias=True))
     return {"saved": True, "agent": target.model_dump(by_alias=True),
             "built": built, "issues": [i.model_dump() for i in issues]}
-
 
 @router.post("/{agent_name}/clone")
 def clone_agent_route(team_id: str, agent_name: str, body: CloneAgentIn,
@@ -94,7 +89,6 @@ def clone_agent_route(team_id: str, agent_name: str, body: CloneAgentIn,
                                 note=f"cloned {agent_name} as {copy.name}")
     return {"cloned": copy.name, "agent": copy.model_dump(by_alias=True),
             "built": built, "issues": [i.model_dump() for i in issues]}
-
 
 @router.delete("/{agent_name}")
 def delete_agent(team_id: str, agent_name: str,
@@ -129,11 +123,9 @@ def delete_agent(team_id: str, agent_name: str,
             "agents": [a.name for a in spec.sub_agents],
             "issues": [i.model_dump() for i in issues]}
 
-
 def _memory_file(team: dict, agent_name: str, owner: str) -> Path:
     return Path(jail.ensure(owner, team["name"])) / builder.memory_path(
         agent_name)
-
 
 @router.get("/{agent_name}/memory")
 def read_agent_memory(team_id: str, agent_name: str,
@@ -143,7 +135,6 @@ def read_agent_memory(team_id: str, agent_name: str,
     return {"exists": path.is_file(),
             "content": path.read_text(encoding="utf-8") if path.is_file() else "",
             "path": str(path)}
-
 
 @router.put("/{agent_name}/memory")
 def write_agent_memory(team_id: str, agent_name: str, body: MemoryIn,

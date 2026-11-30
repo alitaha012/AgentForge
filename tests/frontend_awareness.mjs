@@ -1,4 +1,3 @@
-// Camera awareness C8: the request hooks that carry cues from a spoken message to the chat.
 import fs from "node:fs";
 import vm from "node:vm";
 const ROOT = process.argv[2] || "frontend";
@@ -95,7 +94,7 @@ console.log("\n-- timing and safety");
   const d = make();
   d.reply = { text: "hello" };
   await d.X.api("/api/voice", { method: "POST", body: form() });
-  const mid = await chat(d);   // answer not read yet
+  const mid = await chat(d);
   check("a chat sent before the voice answer is read carries nothing", mid.awareness, undefined);
   const e = make();
   await speak(e);

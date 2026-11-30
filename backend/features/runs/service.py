@@ -14,7 +14,6 @@ from ..workspace import jail
 from . import limits, resilience
 from . import repository
 
-
 def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
                team_name: str, note: str = "",
                history: Optional[list] = None,
@@ -43,8 +42,6 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
             for ev in ORCHESTRATOR.run(spec, message, owner=owner,
                                        run_id=run_id, history=history,
                                        context=context):
-                # The approval heartbeat only keeps the connection alive;
-                # it is not a step worth keeping in the trace.
                 if ev.get("kind") != "approval_waiting":
                     repository.add_trace(run_id, ev.get("agent", ""),
                                          ev.get("kind", ""),
@@ -69,15 +66,8 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
         finally:
             repository.finish_run(run_id, answer,
                                   status="cancelled" if cancelled else "")
-            # Free this run's save_note()/read_notes() scratch data now,
-            # rather than leaving it for registry.py's own LRU backstop --
-            # this run_id is never coming back once we're here.
             clear_notes(run_id)
             resilience.end(run_id)
-            # The hermes CLI reports real token/cost figures per call, but
-            # they're only accumulated in-memory (runtimes.hermes._USAGE)
-            # keyed by run_id -- drain that registry once the run is over
-            # and persist the totals onto the run row.
             budget = limits.finish(run_id)
             if budget and budget.reason:
                 repository.set_stop_reason(run_id, budget.reason)
@@ -90,10 +80,6 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
                            "text": (f"{int(usage.get('input_tokens', 0))} in / "
                                     f"{int(usage.get('output_tokens', 0))} out tokens"),
                            "usage": usage})
-            # Tell the team's delivery URL (if it has one) that the run
-            # ended. Runs on its own thread, after the totals are saved so
-            # the payload carries real cost figures, and never raises: a
-            # dead receiver must not touch the run's own stream.
             try:
                 from . import delivery
                 delivery.deliver_in_background(run_id)

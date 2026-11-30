@@ -19,20 +19,10 @@ from .router import team_or_404
 
 router = APIRouter(prefix="/api/teams/{team_id}/webhook", tags=["webhook"])
 
-# The trigger endpoint below is deliberately NOT behind current_user: the
-# whole point is that an outside system (a cron host, Zapier, a plain curl
-# in someone's own script) can call it with no AgentForge session at all.
-# Its own bearer token is the only credential, which is exactly why every
-# other endpoint here (status/rotate/disable/message) stays behind
-# current_user and team_or_404 -- those manage the secret, so only the
-# team's owner may touch them.
-
-
 @router.get("")
 def webhook_status(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team_or_404(team_id, user)
     return repository.webhook_info(team_id, user["id"])
-
 
 @router.post("/rotate")
 def rotate_webhook(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -45,13 +35,11 @@ def rotate_webhook(team_id: str, user: dict = Depends(current_user)) -> Dict[str
     repository.set_webhook_token(team_id, token_hash(token))
     return {"token": token, "enabled": True}
 
-
 @router.post("/disable")
 def disable_webhook(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team_or_404(team_id, user)
     repository.set_webhook_enabled(team_id, False)
     return {"enabled": False}
-
 
 @router.patch("")
 def set_webhook_message(team_id: str, body: WebhookMessageIn,
@@ -59,7 +47,6 @@ def set_webhook_message(team_id: str, body: WebhookMessageIn,
     team_or_404(team_id, user)
     repository.set_webhook_message(team_id, body.message or "")
     return {"message": body.message or ""}
-
 
 def _authenticate(team_id: str, authorization: str) -> Dict[str, Any]:
     """Shared bearer-token check for every public webhook endpoint (trigger
@@ -71,7 +58,7 @@ def _authenticate(team_id: str, authorization: str) -> Dict[str, Any]:
         raise HTTPException(429, f"Too many attempts. Try again in {int(wait) + 1}s.",
                             headers={"Retry-After": str(int(wait) + 1)})
 
-    team = repository.get_team(team_id)  # no user_id filter: the caller has no session
+    team = repository.get_team(team_id)
     presented = (authorization or "")
     if presented.lower().startswith("bearer "):
         presented = presented[7:]
@@ -86,7 +73,6 @@ def _authenticate(team_id: str, authorization: str) -> Dict[str, Any]:
         raise HTTPException(404, "No such webhook.")
     ratelimit.clear(bucket)
     return team
-
 
 @router.post("/trigger", status_code=202)
 async def trigger_webhook(team_id: str, request: Request,
@@ -127,11 +113,8 @@ async def trigger_webhook(team_id: str, request: Request,
 
     run_id = scheduler.fire_team(team, message, note="started by its webhook")
     if run_id is None:
-        # The spec failed to validate or the owner account is gone -- not
-        # the caller's fault, and not something a retry will fix.
         raise HTTPException(409, "This team can't be run right now.")
     return {"ok": True, "run_id": run_id}
-
 
 @router.post("/ask")
 def ask_team(team_id: str, body: AskIn,
@@ -157,7 +140,6 @@ def ask_team(team_id: str, body: AskIn,
             "status": run.get("status") or "running",
             "answer": (run.get("answer") or "")[:delivery.MAX_ANSWER_CHARS]}
 
-
 @router.get("/dify-tool")
 def dify_tool_schema(team_id: str, request: Request,
                      user: dict = Depends(current_user)) -> Dict[str, Any]:
@@ -165,7 +147,6 @@ def dify_tool_schema(team_id: str, request: Request,
     tool. The server address comes from how this request reached us."""
     team = team_or_404(team_id, user)
     return dify_tool.schema(team, str(request.base_url))
-
 
 @router.get("/runs/{run_id}")
 def poll_run(run_id: str, team_id: str,
@@ -183,14 +164,10 @@ def poll_run(run_id: str, team_id: str,
         payload.pop(k, None)
     return payload
 
-
-# ---- result delivery (owner-only management) ------------------------------
-
 @router.get("/delivery")
 def delivery_status(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team_or_404(team_id, user)
     return repository.delivery_info(team_id, user["id"])
-
 
 @router.patch("/delivery")
 def update_delivery(team_id: str, body: DeliveryIn,
@@ -215,7 +192,6 @@ def update_delivery(team_id: str, body: DeliveryIn,
         out["secret"] = secret
     return out
 
-
 @router.post("/delivery/rotate")
 def rotate_delivery_secret(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:
     team = team_or_404(team_id, user)
@@ -224,7 +200,6 @@ def rotate_delivery_secret(team_id: str, user: dict = Depends(current_user)) -> 
     secret = secrets.token_urlsafe(32)
     repository.set_delivery(team_id, team["delivery_url"], secret)
     return {"secret": secret}
-
 
 @router.post("/delivery/test")
 def test_delivery(team_id: str, user: dict = Depends(current_user)) -> Dict[str, Any]:

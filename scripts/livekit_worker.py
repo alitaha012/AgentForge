@@ -40,10 +40,8 @@ SPEAK_LIMIT = 700
 FILLER = "One moment, the team is working on it. "
 GREETING = "Hi, I'm connected to your team. What should it do?"
 
-
 class AskError(Exception):
     """Anything that stopped a question reaching the team; safe to say aloud."""
-
 
 def speakable(text: str, limit: int = SPEAK_LIMIT) -> str:
     """Turn a written answer into something worth hearing: no markdown marks,
@@ -66,14 +64,12 @@ def speakable(text: str, limit: int = SPEAK_LIMIT) -> str:
     cut = cut[:end + 1] if end > limit // 3 else cut.rsplit(" ", 1)[0]
     return cut.strip() + " The full answer is in the dashboard."
 
-
 def team_of_room(room: str) -> str:
     """Team id in a room name made by AgentForge, "" for any other room."""
     if not room.startswith(ROOM_PREFIX):
         return ""
     body = room[len(ROOM_PREFIX):]
     return body.rsplit("-", 1)[0] if "-" in body else ""
-
 
 def pick_owner(identities) -> str:
     """The participant the worker listens to: the first signed-in person, the
@@ -85,7 +81,6 @@ def pick_owner(identities) -> str:
         if str(name).startswith(OWNER_PREFIX):
             return str(name)
     return ""
-
 
 async def wait_for_owner(room: Any, timeout: float = 120.0) -> str:
     """The owner already in the room, or the first one to join, else "" after
@@ -107,7 +102,6 @@ async def wait_for_owner(room: Any, timeout: float = 120.0) -> str:
         return ""
     finally:
         room.off("participant_connected", joined)
-
 
 def ask_team(base_url: str, team_id: str, token: str, message: str,
              wait: int = 55) -> Dict[str, Any]:
@@ -131,7 +125,6 @@ def ask_team(base_url: str, team_id: str, token: str, message: str,
     except Exception:
         raise AskError("I could not reach AgentForge.")
 
-
 def last_user_text(chat_ctx: Any) -> str:
     """What the person said last, from a LiveKit chat context."""
     for item in reversed(getattr(chat_ctx, "items", [])):
@@ -139,14 +132,12 @@ def last_user_text(chat_ctx: Any) -> str:
             return (getattr(item, "text_content", "") or "").strip()
     return ""
 
-
 def answer_for_speech(res: Dict[str, Any]) -> str:
     if not res.get("finished"):
         return "The team is still working on it. Check the dashboard for the result."
     if res.get("status") != "done":
         return "The team could not finish that. Check the dashboard for why."
     return speakable(res.get("answer") or "")
-
 
 def load_config(env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     e = os.environ if env is None else env
@@ -168,14 +159,12 @@ def load_config(env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
         raise SystemExit("LIVEKIT_STT must be openai or deepgram; LIVEKIT_TTS openai or elevenlabs.")
     return cfg
 
-
 def build_stt(cfg: Dict[str, str]):
     if cfg["stt"] == "deepgram":
         from livekit.plugins import deepgram
         return deepgram.STT(language=cfg["language"])
     from livekit.plugins import openai
     return openai.STT(language=cfg["language"].split("-")[0])
-
 
 def build_tts(cfg: Dict[str, str]):
     if cfg["tts"] == "elevenlabs":
@@ -185,7 +174,6 @@ def build_tts(cfg: Dict[str, str]):
     from livekit.plugins import openai
     kw = {"voice": cfg["voice"]} if cfg["voice"] else {}
     return openai.TTS(**kw)
-
 
 def main() -> None:
     try:
@@ -224,7 +212,6 @@ def main() -> None:
     async def entrypoint(ctx: JobContext) -> None:
         asked = team_of_room(ctx.room.name)
         if not asked or asked != cfg["team"]:
-            # Not a room made for the team this worker serves.
             return
         await ctx.connect()
         owner = await wait_for_owner(ctx.room)
@@ -232,7 +219,6 @@ def main() -> None:
             return
         session = AgentSession(stt=build_stt(cfg), tts=build_tts(cfg),
                                vad=ctx.proc.userdata["vad"])
-        # Listen to the owner's track only; other participants are not heard.
         try:
             from livekit.agents import RoomInputOptions
             opts = RoomInputOptions(participant_identity=owner)
@@ -247,7 +233,6 @@ def main() -> None:
         await session.say(cfg["greeting"])
 
     cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))
-
 
 if __name__ == "__main__":
     main()

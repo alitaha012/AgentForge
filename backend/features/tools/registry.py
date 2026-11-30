@@ -12,14 +12,12 @@ from typing import Callable, Dict, List, Set
 
 from ...config import int_env
 
-
 @dataclass
 class Tool:
     name: str
     description: str
     requires: List[str] = field(default_factory=list)
     run: Callable[..., str] | None = None
-
 
 def _web_search(query: str, run_id: str = "") -> str:
     searx = os.getenv("SEARX_BASE_URL")
@@ -49,7 +47,6 @@ def _web_search(query: str, run_id: str = "") -> str:
            for o in data.get("organic", [])[:5]]
     return "\n".join(out) or "no results"
 
-
 def _fetch_url(url: str, run_id: str = "") -> str:
     if not url.startswith(("http://", "https://")):
         return "[fetch_url: need an http(s) url]"
@@ -60,7 +57,6 @@ def _fetch_url(url: str, run_id: str = "") -> str:
     body = re.sub(r"<script.*?</script>|<style.*?</style>", " ", body, flags=re.S | re.I)
     body = re.sub(r"<[^>]+>", " ", body)
     return re.sub(r"\s+", " ", body)[:8000]
-
 
 def _calculator(expr: str, run_id: str = "") -> str:
     import ast
@@ -81,20 +77,11 @@ def _calculator(expr: str, run_id: str = "") -> str:
     except Exception as e:
         return f"[calculator error: {e}]"
 
-
-# Notes are scoped per run_id, not global -- a single shared dict would mean
-# one team's scratch data is readable by every other run, team and user on
-# this process, forever (nothing ever evicted it). An OrderedDict doubles as
-# a tiny LRU over run_ids: once more runs have saved a note than
-# _MAX_NOTE_RUNS, the oldest run's notes are dropped as a backstop, in case
-# a run's own cleanup (clear_notes(), called from service.py when a run
-# finishes) is ever missed -- a hard crash, say.
 _NOTES_LOCK = threading.Lock()
 _NOTES: "OrderedDict[str, Dict[str, str]]" = OrderedDict()
 _MAX_NOTE_RUNS = int_env("AGENTFORGE_MAX_NOTE_RUNS", 200)
 _MAX_NOTES_PER_RUN = int_env("AGENTFORGE_MAX_NOTES_PER_RUN", 200)
 _MAX_NOTE_VALUE_CHARS = int_env("AGENTFORGE_MAX_NOTE_VALUE_CHARS", 2000)
-
 
 def clear_notes(run_id: str) -> None:
     """Free a run's notes as soon as it finishes, rather than leaving them
@@ -103,7 +90,6 @@ def clear_notes(run_id: str) -> None:
         return
     with _NOTES_LOCK:
         _NOTES.pop(run_id, None)
-
 
 def _save_note(arg: str, run_id: str = "") -> str:
     key, _, val = arg.partition("=")
@@ -119,7 +105,6 @@ def _save_note(arg: str, run_id: str = "") -> str:
         notes[key] = val
     return f"saved note '{key}'"
 
-
 def _read_notes(_: str, run_id: str = "") -> str:
     with _NOTES_LOCK:
         notes = _NOTES.get(run_id)
@@ -128,13 +113,9 @@ def _read_notes(_: str, run_id: str = "") -> str:
         notes = dict(notes) if notes else {}
     return json.dumps(notes, ensure_ascii=False) if notes else "no notes yet"
 
-
 def _search_knowledge(arg: str, run_id: str = "") -> str:
-    # Imported here: the knowledge package reads runs, and runs import this
-    # registry, so a top-level import would go round in a circle.
     from ..knowledge import service
     return service.search_tool(arg, run_id)
-
 
 class ToolRegistry:
     def __init__(self) -> None:
@@ -238,6 +219,5 @@ class ToolRegistry:
             return t.run(arg, run_id=run_id)
         except Exception as e:
             return f"[tool '{name}' failed: {e}]"
-
 
 REGISTRY = ToolRegistry()

@@ -26,7 +26,6 @@ import urllib.request
 
 OK, FAIL, SKIP = "PASS", "FAIL", "SKIPPED"
 
-
 class Api:
     def __init__(self, base: str) -> None:
         self.base = base.rstrip("/")
@@ -47,7 +46,6 @@ class Api:
                 return e.code, json.loads(raw)
             except ValueError:
                 return e.code, {"detail": raw[:200]}
-
 
 def dify_stream(url: str, key: str, query: str, timeout: int = 300):
     """Ask a Dify chat app (streaming) and return (answer, seconds)."""
@@ -72,7 +70,6 @@ def dify_stream(url: str, key: str, query: str, timeout: int = 300):
             elif ev.get("event") == "error":
                 raise RuntimeError(ev.get("message") or "Dify reported an error")
     return "".join(parts).strip(), time.time() - t0
-
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -184,12 +181,11 @@ def main() -> int:
             extra = f", {secs - standalone:+.1f}s versus standalone" if standalone else ""
             step("Through Dify: the front-door chatflow asks the team", OK if ans else FAIL, secs,
                  f"{len(ans)} characters{extra}")
-        except Exception as e:  # report, do not crash
+        except Exception as e:
             step("Through Dify: the front-door chatflow asks the team", FAIL, 0.0, str(e)[:160])
     else:
         step("Through Dify: front-door chatflow", SKIP, 0.0, "no --front-key given")
     return finish(rows, a)
-
 
 def finish(rows, a) -> int:
     lines = ["# AgentForge + Dify check", "",
@@ -207,7 +203,6 @@ def finish(rows, a) -> int:
         with open(a.report, "w", encoding="utf-8") as f:
             f.write(text + "\n")
     return 1 if bad else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

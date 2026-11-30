@@ -1,4 +1,3 @@
-// The 2D robot: same look rules as the 3D one (DESIGN.md section 8), gesture hooks, and its own CSS rules.
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
 const ROOT = process.argv[2] || "frontend";

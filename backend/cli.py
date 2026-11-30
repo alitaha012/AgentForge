@@ -32,20 +32,15 @@ import click
 COOKIE = "agentforge_session"
 DEFAULT_URL = "http://127.0.0.1:8000"
 
-
-# ---- saved sign-in ------------------------------------------------------------
-
 def _state_file() -> Path:
     home = os.environ.get("AGENTFORGE_HOME")
     return (Path(home) if home else Path.home() / ".agentforge") / "session.json"
-
 
 def _load_state() -> Dict[str, str]:
     try:
         return json.loads(_state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-
 
 def _save_state(server: str, token: str) -> None:
     f = _state_file()
@@ -56,15 +51,11 @@ def _save_state(server: str, token: str) -> None:
     except OSError:
         pass
 
-
 def _clear_state() -> None:
     try:
         _state_file().unlink()
     except OSError:
         pass
-
-
-# ---- HTTP -----------------------------------------------------------------------
 
 class Api:
     def __init__(self, server: str, token: str = "") -> None:
@@ -157,7 +148,6 @@ class Api:
                     except ValueError:
                         continue
 
-
 def _api(ctx: click.Context, need_login: bool = True) -> Api:
     obj = ctx.obj
     state = _load_state()
@@ -168,13 +158,11 @@ def _api(ctx: click.Context, need_login: bool = True) -> Api:
             "Not signed in. Run: python -m backend.cli login")
     return Api(obj["server"], token)
 
-
 def _show(ctx: click.Context, data: Any, human) -> None:
     if ctx.obj["json"]:
         click.echo(json.dumps(data, indent=2, ensure_ascii=False))
     else:
         human(data)
-
 
 def _table(rows: List[List[str]], head: List[str]) -> None:
     if not rows:
@@ -187,13 +175,11 @@ def _table(rows: List[List[str]], head: List[str]) -> None:
         if i == 0:
             click.echo("  ".join("-" * w for w in widths))
 
-
 def _stamp(ts: Any) -> str:
     try:
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts)))
     except (TypeError, ValueError):
         return ""
-
 
 def _team_id(api: Api, ref: str) -> str:
     """Accept a team id, an id prefix, or the team's name."""
@@ -212,9 +198,6 @@ def _team_id(api: Api, ref: str) -> str:
         f"'{ref}' matches {len(found)} teams; use the id: "
         + ", ".join(f"{t['name']} ({t['id'][:8]})" for t in found))
 
-
-# ---- commands ---------------------------------------------------------------------
-
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option("--server", envvar="AGENTFORGE_URL", default=DEFAULT_URL,
               show_default=True, help="Address of the AgentForge server.")
@@ -230,7 +213,6 @@ def cli(ctx: click.Context, server: str, as_json: bool) -> None:
             pass
     ctx.obj = {"server": server.rstrip("/"), "json": as_json}
 
-
 @cli.command()
 @click.option("--user", prompt=True)
 @click.option("--password", prompt=True, hide_input=True)
@@ -241,7 +223,6 @@ def login(ctx: click.Context, user: str, password: str) -> None:
     token = api.login(user, password)
     _save_state(api.server, token)
     click.echo(f"Signed in as {user.strip()} on {api.server}")
-
 
 @cli.command()
 @click.pass_context
@@ -254,7 +235,6 @@ def logout(ctx: click.Context) -> None:
     _clear_state()
     click.echo("Signed out.")
 
-
 @cli.command()
 @click.pass_context
 def whoami(ctx: click.Context) -> None:
@@ -264,7 +244,6 @@ def whoami(ctx: click.Context) -> None:
         f"{d['username']} on {ctx.obj['server']}" if d.get("signed_in")
         else "Not signed in."))
 
-
 @cli.command()
 @click.pass_context
 def status(ctx: click.Context) -> None:
@@ -273,13 +252,9 @@ def status(ctx: click.Context) -> None:
     _show(ctx, data, lambda d: [click.echo(f"{k}: {v}") for k, v in d.items()
                                 if not isinstance(v, (dict, list))])
 
-
-# -- teams ---
-
 @cli.group()
 def teams() -> None:
     """List, switch, clone and delete teams (companies)."""
-
 
 @teams.command("list")
 @click.pass_context
@@ -296,7 +271,6 @@ def teams_list(ctx: click.Context) -> None:
                ["id", "name", "state", "your role", "owner", "created"])
     _show(ctx, data, human)
 
-
 @teams.command("on")
 @click.argument("team")
 @click.pass_context
@@ -306,7 +280,6 @@ def teams_on(ctx: click.Context, team: str) -> None:
     api.call("PATCH", f"/api/teams/{_team_id(api, team)}/active", {"active": True})
     click.echo(f"{team} is on.")
 
-
 @teams.command("off")
 @click.argument("team")
 @click.pass_context
@@ -315,7 +288,6 @@ def teams_off(ctx: click.Context, team: str) -> None:
     api = _api(ctx)
     api.call("PATCH", f"/api/teams/{_team_id(api, team)}/active", {"active": False})
     click.echo(f"{team} is off.")
-
 
 @teams.command("clone")
 @click.argument("team")
@@ -333,7 +305,6 @@ def teams_clone(ctx: click.Context, team: str, new_name: str) -> None:
     _show(ctx, out, lambda d: click.echo(
         f"Created {new_name} ({d['team_id'][:8]})"))
 
-
 @teams.command("members")
 @click.argument("team")
 @click.pass_context
@@ -350,7 +321,6 @@ def teams_members(ctx: click.Context, team: str) -> None:
                     for m in d["members"]], ["account", "role", "since"])
     _show(ctx, out, human)
 
-
 @teams.command("share")
 @click.argument("team")
 @click.argument("username")
@@ -365,7 +335,6 @@ def teams_share(ctx: click.Context, team: str, username: str, role: str) -> None
              {"role": role})
     click.echo(f"{username} can now {'run and approve on' if role == 'operator' else 'view'} {team}.")
 
-
 @teams.command("unshare")
 @click.argument("team")
 @click.argument("username")
@@ -375,7 +344,6 @@ def teams_unshare(ctx: click.Context, team: str, username: str) -> None:
     api = _api(ctx)
     api.call("DELETE", f"/api/teams/{_team_id(api, team)}/members/{username}")
     click.echo(f"{username} no longer has access to {team}.")
-
 
 @teams.command("project")
 @click.argument("team")
@@ -389,7 +357,6 @@ def teams_project(ctx: click.Context, team: str, name: str) -> None:
     click.echo(f"{team} is in project '{out['project']}'." if out["project"]
                else f"{team} is not in a project.")
 
-
 @teams.command("workflow")
 @click.argument("team")
 @click.argument("mode", required=False, type=click.Choice(["auto", "sequential", "parallel"]))
@@ -401,7 +368,6 @@ def teams_workflow(ctx: click.Context, team: str, mode: str) -> None:
     out = (api.call("PUT", f"/api/teams/{tid}/workflow", {"workflow": mode}) if mode
            else api.call("GET", f"/api/teams/{tid}/workflow"))
     click.echo(f"{team} workflow: {out['workflow']}")
-
 
 @teams.command("learning")
 @click.argument("team")
@@ -417,7 +383,6 @@ def teams_learning(ctx: click.Context, team: str, mode: str) -> None:
     for l in out["lessons"]:
         click.echo(f"  {l['run_id']}  {l['status']:<8} {'+' if l['rating'] > 0 else '-'} {l['comment']}")
 
-
 @teams.command("lesson")
 @click.argument("team")
 @click.argument("run_id")
@@ -430,7 +395,6 @@ def teams_lesson(ctx: click.Context, team: str, run_id: str, decision: str) -> N
     out = api.call("PATCH", f"/api/teams/{_team_id(api, team)}/lessons/{run_id}",
                    {"status": status})
     click.echo(f"{run_id}: {out['lesson']['status']} ({out['pending']} still waiting)")
-
 
 @teams.command("delete")
 @click.argument("team")
@@ -445,13 +409,9 @@ def teams_delete(ctx: click.Context, team: str, yes: bool) -> None:
     out = api.call("DELETE", f"/api/teams/{tid}")
     click.echo(f"Deleted {out.get('deleted', team)}.")
 
-
-# -- agents ---
-
 @cli.group()
 def agents() -> None:
     """List, edit, clone and switch agents inside a team."""
-
 
 def _agent_rows(spec: Dict[str, Any]) -> List[List[str]]:
     rows = []
@@ -464,7 +424,6 @@ def _agent_rows(spec: Dict[str, Any]) -> List[List[str]]:
                      ", ".join(a.get("manages", []))])
     return rows
 
-
 @agents.command("list")
 @click.argument("team")
 @click.pass_context
@@ -474,12 +433,10 @@ def agents_list(ctx: click.Context, team: str) -> None:
     _show(ctx, detail.get("spec", {}), lambda s: _table(
         _agent_rows(s), ["agent", "role", "state", "model", "leads"]))
 
-
 def _patch_agent(ctx, team, agent, body, done):
     api = _api(ctx)
     api.call("PATCH", f"/api/teams/{_team_id(api, team)}/agents/{agent}", body)
     click.echo(done)
-
 
 @agents.command("on")
 @click.argument("team")
@@ -489,7 +446,6 @@ def agents_on(ctx, team, agent):
     """Let an agent take work again."""
     _patch_agent(ctx, team, agent, {"active": True}, f"{agent} is on.")
 
-
 @agents.command("off")
 @click.argument("team")
 @click.argument("agent")
@@ -497,7 +453,6 @@ def agents_on(ctx, team, agent):
 def agents_off(ctx, team, agent):
     """Stop giving an agent work, keeping its settings and files."""
     _patch_agent(ctx, team, agent, {"active": False}, f"{agent} is off.")
-
 
 @agents.command("clone")
 @click.argument("team")
@@ -511,7 +466,6 @@ def agents_clone(ctx, team, agent, name):
                    f"/api/teams/{_team_id(api, team)}/agents/{agent}/clone",
                    {"name": name})
     click.echo(f"Cloned {agent} as {out.get('cloned')}.")
-
 
 @agents.command("edit")
 @click.argument("team")
@@ -539,7 +493,6 @@ def agents_edit(ctx, team, agent, toolsets, skills, **fields):
         raise click.ClickException("Nothing to change. See: agents edit --help")
     _patch_agent(ctx, team, agent, body, f"Updated {agent}.")
 
-
 @agents.command("delete")
 @click.argument("team")
 @click.argument("agent")
@@ -554,9 +507,6 @@ def agents_delete(ctx, team, agent, yes):
     api.call("DELETE", f"/api/teams/{tid}/agents/{agent}")
     click.echo(f"Deleted {agent}.")
 
-
-# -- runs ---
-
 def _print_event(ev: Dict[str, Any]) -> None:
     kind, agent, text = ev.get("kind", ""), ev.get("agent", ""), ev.get("text", "")
     if kind in ("run_started", "approval_waiting"):
@@ -570,7 +520,6 @@ def _print_event(ev: Dict[str, Any]) -> None:
         click.echo(f"[thinking]{who} {text}")
     else:
         click.echo(f"[{kind}]{who} {text[:300]}".rstrip())
-
 
 @cli.command()
 @click.argument("team")
@@ -613,11 +562,9 @@ def run(ctx: click.Context, team: str, message: str, yes: bool) -> None:
                 pass
         raise SystemExit(130)
 
-
 @cli.group()
 def runs() -> None:
     """Look at, follow and cancel runs."""
-
 
 @runs.command("list")
 @click.pass_context
@@ -634,7 +581,6 @@ def runs_list(ctx: click.Context) -> None:
                ["id", "team", "status", "started", "calls", "cost", "request"])
     _show(ctx, data, human)
 
-
 def _run_id(api: Api, ref: str) -> str:
     runs_ = api.call("GET", "/api/runs").get("runs", [])
     hit = [r for r in runs_ if r["id"] == ref] or \
@@ -643,7 +589,6 @@ def _run_id(api: Api, ref: str) -> str:
         return hit[0]["id"]
     raise click.ClickException(
         f"No single run matches '{ref}'. Try: runs list")
-
 
 @runs.command("trace")
 @click.argument("run_id")
@@ -658,7 +603,6 @@ def runs_trace(ctx: click.Context, run_id: str) -> None:
             _print_event({"kind": row["kind"], "agent": row["agent"],
                           "text": row["detail"]})
     _show(ctx, data, human)
-
 
 @runs.command("watch")
 @click.argument("run_id")
@@ -685,7 +629,6 @@ def runs_watch(ctx: click.Context, run_id: str, every: float) -> None:
     except KeyboardInterrupt:
         raise SystemExit(130)
 
-
 @runs.command("cancel")
 @click.argument("run_id")
 @click.pass_context
@@ -694,7 +637,6 @@ def runs_cancel(ctx: click.Context, run_id: str) -> None:
     api = _api(ctx)
     out = api.call("POST", f"/api/runs/{_run_id(api, run_id)}/cancel")
     click.echo("Cancelled." if out.get("ok") else out.get("detail", "Not running."))
-
 
 @runs.command("rate")
 @click.argument("run_id")
@@ -707,7 +649,6 @@ def runs_rate(ctx: click.Context, run_id: str, verdict: str, comment: str) -> No
     api.call("POST", f"/api/runs/{_run_id(api, run_id)}/feedback",
              {"rating": 1 if verdict == "good" else -1, "comment": comment})
     click.echo("Thanks. The team will see this on its next run.")
-
 
 @cli.command()
 @click.argument("team")
@@ -733,11 +674,7 @@ def org(ctx: click.Context, team: str) -> None:
                ["department", "agents"])
     _show(ctx, chart, human)
 
-
-# -- memory ---
-
-from urllib.parse import quote as _q  # noqa: E402
-
+from urllib.parse import quote as _q
 
 def _mem_base(api: Api, scope: str, team: str, project: str) -> str:
     if scope == "user":
@@ -750,7 +687,6 @@ def _mem_base(api: Api, scope: str, team: str, project: str) -> str:
         raise click.ClickException("Say which team: --team NAME")
     return f"/api/teams/{_team_id(api, team)}/memory"
 
-
 _SCOPE_OPTS = [
     click.option("--scope", type=click.Choice(["team", "user", "project"]),
                  default="team", show_default=True,
@@ -760,17 +696,14 @@ _SCOPE_OPTS = [
     click.option("--project", default="", help="For --scope project."),
 ]
 
-
 def _scoped(fn):
     for o in reversed(_SCOPE_OPTS):
         fn = o(fn)
     return fn
 
-
 @cli.group()
 def memory() -> None:
     """Notes the agents keep: per team, per person, or per project."""
-
 
 @memory.command("list")
 @_scoped
@@ -786,7 +719,6 @@ def memory_list(ctx, scope, team, project):
                ["id", "by", "note"])
     _show(ctx, data, human)
 
-
 @memory.command("add")
 @click.argument("text")
 @_scoped
@@ -795,7 +727,6 @@ def memory_add(ctx, text, scope, team, project):
     api = _api(ctx)
     out = api.call("POST", _mem_base(api, scope, team, project), {"text": text})
     click.echo(f"Remembered ({scope}): {out['note']['text']}")
-
 
 @memory.command("remove")
 @click.argument("note_id")
@@ -811,17 +742,12 @@ def memory_remove(ctx, note_id, scope, team, project):
     api.call("DELETE", f"{base}/{found[0]['id']}")
     click.echo("Removed.")
 
-
-# -- models ---
-
 @cli.group()
 def models() -> None:
     """Which model each agent runs on, and what it costs."""
 
-
 def _price(v):
     return "?" if v is None else f"${v:g}"
-
 
 @models.command("list")
 @click.pass_context
@@ -838,7 +764,6 @@ def models_list(ctx: click.Context) -> None:
                ["state", "provider", "model", "quality", "$ in / out per M tokens"])
         click.echo("\n~ = price not confirmed; an admin can correct it with: models set")
     _show(ctx, data, human)
-
 
 @models.command("plan")
 @click.argument("team")
@@ -858,7 +783,6 @@ def models_plan(ctx: click.Context, team: str) -> None:
         click.echo(f"\nAbout ${d['est_run_cost']:.4f} per run. {d['note']}")
     _show(ctx, data, human)
 
-
 @models.command("policy")
 @click.argument("team")
 @click.argument("policy", type=click.Choice(["manual", "cheapest", "balanced", "best"]))
@@ -868,7 +792,6 @@ def models_policy(ctx: click.Context, team: str, policy: str) -> None:
     api = _api(ctx)
     api.call("PUT", f"/api/teams/{_team_id(api, team)}/models", {"policy": policy})
     click.echo(f"{team} now chooses models: {policy}.")
-
 
 @models.command("set")
 @click.argument("model")
@@ -894,7 +817,6 @@ def models_set(ctx, model, provider, label, price_in, price_out, quality, enable
                f"{_price(out['price_in'])} / {_price(out['price_out'])}, "
                f"{'on' if out['enabled'] else 'off'}.")
 
-
 @models.command("reset")
 @click.argument("model")
 @click.option("--provider", default="")
@@ -905,13 +827,9 @@ def models_reset(ctx, model, provider):
     api.call("DELETE", f"/api/models?provider={_q(provider)}&model={_q(model)}")
     click.echo("Back to the built-in entry." )
 
-
-# -- telegram ---
-
 @cli.group()
 def telegram() -> None:
     """Talk to a team from Telegram."""
-
 
 @telegram.command("status")
 @click.argument("team")
@@ -932,7 +850,6 @@ def telegram_status(ctx: click.Context, team: str) -> None:
             click.echo("A pairing code is waiting to be used.")
     _show(ctx, data, human)
 
-
 @telegram.command("connect")
 @click.argument("team")
 @click.option("--token", required=True, help="Bot token from @BotFather.")
@@ -942,7 +859,6 @@ def telegram_connect(ctx: click.Context, team: str, token: str) -> None:
     api = _api(ctx)
     d = api.call("PUT", f"/api/teams/{_team_id(api, team)}/telegram", {"token": token})
     click.echo(f"Connected @{d['bot']}. Next: telegram pair {team}")
-
 
 @telegram.command("pair")
 @click.argument("team")
@@ -954,7 +870,6 @@ def telegram_pair(ctx: click.Context, team: str) -> None:
     click.echo(f"Open @{d['bot']} in Telegram and send:  /start {d['code']}")
     click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
 
-
 @telegram.command("unlink")
 @click.argument("team")
 @click.argument("chat", type=int)
@@ -965,7 +880,6 @@ def telegram_unlink(ctx: click.Context, team: str, chat: int) -> None:
     api.call("DELETE", f"/api/teams/{_team_id(api, team)}/telegram/chats/{chat}")
     click.echo("Unlinked.")
 
-
 @telegram.command("off")
 @click.argument("team")
 @click.pass_context
@@ -974,7 +888,6 @@ def telegram_off(ctx: click.Context, team: str) -> None:
     api = _api(ctx)
     api.call("POST", f"/api/teams/{_team_id(api, team)}/telegram/disable")
     click.echo("Telegram is off for this team.")
-
 
 @telegram.command("disconnect")
 @click.argument("team")
@@ -985,13 +898,9 @@ def telegram_disconnect(ctx: click.Context, team: str) -> None:
     api.call("DELETE", f"/api/teams/{_team_id(api, team)}/telegram")
     click.echo("Disconnected.")
 
-
-# -- messenger ---
-
 @cli.group()
 def messenger() -> None:
     """Talk to a team from Facebook Messenger (Meta Messenger Platform)."""
-
 
 @messenger.command("status")
 @click.argument("team")
@@ -1014,7 +923,6 @@ def messenger_status(ctx: click.Context, team: str) -> None:
             click.echo("A pairing code is waiting to be used.")
     _show(ctx, data, human)
 
-
 @messenger.command("connect")
 @click.argument("team")
 @click.option("--token", required=True, help="Page access token.")
@@ -1029,7 +937,6 @@ def messenger_connect(ctx: click.Context, team: str, token: str, app_secret: str
     click.echo(f"In the Meta console set the webhook to  {d['webhook_url']}")
     click.echo(f"with verify token  {d['verify_token']}  and subscribe to 'messages'. Then: messenger pair {team}")
 
-
 @messenger.command("pair")
 @click.argument("team")
 @click.pass_context
@@ -1039,7 +946,6 @@ def messenger_pair(ctx: click.Context, team: str) -> None:
     d = api.call("POST", f"/api/teams/{_team_id(api, team)}/messenger/pair")
     click.echo(f"From Messenger, message {d['page']}:  link {d['code']}")
     click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
-
 
 @messenger.command("unlink")
 @click.argument("team")
@@ -1051,7 +957,6 @@ def messenger_unlink(ctx: click.Context, team: str, person: str) -> None:
     api.call("DELETE", f"/api/teams/{_team_id(api, team)}/messenger/people/{person}")
     click.echo("Unlinked.")
 
-
 @messenger.command("off")
 @click.argument("team")
 @click.pass_context
@@ -1060,7 +965,6 @@ def messenger_off(ctx: click.Context, team: str) -> None:
     api = _api(ctx)
     api.call("POST", f"/api/teams/{_team_id(api, team)}/messenger/disable")
     click.echo("Messenger is off for this team.")
-
 
 @messenger.command("disconnect")
 @click.argument("team")
@@ -1071,13 +975,9 @@ def messenger_disconnect(ctx: click.Context, team: str) -> None:
     api.call("DELETE", f"/api/teams/{_team_id(api, team)}/messenger")
     click.echo("Disconnected.")
 
-
-# -- builder bot (build and run teams from Telegram) ---
-
 @cli.group("builder-bot")
 def builder_bot() -> None:
     """Build and run teams by chatting with a Telegram bot (one per account)."""
-
 
 @builder_bot.command("status")
 @click.pass_context
@@ -1097,7 +997,6 @@ def builder_bot_status(ctx: click.Context) -> None:
             click.echo("A pairing code is waiting to be used.")
     _show(ctx, data, human)
 
-
 @builder_bot.command("connect")
 @click.option("--token", required=True, help="Bot token from @BotFather.")
 @click.pass_context
@@ -1105,7 +1004,6 @@ def builder_bot_connect(ctx: click.Context, token: str) -> None:
     """Connect a bot (it must not be a team's bot)."""
     d = _api(ctx).call("PUT", "/api/builder-bot", {"token": token})
     click.echo(f"Connected @{d['bot']}. Next: builder-bot pair")
-
 
 @builder_bot.command("pair")
 @click.pass_context
@@ -1115,7 +1013,6 @@ def builder_bot_pair(ctx: click.Context) -> None:
     click.echo(f"Open @{d['bot']} in Telegram and send:  /start {d['code']}")
     click.echo(f"The code works once, for {d['expires_in'] // 60} minutes.")
 
-
 @builder_bot.command("unlink")
 @click.argument("chat", type=int)
 @click.pass_context
@@ -1124,14 +1021,12 @@ def builder_bot_unlink(ctx: click.Context, chat: int) -> None:
     _api(ctx).call("DELETE", f"/api/builder-bot/chats/{chat}")
     click.echo("Unlinked.")
 
-
 @builder_bot.command("off")
 @click.pass_context
 def builder_bot_off(ctx: click.Context) -> None:
     """Stop listening, keeping the bot and its linked chats."""
     _api(ctx).call("POST", "/api/builder-bot/disable")
     click.echo("The builder bot is off.")
-
 
 @builder_bot.command("disconnect")
 @click.pass_context
@@ -1140,14 +1035,9 @@ def builder_bot_disconnect(ctx: click.Context) -> None:
     _api(ctx).call("DELETE", "/api/builder-bot")
     click.echo("Disconnected.")
 
-
-
-# -- dify ---
-
 @cli.group()
 def dify() -> None:
     """Use Dify with AgentForge, both ways."""
-
 
 @dify.command("schema")
 @click.argument("team")
@@ -1161,7 +1051,6 @@ def dify_schema(ctx: click.Context, team: str) -> None:
     api = _api(ctx)
     data = api.call("GET", f"/api/teams/{_team_id(api, team)}/webhook/dify-tool")
     click.echo(json.dumps(data, indent=2, ensure_ascii=False))
-
 
 @dify.command("check")
 @click.option("--url", required=True, help="Dify API address, e.g. http://localhost/v1")
@@ -1188,7 +1077,6 @@ def dify_check(ctx: click.Context, url: str, key: str) -> None:
     if d.get("skipped_inputs"):
         click.echo("Not available to agents (files): " + ", ".join(d["skipped_inputs"]))
 
-
 @dify.command("app")
 @click.argument("name")
 @click.option("--url", required=True, help="Dify API address, e.g. http://localhost/v1")
@@ -1205,7 +1093,6 @@ def dify_app(ctx: click.Context, name: str, url: str, key: str) -> None:
     else:
         click.echo(f"Connected {d['name']}. Tool: {d['tools'][0]['full_name']} "
                    "(switch it on, then give it to an agent).")
-
 
 @dify.command("kb")
 @click.argument("name")
@@ -1226,14 +1113,9 @@ def dify_kb(ctx: click.Context, name: str, url: str, dataset: str, key: str) -> 
         click.echo(f"Connected {d['name']}. Tool: {d['tools'][0]['full_name']} "
                    "(give it to an agent in Team settings > Connectors).")
 
-
-
-# -- livekit ---
-
 @cli.group()
 def livekit() -> None:
     """Talk to a team by voice through LiveKit."""
-
 
 @livekit.command("token")
 @click.argument("team")
@@ -1248,14 +1130,9 @@ def livekit_token(ctx: click.Context, team: str) -> None:
         click.echo(f"Server: {x['url']}\nRoom:   {x['room']}\nToken:  {x['token']}")
     _show(ctx, d, human)
 
-
-
-# -- voice id ---
-
 @cli.group()
 def voice() -> None:
     """Teach the builder your voice, so it answers only you."""
-
 
 def _voice_line(d: dict) -> str:
     if not d.get("available"):
@@ -1266,14 +1143,12 @@ def _voice_line(d: dict) -> str:
     return (f"Enrolled with {d['samples']} samples. Strictness: {d['strictness']} "
             f"(needs a match score of {d.get('threshold')}).")
 
-
 @voice.command("status")
 @click.pass_context
 def voice_status(ctx: click.Context) -> None:
     """Whether your voice is enrolled, and how strict it is."""
     _show(ctx, _api(ctx).call("GET", "/api/voice/id"),
           lambda d: click.echo(_voice_line(d)))
-
 
 @voice.command("enroll")
 @click.argument("clips", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
@@ -1295,7 +1170,6 @@ def voice_enroll(ctx: click.Context, clips) -> None:
         click.echo(_voice_line(d["status"]))
     _show(ctx, {"results": results, "status": last}, human)
 
-
 @voice.command("test")
 @click.argument("clip", type=click.Path(exists=True, dir_okay=False))
 @click.pass_context
@@ -1307,7 +1181,6 @@ def voice_test(ctx: click.Context, clip: str) -> None:
         f"{x['band']}: score {x.get('score')} (needs {x.get('threshold')})"
         + (f" - {x['reason']}" if x.get("reason") else "")))
 
-
 @voice.command("strictness")
 @click.argument("level", type=click.Choice(["strict", "normal", "relaxed"]))
 @click.pass_context
@@ -1315,7 +1188,6 @@ def voice_strictness(ctx: click.Context, level: str) -> None:
     """How close a voice must be to yours."""
     d = _api(ctx).call("PUT", "/api/voice/id/strictness", {"level": level})
     _show(ctx, d, lambda x: click.echo(_voice_line(x)))
-
 
 @voice.command("recent")
 @click.pass_context
@@ -1326,7 +1198,6 @@ def voice_recent(ctx: click.Context) -> None:
         [[_stamp(c["at"]), c["band"], str(c["score"]), str(c["threshold"])]
          for c in x.get("checks", [])], ["when", "heard", "score", "needs"]))
 
-
 @voice.command("delete")
 @click.option("--yes", is_flag=True, help="Do not ask first.")
 @click.pass_context
@@ -1336,10 +1207,6 @@ def voice_delete(ctx: click.Context, yes: bool) -> None:
         click.confirm("Delete your voiceprint?", abort=True)
     d = _api(ctx).call("DELETE", "/api/voice/id")
     _show(ctx, d, lambda x: click.echo("Deleted. " + _voice_line(x)))
-
-
-
-# -- audit ---
 
 @cli.command()
 @click.option("--team", default="", help="Only this team.")
@@ -1364,13 +1231,9 @@ def audit(ctx: click.Context, team: str, action: str, limit: int,
                ["when", "who", "action", "team", "target", "result"])
     _show(ctx, data, human)
 
-
-# -- approvals ---
-
 @cli.group()
 def approvals() -> None:
     """Decide on actions that are waiting for a person."""
-
 
 @approvals.command("list")
 @click.pass_context
@@ -1382,12 +1245,10 @@ def approvals_list(ctx: click.Context) -> None:
                 for a in d.get("approvals", [])], ["id", "agent", "wants to"])
     _show(ctx, data, human)
 
-
 def _decide(ctx, aid: str, approve: bool, note: str) -> None:
     out = _api(ctx).call("POST", f"/api/approvals/{aid}/decide",
                          {"approve": approve, "note": note})
     click.echo(out.get("status", "done"))
-
 
 @approvals.command("approve")
 @click.argument("approval_id")
@@ -1397,7 +1258,6 @@ def approvals_approve(ctx, approval_id, note):
     """Let the waiting action go ahead."""
     _decide(ctx, approval_id, True, note)
 
-
 @approvals.command("reject")
 @click.argument("approval_id")
 @click.option("--note", default="")
@@ -1406,10 +1266,8 @@ def approvals_reject(ctx, approval_id, note):
     """Stop the waiting action."""
     _decide(ctx, approval_id, False, note)
 
-
 def main() -> None:
     cli(prog_name="agentforge")
-
 
 if __name__ == "__main__":
     main()

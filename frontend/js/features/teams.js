@@ -259,7 +259,6 @@ async function disableWebhook() {
 
 let armedTeam = null;
 
-
 function fillApprovals(info) {
   const gated = new Set((info && info.agents) || []);
   const names = ((runSpec || {}).sub_agents || []).map(a => a.name);
@@ -293,7 +292,7 @@ async function loadApprovals() {
     for (const a of pending) {
       showApproval({ approval_id: a.id, agent: a.agent, text: a.instruction });
     }
-  } catch { /* the card list is a convenience; the gate itself still holds */ }
+  } catch { }
 }
 
 function openApprovalPop() {
@@ -384,9 +383,6 @@ function closeApproval(ev) {
     status.textContent = ev.status === "expired" ? "Expired — the agent was skipped." : (ev.text || "");
   }
 }
-
-
-// ---- team tests and version history ---------------------------------------
 
 let testPoll = null;
 
@@ -607,7 +603,7 @@ async function loadVersions() {
       box.append(row);
     }
     if (!(data.versions || []).length) box.append(el("span", "No earlier versions yet", "label"));
-  } catch { /* history is a convenience; testing still works */ }
+  } catch { }
 }
 
 async function restoreVersion(n) {
@@ -622,7 +618,6 @@ async function restoreVersion(n) {
     $("tst-note").textContent = e.message;
   }
 }
-
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

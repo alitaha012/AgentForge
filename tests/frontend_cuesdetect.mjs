@@ -1,4 +1,3 @@
-// Camera awareness C3: the detection worker and its controller (stand-ins for MediaPipe and Worker).
 import fs from "node:fs";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
@@ -11,7 +10,6 @@ function check(what, got, want) {
 }
 const tick = (ms = 15) => new Promise(r => setTimeout(r, ms));
 
-// ---------------------------------------------------------------- the worker
 console.log("\n-- the worker");
 function bootWorker(opts = {}) {
   const posted = []; const log = { imports: [], fetches: [], created: [], detects: [], closed: [] };
@@ -85,7 +83,6 @@ function bootWorker(opts = {}) {
   check("a frame before the models are ready gets an empty answer, not a crash", [e.posted[0].type, e.posted[0].faces], ["result", 0]);
 }
 
-// ------------------------------------------------------------ the controller
 console.log("\n-- the controller");
 function boot(opts = {}) {
   const dom = new JSDOM(`<!doctype html><button id="rail-acct">a</button><div id="acct-menu"><button id="acct-add">add</button></div>`, { url: "http://localhost", runScripts: "dangerously", pretendToBeVisual: true });
@@ -155,7 +152,6 @@ const makeVideoReady = (b) => { const v = b.window.CAM.video; Object.definePrope
   check("no more pictures after stop", w.sent.filter(m => m.type === "frame").length, 2);
 }
 {
-  // efficiency: small pictures, nothing while the tab is hidden, and a watchdog
   const b = boot();
   await turnOn(b); const w = ready(b); makeVideoReady(b); await tick(40);
   check("a 640 wide picture is shrunk to 480 before it is copied", b.env.bmpArgs[0], { resizeWidth: 480, resizeQuality: "low" });
@@ -167,7 +163,7 @@ const makeVideoReady = (b) => { const v = b.window.CAM.video; Object.definePrope
   Object.defineProperty(b.window.document, "hidden", { value: false, configurable: true });
   await tick(40);
   check("and it carries on when the tab is back", w.sent.filter(m => m.type === "frame").length > n, true);
-  b.env.now = 100000;                       // the worker never answers this picture
+  b.env.now = 100000;
   await tick(40);
   check("a worker that stops answering is stopped with a plain reason", [b.window.DET.state, b.window.DET.error], ["error", "Camera detection stopped: the detector stopped answering"]);
   const c = boot();

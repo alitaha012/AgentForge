@@ -42,7 +42,6 @@ _NO = {"no", "n", "nope", "not now", "later", "skip", "لا", "لاحقا", "م�
 _YES_WORDS = {"yes", "y", "yeah", "yep", "ok", "okay", "sure", "please", "create", "نعم", "اي", "ايوا", "أيوة", "اه"}
 _NO_WORDS = {"no", "n", "nope", "not", "later", "skip", "لا", "لاحقا"}
 
-
 def _answer(low: str) -> Optional[str]:
     """Read a short reply to the bot offer: 'yes', 'yes i want a telegram bot',
     'no thanks'. Anything longer is a new message for the interview."""
@@ -64,9 +63,6 @@ _THREADS: Dict[str, threading.Thread] = {}
 _TLOCK = threading.Lock()
 _started = False
 
-
-# ---- storage -----------------------------------------------------------
-
 def get(user_id: str) -> Optional[Dict[str, Any]]:
     row = DB.execute("SELECT * FROM builder_bot WHERE user_id=?", (user_id,)).fetchone()
     if not row:
@@ -78,11 +74,9 @@ def get(user_id: str) -> Optional[Dict[str, Any]]:
         d["chats"] = []
     return d
 
-
 def token_in_use(token: str, except_user: str = "") -> bool:
     return bool(DB.execute("SELECT 1 FROM builder_bot WHERE token=? AND user_id<>?",
                            (token, except_user)).fetchone())
-
 
 def save_token(user_id: str, token: str, bot: str) -> None:
     with LOCK:
@@ -94,7 +88,6 @@ def save_token(user_id: str, token: str, bot: str) -> None:
             (user_id, token, bot, time.time()))
         DB.commit()
 
-
 def _set(user_id: str, **fields: Any) -> None:
     keys = list(fields)
     with LOCK:
@@ -102,26 +95,21 @@ def _set(user_id: str, **fields: Any) -> None:
                    + " WHERE user_id=?", [fields[k] for k in keys] + [user_id])
         DB.commit()
 
-
 def set_enabled(user_id: str, on: bool) -> None:
     _set(user_id, enabled=1 if on else 0)
-
 
 def remove(user_id: str) -> None:
     with LOCK:
         DB.execute("DELETE FROM builder_bot WHERE user_id=?", (user_id,))
         DB.commit()
 
-
 def _hash(code: str) -> str:
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
-
 
 def new_pair_code(user_id: str) -> str:
     code = secrets.token_hex(4).upper()
     _set(user_id, pair_hash=_hash(code), pair_expires=time.time() + PAIR_TTL_S)
     return code
-
 
 def _consume_code(link: Dict[str, Any], code: str) -> bool:
     ok = bool(code and link.get("pair_hash") and (link.get("pair_expires") or 0) > time.time()
@@ -130,10 +118,8 @@ def _consume_code(link: Dict[str, Any], code: str) -> bool:
         _set(link["user_id"], pair_hash=None, pair_expires=None)
     return ok
 
-
 def _write_chats(user_id: str, chats: List[dict]) -> None:
     _set(user_id, chats=json.dumps(chats))
-
 
 def unlink_chat(user_id: str, chat_id: int) -> bool:
     link = get(user_id)
@@ -145,7 +131,6 @@ def unlink_chat(user_id: str, chat_id: int) -> bool:
     _write_chats(user_id, keep)
     return True
 
-
 def info(user_id: str) -> Dict[str, Any]:
     link = get(user_id)
     if not link:
@@ -156,19 +141,14 @@ def info(user_id: str) -> Dict[str, Any]:
             "pairing": bool(link.get("pair_hash") and (link.get("pair_expires") or 0) > time.time()),
             "error": link.get("last_error") or ""}
 
-
-# ---- helpers used by the conversation ---------------------------------
-
 def _say(link: Dict[str, Any], chat_id: int, text: str) -> None:
     tg.send(link["token"], chat_id, text)
-
 
 def _typing(link: Dict[str, Any], chat_id: int) -> None:
     try:
         tg._call(link["token"], "sendChatAction", {"chat_id": chat_id, "action": "typing"}, timeout=10)
     except tg.TelegramError:
         pass
-
 
 def _set_chat(user_id: str, chat_id: int, **fields: Any) -> None:
     link = get(user_id)
@@ -179,10 +159,8 @@ def _set_chat(user_id: str, chat_id: int, **fields: Any) -> None:
             c.update(fields)
     _write_chats(user_id, link["chats"])
 
-
 def _set_session(user_id: str, chat_id: int, session: Optional[str]) -> None:
     _set_chat(user_id, chat_id, session=session)
-
 
 def _session_for(user: dict, link: Dict[str, Any], chat: dict) -> str:
     from ..interview import repository as iv_repo
@@ -192,7 +170,6 @@ def _session_for(user: dict, link: Dict[str, Any], chat: dict) -> str:
     sid = iv_repo.create_session(user["id"])
     _set_session(link["user_id"], chat["id"], sid)
     return sid
-
 
 def _summary(spec: Dict[str, Any]) -> str:
     main = spec.get("main_agent") or {}
@@ -205,7 +182,6 @@ def _summary(spec: Dict[str, Any]) -> str:
             lines.append(f"- {a.get('name')}: {a.get('role')}")
     return "\n".join(lines)
 
-
 def _find_team(user_id: str, name: str) -> Optional[dict]:
     from ..teams import repository as teams_repo
     name = name.strip().lower()
@@ -213,7 +189,6 @@ def _find_team(user_id: str, name: str) -> Optional[dict]:
         if (t.get("name") or "").lower() == name:
             return t
     return None
-
 
 HELP = ("I help you build and run agent teams.\n"
         "Just tell me what you want done and I will ask what I need to know.\n\n"
@@ -225,13 +200,9 @@ HELP = ("I help you build and run agent teams.\n"
         "/bot NAME  give a team its own Telegram bot\n"
         "/stop   unlink this chat")
 
-
-# ---- giving a team its own bot (Telegram "managed bots") --------------------
-
 def _username_for(team_name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", (team_name or "").lower()).strip("_")[:18] or "team"
     return f"{slug}_{secrets.token_hex(2)}_bot"
-
 
 def _can_create_bots(link: Dict[str, Any]) -> bool:
     try:
@@ -240,11 +211,9 @@ def _can_create_bots(link: Dict[str, Any]) -> bool:
         return False
     return bool(me.get("can_manage_bots"))
 
-
 def _creation_url(link: Dict[str, Any], team_name: str) -> str:
     return (f"https://t.me/newbot/{link.get('bot') or ''}/{_username_for(team_name)}?"
             + urllib.parse.urlencode({"name": (team_name or "Team")[:64]}))
-
 
 def _offer_bot(link, user, chat_id, team_id: str, team_name: str) -> str:
     """Ask the owner to confirm creating a bot for this team (one tap)."""
@@ -261,7 +230,6 @@ def _offer_bot(link, user, chat_id, team_id: str, team_name: str) -> str:
          f"(you can change its name there):\n{url}\n\n"
          "I will connect it to the team and tell you when it is ready.")
     return "bot-link"
-
 
 def offer_for_team(user: dict, team_id: str, team_name: str) -> Dict[str, Any]:
     """The web page's version of the same offer. Telegram tells us who
@@ -282,7 +250,6 @@ def offer_for_team(user: dict, team_id: str, team_name: str) -> Dict[str, Any]:
     return {"state": "ready", "bot": link.get("bot") or "", "url": _creation_url(link, team_name),
             "expires_in": OFFER_TTL_S}
 
-
 def _clear_offers(user_id: str, team_id: str) -> None:
     link = get(user_id)
     if not link:
@@ -292,11 +259,9 @@ def _clear_offers(user_id: str, team_id: str) -> None:
             c["offer"] = None
     _write_chats(user_id, link["chats"])
 
-
 def _pending_offer(chat: dict) -> Optional[dict]:
     o = chat.get("offer")
     return o if o and (o.get("expires") or 0) > time.time() else None
-
 
 def _managed(link: Dict[str, Any], mb: Dict[str, Any]) -> str:
     """Telegram says a bot was created for us to manage."""
@@ -306,7 +271,7 @@ def _managed(link: Dict[str, Any], mb: Dict[str, Any]) -> str:
     chat = next((c for c in link["chats"] if c["id"] == owner_tg), None)
     offer = _pending_offer(chat) if chat else None
     if not offer or not new.get("id"):
-        return "bot-ignored"        # not something this account asked for
+        return "bot-ignored"
     user_id = link["user_id"]
     team = teams_repo.get_team(offer["team_id"], user_id)
     if not team or team.get("role", "owner") != "owner":
@@ -336,9 +301,6 @@ def _managed(link: Dict[str, Any], mb: Dict[str, Any]) -> str:
     _say(link, owner_tg, f"Ready: @{username} is now {offer['team']}'s bot, and this chat is linked to it. "
          "Open it and send a task.")
     return "bot-created"
-
-
-# ---- one incoming message ------------------------------------------------
 
 def handle_update(link: Dict[str, Any], update: Dict[str, Any], wait: bool = False) -> str:
     """Returns a tag (for tests): ignored, private, paired, bad-code, help,
@@ -440,7 +402,6 @@ def handle_update(link: Dict[str, Any], update: Dict[str, Any], wait: bool = Fal
         return "help"
     return _chat(link, user, chat, text)
 
-
 def _chat(link, user, chat, text) -> str:
     from ..interview import router as iv
     from ..interview.models import ChatIn
@@ -464,7 +425,6 @@ def _chat(link, user, chat, text) -> str:
                       str(i.get("message") or i.get("detail") or "") for i in errs)[:300])
     _say(link, chat_id, reply)
     return "chat"
-
 
 def _build(link, user, chat_id, sid) -> str:
     from ..interview import router as iv
@@ -492,7 +452,6 @@ def _build(link, user, chat_id, sid) -> str:
          "Do you also want a Telegram bot just for this team, so you can give it tasks from its own chat? "
          "Reply yes or no.")
     return "built"
-
 
 def _run(link, user, chat_id, text, wait) -> str:
     from ..runs import scheduler
@@ -526,9 +485,6 @@ def _run(link, user, chat_id, text, wait) -> str:
         t.join(30)
     return "run"
 
-
-# ---- polling -------------------------------------------------------------
-
 def poll_once(user_id: str, wait_s: int = 0, wait: bool = False) -> int:
     link = get(user_id)
     if not link or not link["enabled"]:
@@ -544,7 +500,7 @@ def poll_once(user_id: str, wait_s: int = 0, wait: bool = False) -> int:
         _set(user_id, last_error="")
     n = 0
     for u in updates:
-        _set(user_id, offset=int(u["update_id"]) + 1)   # never replay a crashing message
+        _set(user_id, offset=int(u["update_id"]) + 1)
         link = get(user_id) or link
         try:
             handle_update(link, u, wait=wait)
@@ -552,7 +508,6 @@ def poll_once(user_id: str, wait_s: int = 0, wait: bool = False) -> int:
             pass
         n += 1
     return n
-
 
 def _worker(user_id: str) -> None:
     pause = 3
@@ -571,7 +526,6 @@ def _worker(user_id: str) -> None:
     with _TLOCK:
         _THREADS.pop(user_id, None)
 
-
 def _loop() -> None:
     while True:
         try:
@@ -587,7 +541,6 @@ def _loop() -> None:
         except Exception:
             pass
         time.sleep(10)
-
 
 def start() -> None:
     """Start the background poller. Idempotent. Off when AGENTFORGE_TELEGRAM=0."""

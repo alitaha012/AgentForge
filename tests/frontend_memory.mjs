@@ -114,7 +114,6 @@ check("a failed load shows the reason", window.$("mem-note").textContent, "offli
 ev("openMemoryPop()");
 check("the pane opens through the shared opener", window.__popped, true);
 
-
 console.log("\n=== scopes ===");
 calls = []; respond = {};
 data = { enabled: true, max_notes: 40, max_len: 300, notes: [{ id: "u1", text: "Replies in Arabic", source: "user" }] };
@@ -138,7 +137,7 @@ check("the project row shows", window.$("mem-project-row").hidden, false);
 check("adding is off until there is a project", window.$("mem-add").disabled, true);
 check("the remember switch is hidden for projects", window.$("mem-on").parentElement.hidden, true);
 calls = []; respond = { PUT: { project: "Acme launch" } };
-data.project = "Acme launch";   // what the server now reports for the team
+data.project = "Acme launch";
 window.$("mem-project").value = " Acme launch ";
 await ev("saveMemProject()");
 check("setting a project saves it for the team", calls[0], { path: "/api/teams/t1/project", method: "PUT", body: { project: "Acme launch" } });

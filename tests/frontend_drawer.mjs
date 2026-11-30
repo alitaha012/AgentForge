@@ -34,7 +34,6 @@ inject(`var floated = [], modeCalls = [], mode = "run", loads = [];
 function togglePop(pop, anchor) { floated.push(pop.id); pop.hidden = !pop.hidden; }
 function setMode(m) { modeCalls.push(m); mode = m; }`);
 inject(fs.readFileSync(ROOT + "/js/features/drawer.js", "utf8"));
-// the page's own handlers: each opener loads its data, then asks for the pane
 inject(`
 document.getElementById("btn-schedule").onclick = () => { loads.push("schedule"); togglePop(document.getElementById("schedule-pop"), document.getElementById("btn-schedule")); };
 document.getElementById("btn-tests").onclick = () => { loads.push("tests"); togglePop(document.getElementById("tests-pop"), document.getElementById("btn-tests")); };

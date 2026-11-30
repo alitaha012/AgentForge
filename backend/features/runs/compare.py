@@ -15,11 +15,8 @@ from . import repository
 
 MAX_DIFF_CHARS = 20000
 MAX_DIFF_LINES = 400
-# Steps that say what the team actually did. Housekeeping events (thinking,
-# plan, usage) differ between any two runs and would only add noise.
 _ACTIVITY = ("delegate", "tool", "agent_result", "error", "blocked",
              "approval_requested", "memory_saved")
-
 
 def _meta(run: Dict[str, Any]) -> Dict[str, Any]:
     end = run.get("finished") or run.get("created") or 0
@@ -36,7 +33,6 @@ def _meta(run: Dict[str, Any]) -> Dict[str, Any]:
         "created": run.get("created"),
     }
 
-
 def _diff(a: str, b: str) -> List[Dict[str, str]]:
     a_lines = (a or "")[:MAX_DIFF_CHARS].splitlines()
     b_lines = (b or "")[:MAX_DIFF_CHARS].splitlines()
@@ -50,16 +46,13 @@ def _diff(a: str, b: str) -> List[Dict[str, str]]:
             break
     return out
 
-
 def _activity(trace: List[Dict[str, Any]]) -> Counter:
     return Counter((t["agent"], t["kind"]) for t in trace
                    if t["kind"] in _ACTIVITY)
 
-
 def _instructions(trace: List[Dict[str, Any]]) -> List[str]:
     return [f"{t['agent']} → {(t['detail'] or '')[:200]}"
             for t in trace if t["kind"] == "delegate"]
-
 
 def compare(a_id: str, b_id: str) -> Dict[str, Any]:
     a, b = repository.get_run(a_id), repository.get_run(b_id)

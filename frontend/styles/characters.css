@@ -1,13 +1,9 @@
-/* Characters (DESIGN.md section 8): the 2D robots and the 3D office card.
-   Gestures answer the user's pointer; the only autonomous motion is the ember
-   (working) and a slow breathe. Everything is off under reduced motion. */
 
 .figure .f-all, .figure .f-head, .figure .f-arm { transform-box: fill-box; }
 .figure .f-head { transform-origin: 50% 100%; }
 .figure .f-arm { transform-origin: 50% 8%; }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* the head turns toward the pointer (set by figures.js as --lx / --ly, -1 to 1) */
   .figure .f-head {
     transform: translateX(calc(var(--lx, 0) * 1.6px)) rotate(calc(var(--lx, 0) * 5deg));
     transition: transform var(--d-base) var(--ease-out);
@@ -17,7 +13,6 @@
   .figure .f-arm.r { transform: rotate(-6deg); }
   .figure .f-arm { transition: transform var(--d-base) var(--ease-out); }
 
-  /* hover: wave one arm once; click: hop once */
   .fig-wrap:hover .figure .f-arm.r, a:hover > .figure .f-arm.r, .figure:hover .f-arm.r {
     animation: fig-wave var(--d-char) var(--ease-spring) 1 both;
   }
@@ -28,13 +23,11 @@
   }
   @keyframes fig-hop { 0% { translate: 0 0; } 40% { translate: 0 -3px; } 100% { translate: 0 0; } }
 
-  /* working: lean in and type with both arms (ember = working now) */
   .fig-wrap.active .figure .f-all { animation: fig-lean 1.6s var(--ease-io) infinite alternate; transform-origin: 50% 100%; }
   .fig-wrap.active .figure .f-arm.l { animation: fig-type .42s ease-in-out infinite alternate; }
   .fig-wrap.active .figure .f-arm.r { animation: fig-type .42s ease-in-out -.21s infinite alternate; }
   @keyframes fig-lean { from { transform: rotate(0deg); } to { transform: rotate(2.5deg); } }
   @keyframes fig-type { from { transform: rotate(0deg); } to { transform: rotate(-14deg); } }
-  /* failed: one shake */
   .fig-wrap.failed .figure .f-all { animation: fig-shake 480ms ease-in-out 1; }
   @keyframes fig-shake { 20% { translate: -2px 0; } 40% { translate: 2px 0; } 60% { translate: -1.5px 0; } 80% { translate: 1px 0; } }
 }
@@ -43,7 +36,6 @@
 .fig-wrap.off .figure { filter: grayscale(.6); }
 .fig-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---- 3D office: the card for the agent you clicked ----------------------- */
 .office-chip {
   position: absolute; left: var(--s4); bottom: var(--s4); z-index: 2;
   display: grid; gap: var(--s2); min-width: 200px; max-width: calc(100% - var(--s5) * 2);
@@ -66,7 +58,6 @@
 }
 @media (max-width: 640px) { .office-chip { left: var(--s3); right: var(--s3); bottom: var(--s3); } }
 
-/* ---- smoother controls (named properties, never `all`; DESIGN.md section 6) ---- */
 .tabs button, button.ghost, button.primary, .chip, .paneswitch button, .filterbar button {
   transition: background-color var(--d-fast) var(--ease-out), border-color var(--d-fast) var(--ease-out),
               color var(--d-fast) var(--ease-out), box-shadow var(--d-base) var(--ease-out), transform var(--d-fast) var(--ease-out);

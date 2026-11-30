@@ -19,7 +19,6 @@ _SPEC_BLOCK = re.compile(r"<spec>\s*(\{.*?\})\s*</spec>", re.S)
 _PROGRESS_BLOCK = re.compile(r"<progress>\s*(\{.*?\})\s*</progress>", re.S)
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.S)
 
-
 def system_prompt(full_catalogue: bool = True) -> str:
     return f"""You are the Architect. You design multi-agent teams for users who do \
 not know anything about agents, prompts or tools. Never ask the user to design \
@@ -307,7 +306,6 @@ RULES
   read a file needs the "file" toolset even when another agent already read it.
 """
 
-
 def _json_around(text: str, key: Optional[str] = None
                  ) -> Optional[Tuple[dict, int, int]]:
     if key is None:
@@ -346,7 +344,6 @@ def _json_around(text: str, key: Optional[str] = None
                     return None
     return None
 
-
 def _shape(d: dict) -> dict:
     filled = {k: v.strip() for k, v in (d.get("filled") or {}).items()
               if k in SLOTS and isinstance(v, str) and v.strip()}
@@ -355,7 +352,6 @@ def _shape(d: dict) -> dict:
         "missing": [s for s in SLOTS if s not in filled],
         "ready": not [s for s in SLOTS if s not in filled],
     }
-
 
 def extract_progress(text: str) -> Optional[dict]:
     m = _PROGRESS_BLOCK.search(text)
@@ -367,10 +363,8 @@ def extract_progress(text: str) -> Optional[dict]:
     found = _json_around(text, "filled")
     return _shape(found[0]) if found and isinstance(found[0], dict) else None
 
-
 SLOTS = ("outcome", "deliverable", "steps", "sources", "trigger", "limits",
          "success")
-
 
 def progress_so_far(history: List[Dict[str, str]]) -> Dict[str, str]:
     filled: Dict[str, str] = {}
@@ -385,11 +379,9 @@ def progress_so_far(history: List[Dict[str, str]]) -> Dict[str, str]:
                 filled[k] = v.strip()
     return filled
 
-
 def as_progress(filled: Dict[str, str]) -> dict:
     missing = [s for s in SLOTS if s not in filled]
     return {"filled": filled, "missing": missing, "ready": not missing}
-
 
 def with_progress(reply: str, filled: Dict[str, str]) -> str:
     body = _PROGRESS_BLOCK.sub("", reply)
@@ -404,7 +396,6 @@ def with_progress(reply: str, filled: Dict[str, str]) -> str:
              + "\n</progress>")
     return body.rstrip() + "\n" + block
 
-
 def extract_spec(text: str) -> Optional[dict]:
     m = _SPEC_BLOCK.search(text) or _JSON_FENCE.search(text)
     if m:
@@ -417,7 +408,6 @@ def extract_spec(text: str) -> Optional[dict]:
         if found and isinstance(found[0], dict) and found[0].get("main_agent"):
             return found[0]
     return None
-
 
 _SPEC_MARKERS = ("subagent", "mainagent", "systemprompt", "toolset",
                  "handoffrule", "modeltier", "reasoning", "delegationdepth",
@@ -435,10 +425,8 @@ _SAID_GO = re.compile(
     r"^" + _AFFIRM + r"?[\s,.!]*" + _GO
     + r"(?:[\s,.!]+" + _GO + r")*" + _TAIL)
 
-
 def _flatten(text: str) -> str:
     return _NOT_LETTERS.sub("", text.lower())
-
 
 def looks_like_spec(text: str) -> bool:
     flat = _flatten(text)
@@ -450,7 +438,6 @@ def looks_like_spec(text: str) -> bool:
             and len(text) >= 400
             and structural
             and extract_spec(text) is None)
-
 
 def _spec_has_substance(raw) -> bool:
     if not isinstance(raw, dict):
@@ -464,10 +451,8 @@ def _spec_has_substance(raw) -> bool:
     return all(isinstance(a, dict) and str(a.get("name") or "").strip()
                for a in subs)
 
-
 _STRAY_KEY = re.compile(
     r"^\s*\**\s*(filled|missing|ready)\s*\**\s*:.*$", re.M | re.I)
-
 
 def strip_blocks(text: str) -> str:
     text = _SPEC_BLOCK.sub("", text)
@@ -480,9 +465,7 @@ def strip_blocks(text: str) -> str:
     text = _STRAY_KEY.sub("", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
-
 strip_spec = strip_blocks
-
 
 def _parse_problems(e: Exception) -> List[str]:
     errs = getattr(e, "errors", None)
@@ -508,7 +491,6 @@ def _parse_problems(e: Exception) -> List[str]:
     if len(raw) > 6:
         out.append(f"...and {len(raw) - 6} more")
     return out or [f"The team description could not be read: {str(e)[:200]}"]
-
 
 _EXTRACT_PROMPT = """You extract facts from a conversation. You do not reply to \
 it, ask anything, or design anything.
@@ -543,7 +525,6 @@ People often label the parts themselves — "Deliverable:", "Steps:",
 that key. A labelled answer you left out is the worst mistake you can make
 here: they wrote it down and watched you ignore it."""
 
-
 _REFORMAT_PROMPT = """Below is a team specification written in the wrong \
 format. Re-emit exactly the same specification as ONE JSON object inside \
 <spec></spec> tags.
@@ -559,7 +540,6 @@ inputs, outputs}], handoff_rules [{from, to, when}], missing_credentials,
 unsupported_requests.
 
 Output the tags and the JSON, nothing else."""
-
 
 class Architect:
     def __init__(self, runtime) -> None:
@@ -682,7 +662,6 @@ class Architect:
                 "word reads as a broken machine, and they will leave.")
 
         if context:
-            # camera awareness: this turn only, never part of the saved history
             sys_text += "\n\n" + context
 
         messages = [{"role": "system", "content": sys_text}] + history

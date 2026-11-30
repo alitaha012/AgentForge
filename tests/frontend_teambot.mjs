@@ -29,7 +29,6 @@ async function api(path, opts) { calls.push([path, (opts||{}).method||"GET"]);
 function toggleDrawer() { opened++; $("drawer").classList.add("open"); }
 function syncTelegram() { synced++; }
 $("tab-builderbot").onclick = () => { settingsTab++; };`);
-// poll faster than production so the test is quick
 inject(fs.readFileSync(ROOT + "/js/features/teambot.js", "utf8").replace("const TEAMBOT_POLL_MS = 3000;", "const TEAMBOT_POLL_MS = 20;"));
 
 const card = () => { const c = window.document.createElement("div"); window.document.body.appendChild(c); window.__card = c; return c; };

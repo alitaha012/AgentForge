@@ -1,4 +1,3 @@
-// Camera awareness C7: camera cues and voice numbers become one hedged line.
 import fs from "node:fs";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";

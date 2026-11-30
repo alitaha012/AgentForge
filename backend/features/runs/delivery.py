@@ -35,29 +35,21 @@ from ..teams import repository as teams_repo
 from . import repository as runs_repo
 
 TIMEOUT_S = 10
-# First attempt immediately, then back off. A receiver that is briefly down
-# (a deploy, a cold start) gets two more chances; a permanently wrong URL
-# stops costing anything after the first 4xx.
 BACKOFF_S = (0, 2, 6)
 MAX_ANSWER_CHARS = 20000
 MAX_RESPONSE_READ = 4096
-# Slack's incoming webhooks want "text", Discord's want "content" (and cap it
-# at 2000 chars), so every payload carries a short human summary under both.
 SUMMARY_CHARS = 1800
-
 
 def allow_private() -> bool:
     """Dev/test escape hatch -- delivering to localhost is legitimate while
     developing a receiver, and the test suite needs it. Off by default."""
     return os.getenv("AGENTFORGE_DELIVERY_ALLOW_PRIVATE", "") == "1"
 
-
 def _is_public(ip: ipaddress._BaseAddress) -> bool:
     mapped = getattr(ip, "ipv4_mapped", None)
     if mapped is not None:
         ip = mapped
     return ip.is_global
-
 
 def resolve_public(host: str, port: int) -> Tuple[List[str], str]:
     """Resolve `host` and return (addresses, error). Every address must be
@@ -83,7 +75,6 @@ def resolve_public(host: str, port: int) -> Tuple[List[str], str]:
                 return [], "that address could not be understood"
     return addrs, ""
 
-
 def check_url(url: str) -> str:
     """Return "" if `url` is acceptable, else a plain-language reason."""
     url = (url or "").strip()
@@ -107,18 +98,15 @@ def check_url(url: str) -> str:
         return f"Can't deliver there: {err}."
     return ""
 
-
 def sign(secret: str, timestamp: str, body: bytes) -> str:
     mac = hmac.new(secret.encode("utf-8"),
                    timestamp.encode("ascii") + b"." + body, hashlib.sha256)
     return "sha256=" + mac.hexdigest()
 
-
 def _iso(ts: Optional[float]) -> Optional[str]:
     if not ts:
         return None
     return datetime.fromtimestamp(float(ts), timezone.utc).isoformat()
-
 
 def build_payload(team: Dict[str, Any], run: Dict[str, Any],
                   event: str = "run.finished") -> Dict[str, Any]:
@@ -135,8 +123,8 @@ def build_payload(team: Dict[str, Any], run: Dict[str, Any],
     created, finished = run.get("created"), run.get("finished")
     return {
         "event": event,
-        "text": summary,       # Slack
-        "content": summary,    # Discord
+        "text": summary,
+        "content": summary,
         "team_id": team.get("id"),
         "team_name": name,
         "run_id": run.get("id"),
@@ -155,7 +143,6 @@ def build_payload(team: Dict[str, Any], run: Dict[str, Any],
             "cost_status": run.get("cost_status"),
         },
     }
-
 
 def build_test_payload(team: Dict[str, Any], test_run: Dict[str, Any]) -> Dict[str, Any]:
     """The message for a finished test suite: what ran, what failed, what
@@ -202,7 +189,6 @@ def build_test_payload(team: Dict[str, Any], test_run: Dict[str, Any]) -> Dict[s
         "finished_at": _iso(test_run.get("finished")),
     }
 
-
 def deliver_test_run(team: Dict[str, Any], test_run: Dict[str, Any]) -> Optional[bool]:
     """Post a finished suite to the team's delivery URL. None = no delivery
     URL is set up, so there is nowhere to send it."""
@@ -211,7 +197,6 @@ def deliver_test_run(team: Dict[str, Any], test_run: Dict[str, Any]) -> Optional
     ok, detail = _send(team, build_test_payload(team, test_run))
     teams_repo.set_delivery_last(team["id"], _stamp(ok, detail))
     return ok
-
 
 def _post_once(url: str, body: bytes, headers: Dict[str, str]) -> Tuple[int, str]:
     """One POST, connection pinned to a validated address, no redirects.
@@ -230,7 +215,7 @@ def _post_once(url: str, body: bytes, headers: Dict[str, str]) -> Tuple[int, str
                 sock, server_hostname=p.hostname)
         conn = http.client.HTTPSConnection if https else http.client.HTTPConnection
         c = conn(p.hostname, port, timeout=TIMEOUT_S)
-        c.sock = sock          # use our pinned socket instead of re-resolving
+        c.sock = sock
         path = (p.path or "/") + (("?" + p.query) if p.query else "")
         c.request("POST", path, body=body, headers=headers)
         r = c.getresponse()
@@ -245,7 +230,6 @@ def _post_once(url: str, body: bytes, headers: Dict[str, str]) -> Tuple[int, str
             except OSError:
                 pass
         return 0, f"{type(e).__name__}: {e}"[:200]
-
 
 def _send(team: Dict[str, Any], payload: Dict[str, Any],
           attempts: Tuple[int, ...] = BACKOFF_S) -> Tuple[bool, str]:
@@ -270,19 +254,15 @@ def _send(team: Dict[str, Any], payload: Dict[str, Any],
             return True, f"HTTP {status}"
         if status:
             detail = f"HTTP {status}"
-            # A 4xx means the receiver understood and said no; retrying the
-            # same request won't change that -- except "slow down"/"timeout".
             if 400 <= status < 500 and status not in (408, 429):
                 return False, detail
         else:
             detail = reason
     return False, detail
 
-
 def _stamp(ok: bool, detail: str) -> str:
     when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     return f"{'delivered' if ok else 'failed'} · {detail} · {when}"
-
 
 def deliver_run(run_id: str) -> Optional[bool]:
     """Deliver a finished run's summary. None = nothing configured."""
@@ -299,7 +279,6 @@ def deliver_run(run_id: str) -> Optional[bool]:
     except Exception:
         return False
 
-
 def send_test(team: Dict[str, Any]) -> Tuple[bool, str]:
     """A one-shot, no-retry test ping so the owner can check their receiver."""
     payload = build_payload(
@@ -310,7 +289,6 @@ def send_test(team: Dict[str, Any]) -> Tuple[bool, str]:
     ok, detail = _send(team, payload, attempts=(0,))
     teams_repo.set_delivery_last(team["id"], _stamp(ok, detail))
     return ok, detail
-
 
 def deliver_in_background(run_id: str) -> None:
     """Fire-and-forget: the run's own stream must never wait on a receiver."""

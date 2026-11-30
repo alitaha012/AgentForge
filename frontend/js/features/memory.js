@@ -1,12 +1,7 @@
-// Team memory: short notes a team keeps between runs. The owner can add,
-// fix and remove them; the team adds its own when a run teaches it something
-// lasting. Everything is shown as text, never as markup.
 
 let memoryData = { enabled: true, notes: [], max_notes: 40, max_len: 300 };
 let memoryArmed = false;
 
-// Which notes the pane is showing: this team's, the person's own, or the
-// team's project's. Each has its own endpoint; everything else is shared.
 let memScope = "team";
 let memProject = "";
 
@@ -115,7 +110,7 @@ async function loadMemory() {
       memProject = t.project || "";
       const pin = $("mem-project");
       if (pin) pin.value = memProject;
-    } catch (e) { /* keep the last known project */ }
+    } catch (e) { }
   }
   if (!memBase()) { renderMemory({ enabled: true, notes: [], max_notes: 40, max_len: 300 }); return; }
   try {
@@ -151,7 +146,6 @@ async function removeMemory(id) {
   } catch (e) { memoryNote(e.message); }
 }
 
-// Clearing everything takes two clicks, so a stray one does nothing.
 async function clearMemory() {
   const btn = $("mem-clear");
   if (!memoryArmed) {
@@ -187,7 +181,6 @@ function setMemScope(scope) {
   loadMemory();
 }
 
-// Put the open team in a project (or out of one with an empty name).
 async function saveMemProject() {
   if (!activeTeam) return;
   const name = ($("mem-project").value || "").trim();

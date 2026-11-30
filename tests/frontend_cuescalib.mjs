@@ -1,4 +1,3 @@
-// Camera awareness C5: the neutral calibration and what it changes.
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
 const ROOT = process.argv[2] || "frontend";
@@ -45,7 +44,6 @@ function boot() {
 const btn = (d, label) => [...d.querySelectorAll("button")].find(b => b.textContent === label);
 async function camOn(b) { b.doc.getElementById("acct-camera").click(); btn(b.doc, "Turn on camera").click(); await tick(30); }
 
-// seconds of frames at 8 fps from time t0 (ms); fn(i) gives blend/yaw/pose options
 function feed(b, sec, fn = () => ({}), t0 = 0) {
   let snap = null; const n = Math.round(sec * 8);
   for (let i = 0; i < n; i++) {
@@ -78,7 +76,6 @@ console.log("\n-- a good calibration");
   check("the baseline holds the person's own rest values", [base.raw.smile, base.raw.brow_furrow, base.raw.yaw], [0.2, 0.1, 6]);
   check("it keeps the shoulder width and neck length", [base.shoulder, base.neck > 0], [0.22, true]);
   check("it holds numbers only", Object.values(base.raw).every(v => typeof v === "number") && Object.keys(base).sort().join(), "at,neck,raw,shoulder");
-  // the same face now reads as neutral; before it would have read as a smile
   const after = feed(b, 4, () => rest, 25000);
   check("the resting smile no longer reads as a smile", after.cues.smile.level, "none");
   check("the snapshot says it is calibrated", after.calibrated, true);

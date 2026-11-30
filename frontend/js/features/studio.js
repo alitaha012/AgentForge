@@ -1,15 +1,9 @@
-// Forge Studio: the interactive layer on top of the existing app.
-// Command palette, shortcuts, starter prompts, live-run chip, the rail's
-// sliding indicator, the Chat|Team switch on small screens, and the KPI strip
-// on the Dashboard. It only calls things the app already exposes (setMode,
-// the settings buttons, the team selector) and never touches a request.
 (function () {
   const $id = (i) => document.getElementById(i);
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
   const MOD = isMac ? "⌘" : "Ctrl";
   if ($id("cmdk-hint")) $id("cmdk-hint").textContent = MOD + " K";
 
-  // ---- page title + rail indicator ------------------------------------
   const TITLES = {
     build: "Build a team", run: "Run a team",
     dashboard: "Dashboard", admin: "Admin",
@@ -37,7 +31,6 @@
     if (b) b.textContent = (typeof mode !== "undefined" && mode === "build") ? "Team" : "Trace";
   }
 
-  // ---- starter prompts ------------------------------------------------
   const STARTERS = {
     build: [
       "A team that researches a market and sends me a one-page brief every morning",
@@ -98,7 +91,6 @@
     }).observe(chat, { childList: true });
   }
 
-  // ---- hook the existing mode switch ----------------------------------
   function afterMode() {
     const m = typeof mode !== "undefined" ? mode : "build";
     const t = $id("page-title");
@@ -114,14 +106,11 @@
     const original = window.setMode;
     window.setMode = function (m) {
       const r = original.apply(this, arguments);
-      // drawer.js runs the real switch inside a view transition, a frame
-      // later, so look at the result once that has happened
       setTimeout(afterMode, 90);
       return r;
     };
   }
 
-  // ---- dashboard KPI strip --------------------------------------------
   function kpiCard(n, label, live) {
     const d = document.createElement("div");
     d.className = "kpi" + (live ? " live" : "");
@@ -156,12 +145,11 @@
     const original = window.renderDashboard;
     window.renderDashboard = function (runs) {
       const r = original.apply(this, arguments);
-      try { addKpis(runs); } catch (e) { /* the table is still there */ }
+      try { addKpis(runs); } catch (e) { }
       return r;
     };
   }
 
-  // ---- live-run chip in the top bar -----------------------------------
   function tickLive() {
     const chip = $id("livechip");
     if (!chip) return;
@@ -172,20 +160,19 @@
     try {
       secs = Math.round((Date.now() - runStart) / 1000);
       agents = new Set(runEvents.filter((e) => e.agent).map((e) => e.agent)).size;
-    } catch (e) { /* keep zeros */ }
+    } catch (e) { }
     $id("livechip-text").textContent = `Working · ${secs}s` + (agents ? ` · ${agents} agent${agents === 1 ? "" : "s"}` : "");
     chip.hidden = false;
   }
   setInterval(tickLive, 1000);
 
-  // ---- rail pin + chat/team switch ------------------------------------
   const brand = $id("rail-brand");
   function setPinned(on) {
     document.body.classList.toggle("rail-pinned", on);
-    try { savePref("railPinned", on); } catch (e) { /* storage unavailable */ }
+    try { savePref("railPinned", on); } catch (e) { }
     setTimeout(moveIndicator, 240);
   }
-  try { if (prefs().railPinned) setPinned(true); } catch (e) { /* no prefs yet */ }
+  try { if (prefs().railPinned) setPinned(true); } catch (e) { }
   if (brand) brand.onclick = () => setPinned(!document.body.classList.contains("rail-pinned"));
 
   function syncPaneButtons() {
@@ -201,7 +188,6 @@
       syncPaneButtons();
     };
   });
-  // the old "tap the header to collapse" rule would hide the trace on phones
   const rh = $id("right-head");
   if (rh) rh.addEventListener("click", (e) => {
     if (e.target.closest && e.target.closest("#viewseg, #map-full")) return;
@@ -209,7 +195,6 @@
   }, true);
   window.addEventListener("resize", moveIndicator);
 
-  // ---- command palette --------------------------------------------------
   const pal = $id("palette"), q = $id("pal-q"), list = $id("pal-list");
   let items = [], shown = [], sel = 0, opener = null;
 
@@ -261,7 +246,7 @@
     (STARTERS[m] || STARTERS.run).forEach((t) => add("Start with", t, I.spark, () => fillComposer(t)));
     add("Appearance", "Toggle light and dark", I.moon, () => {
       try { const next = currentTheme() === "dark" ? "light" : "dark"; applyTheme(next); savePref("theme", next); }
-      catch (e) { /* theme helpers missing */ }
+      catch (e) { }
     });
     add("Help", "Keyboard shortcuts", I.key, () => { const k = $id("keys"); if (k) k.hidden = !k.hidden; }, "?");
     return out;
@@ -360,7 +345,6 @@
   const open = $id("open-palette");
   if (open) open.onclick = openPalette;
 
-  // ---- keyboard ---------------------------------------------------------
   let gPending = 0;
   const typing = (el) => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
   document.addEventListener("keydown", (e) => {
@@ -389,7 +373,6 @@
     if (e.key === "g") gPending = Date.now();
   }, true);
 
-  // ---- first paint --------------------------------------------------------
   watchChat();
   moveIndicator();
   paneLabel();

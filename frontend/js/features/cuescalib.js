@@ -1,30 +1,17 @@
-// Camera awareness C5: a short "neutral" calibration, so the cues are measured
-// against how this person looks at rest, not against a global average.
-//
-// The person sits as they normally do and looks at the screen for 20 seconds.
-// We keep the middle value (the median) of each face number and of the
-// shoulder width and neck length, so a few odd frames cannot skew it. The
-// result is only a handful of numbers, kept in memory for this page session:
-// it is gone when the camera stops or the page reloads, like the camera itself.
-// Nothing is stored or sent anywhere, and no picture is involved.
 
 const CAL_SECONDS = 20;
-const CAL_SETTLE = 2;           // first seconds ignored: the person is still getting comfortable
-const CAL_MIN_FACE = 0.8;       // share of frames that must have a face
+const CAL_SETTLE = 2;
+const CAL_MIN_FACE = 0.8;
 const CAL_MIN_FRAMES = 40;
-const CAL_MIN_BODY = 0.5;       // share of frames that must show the shoulders for a body baseline
+const CAL_MIN_BODY = 0.5;
 const CAL_KEYS = ["smile", "frown", "brow_furrow", "brow_raise", "gaze_side", "gaze_down", "yaw", "roll"];
-// A resting value above this fraction of the "clearly" scale means the face was
-// not at rest. Calibration exists to absorb how a face naturally looks, so the
-// limits are high: only a clear smile, frown or grimace is refused. Some faces
-// read as a little furrowed or smiling when perfectly neutral.
 const CAL_REST = { smile: 0.75, frown: 0.75, brow_furrow: 0.9, brow_raise: 0.9 };
 const CAL_REST_WORDS = { smile: "smiling", frown: "frowning", brow_furrow: "frowning with your eyebrows", brow_raise: "raising your eyebrows" };
 
 const CAL = { state: "idle", t0: 0, t: 0, rows: [], frames: 0, faceFrames: 0, multi: 0, message: "", listeners: [] };
 
 function calOn(fn) { CAL.listeners.push(fn); }
-function calEmit() { for (const f of CAL.listeners) { try { f(calStatus()); } catch { /* a listener must not stop calibration */ } } }
+function calEmit() { for (const f of CAL.listeners) { try { f(calStatus()); } catch { } } }
 
 function calStatus() {
   const left = CAL.state === "running" ? Math.max(0, Math.ceil(CAL_SECONDS - (CAL.t - CAL.t0))) : 0;
@@ -46,7 +33,6 @@ function calCancel(note) {
   if (CAL.state === "running") { CAL.state = "idle"; CAL.message = note || ""; calEmit(); }
 }
 
-// The baseline from the collected frames, or { error } saying what to fix.
 function calBuild(rows, frames, faceFrames, multi) {
   if (frames < CAL_MIN_FRAMES) return { error: "Too few pictures were read. Close other heavy tabs and try again." };
   if (faceFrames / frames < CAL_MIN_FACE) return { error: "Your face was not in view for enough of the time. Face the camera and try again." };
@@ -90,7 +76,6 @@ function calFrame(snap) {
 }
 
 if (typeof cuesOn === "function") cuesOn(calFrame);
-// the baseline belongs to this camera session
 if (typeof camOn === "function") camOn(() => {
   if (typeof CAM !== "undefined" && CAM.state !== "on") { if (CAL.state === "running") calCancel("The camera stopped."); if (CUES.baseline) calClear(); }
 });

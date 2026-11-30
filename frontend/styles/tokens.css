@@ -10,25 +10,21 @@
     --shadow-2:0 4px 16px rgba(18,24,38,.08), 0 1px 2px rgba(18,24,38,.06);
     --shadow-3:0 16px 48px rgba(18,24,38,.18);
 
-    /* radius */
     --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
     --radius:var(--r-md); --radius-sm:var(--r-sm);
 
-    /* space: 4px base, 8px rhythm */
     --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
     --pad:var(--s4);
     --measure:64ch;
     --lift:var(--shadow-2);
     --glow-ember:0 0 0 3px var(--ember-soft);
 
-    /* type */
     --sans:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
     --display:"Segoe UI Variable Display","SF Pro Display","Inter",system-ui,sans-serif;
     --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
     --mono:"Cascadia Mono","SF Mono",Consolas,ui-monospace,monospace;
     --t-xs:12px; --t-sm:14px; --t-md:16px; --t-lg:20px; --t-xl:28px; --t-2xl:40px;
 
-    /* motion */
     --ease-out:cubic-bezier(.22,1,.36,1); --ease-io:cubic-bezier(.65,0,.35,1);
     --d-fast:120ms; --d-base:200ms; --d-slow:320ms; --d-char:480ms;
     --ease-spring:cubic-bezier(.34,1.56,.64,1);
@@ -95,7 +91,6 @@
     font-size:13px; font-weight:600; letter-spacing:.02em; color:var(--ink);
   }
 
-
   .pop {
     position:fixed; z-index:40; min-width:216px;
     background:var(--surface); border:1px solid var(--rule-strong);
@@ -134,7 +129,6 @@
   }
   .acct-list button.row span.u { flex:1; }
   .acct-list button.row span.m { font-size:11px; color:var(--faint); }
-
 
   .attach { background:none; border:1px solid var(--rule); color:var(--muted);
             border-radius:var(--radius-sm); padding:0 10px; cursor:pointer;

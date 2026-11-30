@@ -9,7 +9,6 @@ from ...config import UPLOAD_MAX_MB
 from ...security import trust
 from . import jail
 
-
 def describe(root: Path) -> List[Dict[str, Any]]:
     out = []
     for n in jail.listing(root):
@@ -19,7 +18,6 @@ def describe(root: Path) -> List[Dict[str, Any]]:
             continue
         out.append({"name": n, "bytes": size, "kind": jail.kind_of(n)})
     return out
-
 
 async def receive(upload: UploadFile, root: Path, rel: str) -> Dict[str, Any]:
     raw = rel or (upload.filename or "upload")
@@ -46,7 +44,6 @@ async def receive(upload: UploadFile, root: Path, rel: str) -> Dict[str, Any]:
     return {"name": safe, "bytes": size, "kind": jail.kind_of(safe),
             "warnings": findings}
 
-
 async def receive_all(files: List[UploadFile], paths: List[str],
                       root: Path) -> List[Dict[str, Any]]:
     saved = []
@@ -54,18 +51,16 @@ async def receive_all(files: List[UploadFile], paths: List[str],
         saved.append(await receive(f, root, paths[i] if i < len(paths) else ""))
     return saved
 
-
 def multipart_available() -> bool:
     try:
-        import python_multipart       # noqa: F401
+        import python_multipart
         return True
-    except ImportError:               # pragma: no cover
+    except ImportError:
         try:
-            import multipart          # noqa: F401
+            import multipart
             return True
         except ImportError:
             return False
-
 
 MULTIPART = multipart_available()
 

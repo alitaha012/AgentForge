@@ -64,8 +64,8 @@ function dashRowHtml(r) {
 let dashPollTimer = 0;
 let dashOpenRun = null;
 let dashRuns = [];
-let dashPicked = [];       // up to two run ids ticked for comparing
-let dashCompare = null;    // {a, b} while a comparison is on screen
+let dashPicked = [];
+let dashCompare = null;
 let dashDraft = { runId: "", open: false, message: "", version: "", versions: null };
 
 function cmpClip(text, n) {
@@ -82,8 +82,6 @@ function cmpRow(label, a, b) {
 function cmpCost(m) { return m.cost_usd ? `$${Number(m.cost_usd).toFixed(2)}` : "—"; }
 function cmpVersion(m) { return m.spec_version ? `v${m.spec_version}` : "—"; }
 
-// What changed between two runs: figures, steps only one of them took, and
-// the two answers line by line. Everything is text, never markup.
 function dashCompareHtml(d) {
   const A = d.a, B = d.b;
   const figures = [
@@ -213,7 +211,7 @@ function wirePicks() {
       const id = box.dataset.pick;
       dashPicked = dashPicked.filter(x => x !== id);
       if (box.checked) dashPicked.push(id);
-      if (dashPicked.length > 2) dashPicked.shift();   // keep the latest two
+      if (dashPicked.length > 2) dashPicked.shift();
       document.querySelectorAll(".cmp-pick").forEach(c => {
         c.checked = dashPicked.includes(c.dataset.pick);
       });
@@ -299,7 +297,7 @@ async function startReplay(run, withChanges, note) {
       return;
     }
     dashDraft = { runId: "", open: false, message: "", version: "", versions: null };
-    dashPicked = [run.id, res.run_id];       // ready to compare when it finishes
+    dashPicked = [run.id, res.run_id];
     dashCompare = null;
     dashOpenRun = res.run_id;
     clearTimeout(dashPollTimer);

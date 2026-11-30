@@ -1,40 +1,22 @@
-// Camera awareness, step C4: from the detector's numbers to named cues.
-//
-// Input: one detector result per frame (see cues.worker.js): face expression
-// scores ("blendshapes", 0 to 1), a 4x4 head-pose matrix and 33 body points.
-// Output: a few plain cues, each with a strength from 0 to 1 and a word
-// (none, low, medium, strong). These describe what the body is doing, not what
-// the person feels. Nothing here touches the page, the network or storage, so
-// it is the same code in the browser and in the tests.
-//
-// How a cue is made:
-//   1. a raw number (for example the mean of the two smile scores);
-//   2. minus the person's own neutral value, once C5 has measured it;
-//   3. scaled between a "barely" value and a "clearly" value;
-//   4. smoothed over about a second, so one noisy frame cannot show;
-//   5. head gestures (nod, shake) come from turning points in the head angle,
-//      not from the angle itself, and are held briefly after they happen.
-// The cut-off numbers are first estimates; the live cue panel exists so they
-// can be checked against a real face and adjusted.
 
 const CUE_NAMES = ["smile", "frown", "brow_furrow", "brow_raise", "eyes_heavy",
   "looking_away", "looking_down", "head_tilt", "head_nod", "head_shake",
   "lean_in", "lean_back", "slump", "hand_to_face", "fidget"];
 
-const CUE_SCALE = {            // [barely, clearly] on the raw number
+const CUE_SCALE = {
   smile: [0.15, 0.6], frown: [0.1, 0.4], brow_furrow: [0.15, 0.55], brow_raise: [0.1, 0.5],
   gaze_side: [0.25, 0.7], gaze_down: [0.25, 0.7], yaw: [20, 40], roll: [8, 25],
   fidget: [0.05, 0.4],
 };
-const CUE_TAU = 0.8;           // seconds of smoothing
-const CUE_HOLD = 1.2;          // seconds a head gesture takes to fade
-const CUE_LOST = 1.0;          // seconds without a face before face cues go unknown
-const CUE_KEEP = 12;           // seconds of history kept for windows
-const CUE_MIN_VIS = 0.5;       // a body point below this is not trusted
+const CUE_TAU = 0.8;
+const CUE_HOLD = 1.2;
+const CUE_LOST = 1.0;
+const CUE_KEEP = 12;
+const CUE_MIN_VIS = 0.5;
 
 const CUES = {
   last: null, listeners: [], seen: null,
-  baseline: null,              // set by C5: { raw: {smile: 0.05, ...}, shoulder: w, neck: n }
+  baseline: null,
   S: null,
 };
 
@@ -63,13 +45,11 @@ function cuesLevel(v) {
   return v >= 0.75 ? "strong" : v >= 0.5 ? "medium" : v >= 0.25 ? "low" : "none";
 }
 
-// Head angles in degrees from the 4x4 matrix (16 numbers, column by column).
-// Columns are normalised first, so a scale in the matrix does not matter.
 function cuesHeadAngles(m) {
   if (!m || m.length < 16) return null;
   const col = (c) => { const x = m[c * 4], y = m[c * 4 + 1], z = m[c * 4 + 2]; const n = Math.hypot(x, y, z) || 1; return [x / n, y / n, z / n]; };
   const c0 = col(0), c1 = col(1), c2 = col(2);
-  const r = [[c0[0], c1[0], c2[0]], [c0[1], c1[1], c2[1]], [c0[2], c1[2], c2[2]]];  // r[row][col]
+  const r = [[c0[0], c1[0], c2[0]], [c0[1], c1[1], c2[1]], [c0[2], c1[2], c2[2]]];
   return {
     pitch: Math.asin(Math.max(-1, Math.min(1, -r[1][2]))) * rad2deg,
     yaw: Math.atan2(r[0][2], r[2][2]) * rad2deg,
@@ -77,8 +57,6 @@ function cuesHeadAngles(m) {
   };
 }
 
-// Turning points of a smoothed signal. A point counts only once the signal has
-// moved back by at least `h` degrees, so jitter is not a turn.
 function cuesTurns(vals, h) {
   if (vals.length < 3) return [];
   const sm = vals.map((_, i) => mean(vals.slice(Math.max(0, i - 1), i + 2)));
@@ -93,13 +71,12 @@ function cuesTurns(vals, h) {
   return ext;
 }
 
-// How gesture-like a head angle series is: back-and-forth swings of a clear size.
 function cuesSwing(vals) {
   const ext = cuesTurns(vals, 1.5);
   const swings = [];
   for (let i = 1; i < ext.length; i++) swings.push(Math.abs(ext[i] - ext[i - 1]));
   const big = swings.filter(s => s >= 3.5);
-  if (big.length < 2) return { strength: 0, size: 0 };          // one swing is a move, not a nod
+  if (big.length < 2) return { strength: 0, size: 0 };
   const size = mean(big);
   return { strength: clamp01(big.length / 3) * clamp01(size / 10), size };
 }
@@ -118,7 +95,7 @@ function cuesRaw(face, angles) {
     brow_furrow: (g("browDownLeft") + g("browDownRight")) / 2,
     brow_raise: Math.max(g("browInnerUp"), (g("browOuterUpLeft") + g("browOuterUpRight")) / 2),
     blink: (g("eyeBlinkLeft") + g("eyeBlinkRight")) / 2,
-    blink_min: Math.min(g("eyeBlinkLeft"), g("eyeBlinkRight")),   // a wink is not a blink
+    blink_min: Math.min(g("eyeBlinkLeft"), g("eyeBlinkRight")),
     gaze_side: Math.abs(side),
     gaze_down: Math.max(0, down - up),
     yaw: angles ? Math.abs(angles.yaw) : 0,
@@ -141,7 +118,6 @@ function holdUp(S, name, target, dt) {
 
 function median(a) { const s = [...a].sort((x, y) => x - y); const n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; }
 
-// One detector result in; the snapshot is stored and passed to listeners.
 function cuesPush(r) {
   const S = CUES.S;
   const t = r.t / 1000;
@@ -154,7 +130,6 @@ function cuesPush(r) {
   if (hasFace) { S.present = true; S.lostAt = 0; } else if (S.present) { S.lostAt = S.lostAt || t; if (t - S.lostAt > CUE_LOST) S.present = false; }
   const faceOk = hasFace || (S.present && t - S.lostAt <= CUE_LOST);
 
-  // ---- face cues
   if (hasFace) {
     const angles = cuesHeadAngles(r.face.matrix);
     const raw = cuesRaw(r.face, angles);
@@ -165,7 +140,6 @@ function cuesPush(r) {
     cues.looking_down = smooth(S, "looking_down", scale(adj("gaze_down"), CUE_SCALE.gaze_down), dt);
     cues.head_tilt = smooth(S, "head_tilt", scale(adj("roll"), CUE_SCALE.roll), dt);
 
-    // blinks: a closing past 0.5 is one blink; long closure shows as heavy eyes
     const closed = raw.blink_min > 0.45;
     if (closed && !S.blinking && t - S.lastBlink > 0.15) { S.blinks.push(t); S.lastBlink = t; }
     S.blinking = closed;
@@ -174,13 +148,11 @@ function cuesPush(r) {
     const frac = mean(S.eyes.map(e => e[1]));
     cues.eyes_heavy = smooth(S, "eyes_heavy", S.eyes.length >= 10 ? clamp01(frac / 0.4) : 0, dt);
 
-    // head gestures
     if (angles) {
       S.head.push({ t, pitch: angles.pitch, yaw: angles.yaw });
       S.head = S.head.filter(h => t - h.t <= 1.6);
       const gazeSide = raw.gaze_side;
       const p = cuesSwing(S.head.map(h => h.pitch)), y = cuesSwing(S.head.map(h => h.yaw));
-      // a shake with the eyes sweeping along is looking around, not "no"
       const nod = p.strength > 0 && y.size < 0.6 * p.size ? p.strength : 0;
       const shake = y.strength > 0 && p.size < 0.6 * y.size && gazeSide < 0.5 ? y.strength : 0;
       cues.head_nod = holdUp(S, "head_nod", nod, dt);
@@ -193,7 +165,6 @@ function cuesPush(r) {
     for (const n of ["smile", "frown", "brow_furrow", "brow_raise", "eyes_heavy", "looking_away", "looking_down", "head_tilt", "head_nod", "head_shake"]) cues[n] = S.ema[n] !== undefined ? S.ema[n] : S.hold[n];
   }
 
-  // ---- body cues
   const P = r.pose;
   let provisional = false, bodyM = null;
   const bodyNames = ["lean_in", "lean_back", "slump", "hand_to_face", "fidget"];
@@ -214,7 +185,6 @@ function cuesPush(r) {
       } else for (const n of ["lean_in", "lean_back", "slump"]) cues[n] = null;
       const near = [15, 16].filter(i => ptOk(P[i])).map(i => Math.hypot(P[i][0] - P[0][0], P[i][1] - P[0][1]) / w);
       cues.hand_to_face = near.length ? holdUp(S, "hand_to_face", near[0] !== undefined && Math.min(...near) < 0.7 ? clamp01((0.9 - Math.min(...near)) / 0.5) : 0, dt) : null;
-      // fidget: how far the shoulders, nose and wrists moved since last frame, in shoulder widths per second
       const pts = [0, 11, 12, 15, 16].map(i => (ptOk(P[i]) ? P[i] : null));
       if (S.prev) {
         const moves = [];
@@ -234,13 +204,12 @@ function cuesPush(r) {
   }
   S.hist.push(snap); S.hist = S.hist.filter(h => t - h.t <= CUE_KEEP);
   CUES.last = snap;
-  for (const f of CUES.listeners) { try { f(snap); } catch { /* a listener must not stop the cues */ } }
+  for (const f of CUES.listeners) { try { f(snap); } catch { } }
   return snap;
 }
 
 function cuesSnapshot() { return CUES.last; }
 
-// The last `ms` of history: mean and peak per cue, for the fusion step.
 function cuesWindow(ms) {
   const S = CUES.S, out = {};
   if (!S.hist.length) return out;
@@ -256,7 +225,6 @@ function cuesWindow(ms) {
   return out;
 }
 
-// How many readings in the last `ms` had a face in view (so a window with no data says so).
 function cuesCount(ms) {
   const S = CUES.S;
   if (!S.hist.length) return { frames: 0, face: 0 };
@@ -264,7 +232,6 @@ function cuesCount(ms) {
   return { frames: rows.length, face: rows.filter(h => h.present).length };
 }
 
-// Follow the detector.
 if (typeof detOn === "function") {
   detOn((d) => {
     if (d.state !== "running") { if (CUES.S.t) cuesReset(); return; }

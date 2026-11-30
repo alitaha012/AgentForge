@@ -22,7 +22,7 @@ from .dify import MAX_TEXT, _request
 
 DATASET_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _IN_URL = re.compile(r"/datasets/([0-9a-fA-F-]{36})/?$")
-MAX_QUERY = 250          # Dify's own limit
+MAX_QUERY = 250
 DEFAULT_TOP = 4
 MAX_TOP = 10
 MAX_CHUNK = 1500
@@ -37,7 +37,6 @@ SCHEMA = {
     "required": ["query"],
 }
 
-
 def compose_url(base: str, dataset_id: str) -> str:
     """The stored address: the API address plus the knowledge base id."""
     dataset_id = (dataset_id or "").strip()
@@ -50,10 +49,8 @@ def compose_url(base: str, dataset_id: str) -> str:
         base = base[:m.start()]
     return f"{base}/datasets/{dataset_id}"
 
-
 def has_dataset(url: str) -> bool:
     return bool(_IN_URL.search((url or "").strip()))
-
 
 _CODES = {
     "dataset_not_initialized": "That knowledge base is still being indexed; try again shortly.",
@@ -62,7 +59,6 @@ _CODES = {
     "model_currently_not_support": "The knowledge base's model is not available in Dify.",
     "completion_request_error": "Dify could not run the search (model request failed).",
 }
-
 
 def _fail(status: int, body: Dict[str, Any]) -> McpError:
     if status in (401, 403):
@@ -80,16 +76,12 @@ def _fail(status: int, body: Dict[str, Any]) -> McpError:
     msg = str(body.get("message") or body.get("error") or "").strip()[:200]
     return McpError(f"Dify answered HTTP {status}" + (f": {msg}" if msg else "."))
 
-
 def _retrieve(server: Dict[str, Any], query: str) -> List[Dict[str, Any]]:
-    # No retrieval_model is sent, so the knowledge base's own settings
-    # (search method, reranking, threshold) apply, as configured in Dify.
     status, out = _request(server, "POST", "/retrieve", {"query": query})
     if status != 200:
         raise _fail(status, out)
     recs = out.get("records")
     return [r for r in recs if isinstance(r, dict)] if isinstance(recs, list) else []
-
 
 def refresh_tools(server: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Check the address, id and key with one small search, then offer `search`."""
@@ -98,7 +90,6 @@ def refresh_tools(server: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{"name": "search", "schema": SCHEMA, "read_only": True,
              "description": (f"Search the Dify knowledge base '{what}' and get the "
                              "best matching passages with their document names.")}]
-
 
 def _format(records: List[Dict[str, Any]], top_k: int) -> str:
     parts: List[str] = []
@@ -113,7 +104,6 @@ def _format(records: List[Dict[str, Any]], top_k: int) -> str:
         tag = f" (score {score:.2f})" if isinstance(score, (int, float)) else ""
         parts.append(f"[{i}] {name}{tag}\n{content[:MAX_CHUNK]}")
     return "\n\n".join(parts)[:MAX_TEXT]
-
 
 def call(server: Dict[str, Any], args: Dict[str, Any]) -> str:
     query = str(args.get("query") or "").strip()
