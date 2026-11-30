@@ -14,6 +14,8 @@ function setMode(m) {
   $("stage").style.display = m === "build" ? "flex" : "none";
   const chatOn = m === "build" || m === "run";
   $("composer").style.display = chatOn ? "" : "none";
+  const bot = $("btn-builderbot");
+  if (bot) bot.style.display = m === "build" ? "" : "none";
   const wake = document.querySelector(".wakebar");
   if (wake) wake.style.display = chatOn ? "" : "none";
   $("crew").style.display = sideHidden ? "none" : "flex";
