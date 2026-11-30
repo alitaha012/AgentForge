@@ -51,6 +51,24 @@ console.log("\n-- a spoken turn carries the cues once");
   check("it is used once: the next message carries nothing", b2.awareness, undefined);
 }
 
+console.log("\n-- team runs and the badge");
+{
+  const c = make();
+  const made = [];
+  c.document = { querySelectorAll: () => [{ querySelector: () => null, appendChild: (n) => made.push(n) }] };
+  c.document.createElement = () => ({});
+  vm.runInContext("document = this.document", c);
+  await speak(c);
+  await c.X.api("/api/teams/t1/run", { method: "POST", body: JSON.stringify({ message: "go" }) });
+  const body = JSON.parse(c.sent[c.sent.length - 1].o.body);
+  check("a team run carries the cues too", [body.message, !!body.awareness], ["go", true]);
+  check("a badge is added to the person's message", [made.length, made[0].className, made[0].textContent], [1, "aware-badge", "camera and voice hints sent"]);
+  const d = make();
+  await speak(d);
+  await d.X.api("/api/teams/t1/tests/run", { method: "POST", body: JSON.stringify({}) });
+  check("other team calls carry nothing", JSON.parse(d.sent[d.sent.length - 1].o.body).awareness, undefined);
+}
+
 console.log("\n-- nothing is sent when there is nothing to send");
 {
   const c = make({ camera: false });

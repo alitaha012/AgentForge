@@ -17,7 +17,8 @@ from . import repository
 
 def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
                team_name: str, note: str = "",
-               history: Optional[list] = None) -> StreamingResponse:
+               history: Optional[list] = None,
+               context: str = "") -> StreamingResponse:
     owner = user["username"]
 
     def _snapshot() -> dict:
@@ -40,7 +41,8 @@ def stream_run(spec: TeamSpec, message: str, user: dict, run_id: str,
         cancelled = False
         try:
             for ev in ORCHESTRATOR.run(spec, message, owner=owner,
-                                       run_id=run_id, history=history):
+                                       run_id=run_id, history=history,
+                                       context=context):
                 # The approval heartbeat only keeps the connection alive;
                 # it is not a step worth keeping in the trace.
                 if ev.get("kind") != "approval_waiting":

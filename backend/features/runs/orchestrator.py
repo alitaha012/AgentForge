@@ -228,7 +228,8 @@ class Orchestrator(Protocol):
     def create_team(self, spec: TeamSpec, owner: str = "shared") -> str: ...
     def run(self, spec: TeamSpec, message: str, owner: str = "shared",
             run_id: str = "",
-            history: Optional[List[tuple]] = None) -> Iterator[Dict[str, Any]]: ...
+            history: Optional[List[tuple]] = None,
+            context: str = "") -> Iterator[Dict[str, Any]]: ...
 
 
 _TOOL_CALL = re.compile(r"TOOL\s*:\s*(\w+)\s*\(\s*(.*?)\s*\)", re.S)
@@ -417,7 +418,8 @@ class LocalOrchestrator:
 
     def run(self, spec: TeamSpec, message: str,
             owner: str = "shared", run_id: str = "",
-            history: Optional[List[tuple]] = None) -> Iterator[Dict[str, Any]]:
+            history: Optional[List[tuple]] = None,
+            context: str = "") -> Iterator[Dict[str, Any]]:
         lim = limits.Limits.for_agent(spec.main_agent)
         self.deadline = Deadline(int(lim.seconds))
         limits.start(run_id, lim)
@@ -478,7 +480,10 @@ class LocalOrchestrator:
             here += "\n\n" + kb_line
         convo: List[Dict[str, str]] = [
             {"role": "system", "content": self._supervisor_system(spec)
-                                          + "\n\n" + here},
+                                          + "\n\n" + here
+                                          # What the camera and voice showed for this
+                                          # message: this run only, supervisor only.
+                                          + (("\n\n" + context) if context else "")},
         ]
         # Earlier turns of this chat, so "and the second one?" or "thanks,
         # now shorten it" make sense. Answers are shown the way the

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from ..auth.dependencies import current_user
 from .. import audit
 from ..auth import repository as accounts
+from ..awareness import context as awareness
 from ..teams import access
 from ..teams import repository as teams_repo
 from ..teams.schema import LEARNING_MODES, TeamSpec, WORKFLOWS
@@ -21,6 +22,8 @@ router = APIRouter(tags=["runs"])
 
 class RunIn(BaseModel):
     message: str
+    # Structured camera/voice cues for this message; the server writes the text.
+    awareness: Optional[Dict[str, Any]] = None
 
 
 class ReplayIn(BaseModel):
@@ -52,7 +55,8 @@ def run_team(team_id: str, body: RunIn,
     owner = user if role == "owner" else (
         accounts.get_user(team["user_id"]) or user)
     return service.stream_run(spec, body.message, owner, run_id, team["name"],
-                              history=history)
+                              history=history,
+                              context=awareness.section(body.awareness))
 
 
 @router.post("/api/runs/{run_id}/replay")

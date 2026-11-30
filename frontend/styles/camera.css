@@ -48,3 +48,5 @@
 .cam-cue-level { text-align: right; color: var(--ink-soft); }
 @media (prefers-reduced-motion: no-preference) { .cam-cue-bar span { transition: transform var(--d-fast) var(--ease-out); } }
 @media (max-width: 640px) { .cam-cues { width: auto; max-height: 36vh; } }
+
+.aware-badge { margin-top: var(--s1); font-size: var(--t-xs); line-height: 16px; color: var(--ink-soft); }
