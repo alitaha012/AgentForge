@@ -5217,6 +5217,154 @@ def test_vision_models():
         shutil.rmtree(dst, ignore_errors=True)
 
 
+def test_voice_prosody():
+    section("24b. Voice prosody (loudness, pace and pauses of a turn, numbers only)")
+    import io as _io
+    import time as _time
+    import wave as _wave
+    import numpy as np
+    from fastapi.testclient import TestClient
+    from backend.features.voice import prosody, service, tts
+    import backend.app as app_module
+
+    R = 16000
+
+    def voiced(dur, amp=0.3, f0=140.0, vib=0.0):
+        t = np.arange(int(dur * R)) / R
+        ph = 2 * np.pi * np.cumsum(f0 * (1 + vib * np.sin(2 * np.pi * 5 * t))) / R
+        return sum(np.sin(k * ph) / k for k in range(1, 8)) * amp / 2
+
+    def speech(rate, total=6.0, pauses=(), amp=0.3, vib=0.0, seed=1):
+        rng = np.random.default_rng(seed)
+        out = np.zeros(int(total * R), dtype=np.float32)
+        step = R / rate
+        for i in range(int(total * rate)):
+            if any(a <= i * step / R < b for a, b in pauses):
+                continue
+            n = int(step * 0.7)
+            seg = voiced(n / R, amp, vib=vib)[:n] * np.hanning(n)
+            a = int(i * step)
+            out[a:a + n] += seg[:len(out) - a][:n]
+        return out + rng.normal(0, 0.002, len(out)).astype(np.float32)
+
+    def wav_bytes(x):
+        b = _io.BytesIO()
+        with _wave.open(b, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(R)
+            w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+        return b.getvalue()
+
+    # pace: syllables per second, within 15 %
+    for r in (3, 4, 6):
+        m = prosody.measure(speech(r))
+        check(f"pace {r} syllables per second is read as {m.get('pace')}", abs(m["pace"] - r) <= 0.15 * r, True)
+        check(f"and the count is {m['syllables']} of {6 * r}", abs(m["syllables"] - 6 * r) <= 2, True)
+    check("a faster voice reads as a higher pace",
+          prosody.measure(speech(6))["pace"] > prosody.measure(speech(3))["pace"] * 1.6, True)
+
+    # pauses
+    m = prosody.measure(speech(4, pauses=[(2.0, 2.8)]))
+    check("a 0.8 s silence is one pause", m["pauses"], 1)
+    check("its length is about right", 0.7 <= m["longest_pause"] <= 1.3, True)
+    check("it is part of the speaking span", 0.1 < m["pause_share"] < 0.3, True)
+    check("a short gap between syllables is not a pause", prosody.measure(speech(3))["pauses"], 0)
+    m2 = prosody.measure(speech(4, pauses=[(1.0, 1.6), (3.0, 4.0)]))
+    check("two pauses are counted", (m2["pauses"], m2["longest_pause"] >= 0.9), (2, True))
+    check("pauses are left out of the pace",
+          abs(m["pace"] - prosody.measure(speech(4))["pace"]) <= 0.8, True)
+
+    # loudness is relative to the clip's own quiet level
+    lv = [prosody.measure(speech(4, amp=a))["level_db"] for a in (0.1, 0.2, 0.4)]
+    check("louder speech reads higher", lv[0] < lv[1] < lv[2], True)
+
+    # pitch movement
+    flat = prosody.measure(speech(4))["pitch_spread_st"]
+    live = prosody.measure(speech(4, vib=0.08))["pitch_spread_st"]
+    check("a flat voice moves little, a lively one more", (flat < 0.3, live > 0.6), (True, True))
+
+    # not enough to measure
+    quiet = np.random.default_rng(2).normal(0, 0.002, R * 3).astype(np.float32)
+    check("silence is not measured", prosody.measure(quiet)["enough"], False)
+    check("a very short clip is not measured", prosody.measure(speech(4, total=0.6))["enough"], False)
+    check("an empty clip does not crash", prosody.measure(np.zeros(0, dtype=np.float32))["enough"], False)
+
+    # comparison with the person's own turns
+    uid = f"pros-{_time.time_ns()}"
+    first = [prosody.turn(uid, speech(4, seed=s)) for s in range(5)]
+    check("the first turns have nothing to compare with", [t["compared"] for t in first], [False] * 5)
+    check("they say how many turns are known", [t["turns_known"] for t in first], [0, 1, 2, 3, 4])
+    same = prosody.turn(uid, speech(4, seed=9))
+    check("then a similar turn is compared and reads as usual",
+          (same["compared"], [c["level"] for c in same["cues"].values() if c]), (True, ["none"] * 4))
+    fast = prosody.turn(uid, speech(6, seed=10, amp=0.5, pauses=[]))
+    check("a faster turn reads as faster", (fast["cues"]["pace"]["dir"], fast["cues"]["pace"]["level"] in ("medium", "strong")), ("faster", True))
+    check("a louder turn reads as louder", fast["cues"]["level_db"]["dir"], "louder")
+    slow = prosody.turn(uid, speech(2.5, seed=11, pauses=[(1.5, 2.6)]))
+    check("a slower turn with a pause reads that way",
+          (slow["cues"]["pace"]["dir"], slow["cues"]["pause_share"]["dir"]), ("slower", "more pauses"))
+    check("the words are plain: none, low, medium or strong",
+          {c["level"] for t in (same, fast, slow) for c in t["cues"].values() if c} <= {"none", "low", "medium", "strong"}, True)
+    little = prosody.turn(uid, quiet)
+    check("too little speech says so and is not added to the baseline", (little["enough"], prosody.turns_known(uid)), (False, 8))
+    other = prosody.turn(uid + "-other", speech(4))
+    check("another person starts with no baseline", (other["compared"], other["turns_known"]), (False, 0))
+    check("a turn is never compared with itself", fast["turns_known"], 6)
+    prosody.forget(uid)
+    check("forget removes the baseline", prosody.turns_known(uid), 0)
+    for _ in range(14):
+        prosody.turn(uid, speech(4))
+    check("only the last ten turns are kept", prosody.turns_known(uid), prosody.KEEP)
+    prosody.forget(uid)
+    check("the module writes nothing to disk and holds numbers only",
+          all(isinstance(v, (int, float, type(None))) for r in prosody._BASE.values() for row in r for v in row.values()), True)
+
+    # real speech: the local voices, slow then fast
+    if tts.available():
+        def pcm_of(wav):
+            with _wave.open(_io.BytesIO(wav)) as w:
+                sr = w.getframerate(); raw = w.readframes(w.getnframes())
+            x = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+            k = np.arange(-64, 65); fc = 7000 / sr
+            xf = np.convolve(x, np.sinc(2 * fc * k) * 2 * fc * np.hamming(129), mode="same")
+            return np.interp(np.arange(0, len(xf), sr / R), np.arange(len(xf)), xf).astype(np.float32)
+        text = {"en": "The meeting is tomorrow morning and I would like to check the plan with the team before we decide anything.",
+                "ar": "مرحبا كيف حالك اليوم أريد أن أسألك عن الخطة الجديدة للفريق"}
+        for lang, t in text.items():
+            try:
+                p = [prosody.measure(pcm_of(tts.synthesize(t, lang, r)))["pace"] for r in (0.7, 1.0, 1.4)]
+            except Exception as e:
+                skip(f"real {lang} speech", str(e)[:80]); continue
+            check(f"real {lang} speech: slower, normal and faster read in that order ({p})", p[0] < p[2] and p[0] <= p[1] * 1.1, True)
+    else:
+        skip("real speech", "the local voices are not installed")
+
+    # the route
+    client = TestClient(app_module.app)
+    anon = TestClient(app_module.app)
+    client.post("/api/auth/signup", json={"username": f"pro-{_time.time_ns()}", "password": "owner-strong-pw-1"})
+    clip = wav_bytes(speech(4))
+    real_transcribe = service.transcribe
+    real_available = service.available
+    try:
+        service.available = lambda: True
+        service.transcribe = lambda path, lang=None: {"text": "hello there", "language": "en", "language_probability": 1.0, "seconds": 6.0}
+        files = {"clip": ("c.wav", clip, "audio/wav")}
+        r = client.post("/api/voice", files=files).json()
+        check("without the field, a turn carries no prosody", "prosody" in r, False)
+        r = client.post("/api/voice", files=files, data={"prosody": "1"}).json()
+        check("with the field it carries numbers", (r["prosody"]["enough"], r["prosody"]["compared"]), (True, False))
+        check("and no audio and no text of its own", sorted(r["prosody"]), sorted(["enough", "seconds", "speech_seconds", "pauses", "longest_pause", "syllables", "turns_known", "compared", "cues"]))
+        r = client.post("/api/voice", files=files, data={"prosody": "1", "verify": "1"}).json()
+        check("an unchecked voice (no voiceprint) still gets it", r["prosody"]["enough"], True)
+        service.transcribe = lambda path, lang=None: {"text": "", "language": "", "language_probability": 0.0, "seconds": 6.0}
+        r = client.post("/api/voice", files=files, data={"prosody": "1"}).json()
+        check("a turn with no words gets none", "prosody" in r, False)
+        check("signed-out people cannot send audio", anon.post("/api/voice", files=files, data={"prosody": "1"}).status_code, 401)
+    finally:
+        service.transcribe = real_transcribe
+        service.available = real_available
+
+
 def test_voice_cli():
     section("23j. Voice ID from the command line")
     import json as _json
@@ -8072,6 +8220,7 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_livekit()
     test_voice_cli()
     test_vision_models()
+    test_voice_prosody()
     test_replay_compare_memory()
     test_knowledge_base()
     test_run_limits()

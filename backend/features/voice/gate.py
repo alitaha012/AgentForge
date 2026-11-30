@@ -12,7 +12,7 @@ import time
 from collections import deque
 from typing import Any, Deque, Dict, List
 
-from . import service, speaker, voiceprints
+from . import prosody, service, speaker, voiceprints
 
 _RECENT: Dict[str, Deque[Dict[str, Any]]] = {}
 _LOCK = threading.Lock()
@@ -37,6 +37,7 @@ def recent(user_id: str) -> List[Dict[str, Any]]:
 def forget(user_id: str) -> None:
     with _LOCK:
         _RECENT.pop(user_id, None)
+    prosody.forget(user_id)
 
 OFF = {"band": "off", "match": True, "score": 0.0, "threshold": 0.0}
 
