@@ -1,0 +1,79 @@
+main { grid-template-rows: minmax(0, 1fr); }
+#chat-pane { min-height: 0; }
+#chat-pane > form.composer { position: sticky; bottom: 0; z-index: 5; }
+@media (max-height: 640px) {
+  #chat-pane .stage, #chat-pane .wakebar { display: none !important; }
+}
+
+.cn-server { padding: var(--s3); margin-bottom: var(--s3); border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--surface); }
+.cn-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
+.cn-status {
+  display: inline-flex; align-items: center; gap: var(--s2); padding: 2px var(--s3);
+  font-size: var(--t-xs); border-radius: var(--r-pill); color: var(--muted);
+  background: var(--sunk); border: 1px solid var(--rule-strong);
+}
+.cn-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--quiet); flex: none; }
+.cn-status[data-state="ok"] { color: var(--running); border-color: var(--running); }
+.cn-status[data-state="ok"] i { background: var(--running); }
+.cn-status[data-state="wait"] { color: var(--pending); border-color: var(--pending); }
+.cn-status[data-state="wait"] i { background: var(--pending); }
+.cn-status[data-state="bad"] { color: var(--fault); border-color: var(--fault); }
+.cn-status[data-state="bad"] i { background: var(--fault); }
+
+.cn-link { position: relative; display: inline-block; width: 56px; height: 8px; flex: none; }
+.cn-link::before {
+  content: ""; position: absolute; left: 4px; right: 4px; top: 3px; height: 2px;
+  border-radius: 1px; background: var(--rule-strong);
+}
+.cn-link::after {
+  content: ""; position: absolute; left: 0; top: 0; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--quiet); box-shadow: 48px 0 0 var(--quiet);
+}
+.cn-link[data-state="ok"]::before { background: var(--running); }
+.cn-link[data-state="ok"]::after { background: var(--running); box-shadow: 48px 0 0 var(--running); }
+.cn-link[data-state="bad"]::before {
+  background: repeating-linear-gradient(90deg, var(--fault) 0 4px, transparent 4px 8px);
+}
+.cn-link[data-state="bad"]::after { background: var(--fault); box-shadow: 48px 0 0 var(--quiet); }
+.cn-link[data-state="wait"]::after { background: var(--pending); box-shadow: 48px 0 0 var(--quiet); }
+
+#btn-connectors { position: relative; }
+#btn-connectors[data-state]::after {
+  content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--quiet);
+}
+#btn-connectors[data-state="ok"]::after { background: var(--running); }
+#btn-connectors[data-state="wait"]::after { background: var(--pending); }
+#btn-connectors[data-state="bad"]::after { background: var(--fault); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cn-link[data-state="wait"]::after { animation: cn-travel 900ms var(--ease-io) infinite alternate; }
+  .cn-status[data-state="ok"].just i { animation: cn-ping var(--d-char) var(--ease-out); }
+  .cn-link[data-state="ok"].just::before { animation: cn-draw var(--d-char) var(--ease-out); transform-origin: left center; }
+  @keyframes cn-travel { from { transform: translateX(0); } to { transform: translateX(48px); } }
+  @keyframes cn-ping { 0% { box-shadow: 0 0 0 0 var(--running); } 100% { box-shadow: 0 0 0 10px transparent; } }
+  @keyframes cn-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  .rp { position: relative; overflow: hidden; }
+  .ripple {
+    position: absolute; border-radius: 50%; background: currentColor; opacity: .18;
+    transform: scale(0); pointer-events: none;
+    animation: ripple 520ms var(--ease-out) forwards;
+  }
+  @keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+  form.composer.sent { animation: composer-sent var(--d-slow) var(--ease-out); }
+  @keyframes composer-sent { 40% { transform: translateY(2px); } }
+
+  #chat-pane.slide-l, #right-pane.slide-l { animation: pane-in-l var(--d-slow) var(--ease-out); }
+  #chat-pane.slide-r, #right-pane.slide-r { animation: pane-in-r var(--d-slow) var(--ease-out); }
+  @keyframes pane-in-r { from { opacity: 0; transform: translateX(24px); } }
+  @keyframes pane-in-l { from { opacity: 0; transform: translateX(-24px); } }
+
+  .tabs button:active, .paneswitch button:active, .chip:active, button.row:active, button.danger:active { transform: scale(.97); }
+}
+
+@media (min-width: 640px) {
+  .cn-head > button { height: 32px; padding: 0 var(--s3); font-size: var(--t-xs); }
+  .cn-head > .label { flex: 1 1 100%; order: 5; }
+}

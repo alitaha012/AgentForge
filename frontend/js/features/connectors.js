@@ -1,5 +1,33 @@
 
 let connectorList = [];
+const connectorBusy = new Set();
+const connectorSeen = {};
+const CONN_WORDS = { ok: "Connected", wait: "Connecting\u2026", bad: "Not connected", idle: "No tools yet" };
+
+function connState(s) {
+  if (connectorBusy.has(s.id)) return "wait";
+  if (s.last_error) return "bad";
+  return s.tools.length ? "ok" : "idle";
+}
+
+function connStatus(state, just) {
+  const link = el("span", "", "cn-link");
+  link.dataset.state = state;
+  link.setAttribute("aria-hidden", "true");
+  const chip = el("span", "", "cn-status");
+  chip.dataset.state = state;
+  chip.setAttribute("role", "status");
+  chip.append(document.createElement("i"), document.createTextNode(CONN_WORDS[state]));
+  if (just) { link.classList.add("just"); chip.classList.add("just"); }
+  return [link, chip];
+}
+
+function connSummary(states) {
+  const b = $("btn-connectors");
+  if (!b) return;
+  const pick = ["wait", "bad", "ok"].find(k => states.includes(k));
+  if (pick) b.dataset.state = pick; else delete b.dataset.state;
+}
 
 function jsend(method, path, body) {
   return api(path, {
@@ -20,8 +48,11 @@ function renderConnectors(servers) {
   connectorList.forEach(s => {
     const card = el("div", "", "cn-server");
     card.dataset.id = s.id;
-    const head = el("div", "", "row");
-    head.append(el("b", s.name));
+    const head = el("div", "", "row cn-head");
+    const state = connState(s);
+    const just = state === "ok" && connectorSeen[s.id] && connectorSeen[s.id] !== "ok";
+    connectorSeen[s.id] = state;
+    head.append(el("b", s.name), ...connStatus(state, just));
     if (s.kind === "dify") head.append(el("span", " · Dify app", "label"));
     if (s.kind === "dify_kb") head.append(el("span", " · Dify knowledge base", "label"));
     const enabled = s.tools.filter(t => t.enabled).length;
@@ -34,7 +65,7 @@ function renderConnectors(servers) {
     const remove = el("button", "Remove", "danger");
     remove.type = "button";
     remove.onclick = () => removeConnector(s.id);
-    head.append(refresh, remove);
+    if (s.id !== "new") head.append(refresh, remove);
     card.append(head);
     s.tools.forEach(t => {
       const label = el("label", "", "ptt");
@@ -55,6 +86,7 @@ function renderConnectors(servers) {
     }
     box.append(card);
   });
+  connSummary(connectorList.map(connState));
 }
 
 function renderGrants(data) {
@@ -121,6 +153,9 @@ async function addConnector() {
   const btn = $("cn-add");
   btn.disabled = true;
   connectorNote("Connecting…");
+  connectorBusy.add("new");
+  renderConnectors(connectorList.filter(x => x.id !== "new").concat([
+    { id: "new", name: $("cn-name").value.trim() || "New connector", tools: [], last_error: "" }]));
   try {
     const body = { name: $("cn-name").value.trim(), url: $("cn-url").value.trim(),
                    header_name: $("cn-header").value.trim() };
@@ -142,18 +177,24 @@ async function addConnector() {
   } catch (e) {
     connectorNote(e.message);
   } finally {
+    connectorBusy.delete("new");
     btn.disabled = false;
+    await loadConnectors();
   }
 }
 
 async function refreshConnector(id) {
   connectorNote("Refreshing…");
+  connectorBusy.add(id);
+  renderConnectors(connectorList);
   try {
     const res = await jpost(`/api/mcp/servers/${id}/refresh`, {});
     connectorNote(res.last_error || "Up to date.");
-    await loadConnectors();
   } catch (e) {
     connectorNote(e.message);
+  } finally {
+    connectorBusy.delete(id);
+    await loadConnectors();
   }
 }
 

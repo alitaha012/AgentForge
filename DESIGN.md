@@ -187,3 +187,11 @@ Interaction (the user's actions, never autonomous wandering):
 - Do use serif only for what the team says.
 - Don't add numbered markers, all-caps eyebrows, gradient washes, or identical card grids for their own sake.
 - Don't introduce a value that is not in this file; add it here first.
+
+## 10. Connection status, press and swipe
+- A connector shows a link (`.cn-link`) and a chip (`.cn-status`) with the words Connected, Connecting or Not connected, using `--running`, `--pending`, `--fault`. Color is never the only signal.
+- The Connectors button carries a dot with the worst state of its connectors.
+- Press: scale .97 over `--d-fast`, plus a ripple from the pointer (520ms).
+- Narrow screens: swiping left or right changes between Chat and Team; the new pane slides in 24px over `--d-slow`.
+- The ask bar (`form.composer`) is always visible at the bottom of Build and Run.
+- All of this is off under `prefers-reduced-motion: reduce`.
