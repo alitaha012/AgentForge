@@ -9,6 +9,7 @@ from ...core.errors import runtime_hint
 from ...security import trust
 from ..auth import repository as accounts
 from ..auth.dependencies import current_user
+from ..awareness import context as awareness
 from ..teams import service as teams_service
 from ..teams.schema import TeamSpec
 from ..workspace import jail, uploads
@@ -37,7 +38,8 @@ def chat(body: ChatIn, user: dict = Depends(current_user)) -> Dict[str, Any]:
     try:
         staged = uploads.describe(jail.staging_dir(owner, body.session_id))
         text, spec, issues, history, progress = ARCHITECT.turn(
-            history, body.message, owner, files=staged, allowed=allowed)
+            history, body.message, owner, files=staged, allowed=allowed,
+            context=awareness.section(body.awareness))
         if spec and any(i.level == "error" for i in issues):
             text, spec, issues, history, progress = ARCHITECT.repair(
                 history, issues, owner)

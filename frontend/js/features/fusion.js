@@ -50,7 +50,7 @@ function fuseItems(win, prosody, calibrated) {
   if (vc) for (const [k, c] of Object.entries(vc)) {
     if (!c || !c.dir || (FUSE_RANK[c.level] || 0) < 1) continue;
     const text = FUSE_VOICE_WORDS[k] && FUSE_VOICE_WORDS[k][c.dir];
-    if (text) items.push({ src: "voice", key: k, text, level: c.level });
+    if (text) items.push({ src: "voice", key: k, dir: c.dir, text, level: c.level });
   }
   return items;
 }
@@ -60,17 +60,17 @@ function fuse({ win, frames, prosody, calibrated }) {
   const cameraOk = !!(win && frames && frames.face >= FUSE_MIN_FRAMES);
   let items = fuseItems(cameraOk ? win : null, prosody, !!calibrated);
   // contradictions are said, not averaged away
-  const mixed = [];
+  const mixed = [], mixedPairs = [];
   for (const [a, b] of FUSE_CLASH) {
     if (items.some(i => i.key === a) && items.some(i => i.key === b)) {
-      mixed.push(FUSE_FACE_WORDS[a] + " and " + FUSE_FACE_WORDS[b]);
+      mixed.push(FUSE_FACE_WORDS[a] + " and " + FUSE_FACE_WORDS[b]); mixedPairs.push([a, b]);
       items = items.filter(i => i.key !== a && i.key !== b);
     }
   }
   items.sort((x, y) => (FUSE_RANK[y.level] - FUSE_RANK[x.level]) || (x.src === y.src ? 0 : x.src === "camera" ? -1 : 1));
   items = items.slice(0, FUSE_MAX_ITEMS);
   const sources = [...new Set(items.map(i => i.src))];
-  const out = { empty: !items.length && !mixed.length, items, mixed, sources, confidence: sources.length > 1 ? "some" : "low", line: "" };
+  const out = { empty: !items.length && !mixed.length, items, mixed, mixedPairs, sources, confidence: sources.length > 1 ? "some" : "low", line: "" };
   if (out.empty) return out;
   const parts = items.map(i => i.text + (i.level === "strong" ? " (strong)" : " (medium)"));
   if (mixed.length) parts.push("mixed signals: " + mixed.join("; "));

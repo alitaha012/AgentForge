@@ -626,7 +626,8 @@ class Architect:
 
     def turn(self, history: List[Dict[str, str]], user_message: str,
              owner: str = "", files: Optional[List[dict]] = None,
-             allowed: Optional[set] = None, force_design: bool = False
+             allowed: Optional[set] = None, force_design: bool = False,
+             context: str = ""
              ) -> Tuple[str, Optional[TeamSpec], List[ValidationIssue],
                         List[Dict[str, str]], Optional[dict]]:
         history = history + [{"role": "user", "content": user_message}]
@@ -679,6 +680,10 @@ class Architect:
                 "have not said, ask differently, or offer an example of the "
                 "kind of work a team can do. A question repeated word for "
                 "word reads as a broken machine, and they will leave.")
+
+        if context:
+            # camera awareness: this turn only, never part of the saved history
+            sys_text += "\n\n" + context
 
         messages = [{"role": "system", "content": sys_text}] + history
         reply = self.runtime.chat(
