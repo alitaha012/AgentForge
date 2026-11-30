@@ -31,6 +31,8 @@
 .cam-cal .cam-stop[hidden] { display: none; }
 .cam-cues[data-cal="failed"] .cam-cal-text { color: var(--fault); }
 
+.cam-fuse { margin: var(--s2) 0 0; font-size: var(--t-xs); line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+
 /* Live cue test panel */
 .cam-cues { grid-area: cues; display: grid; gap: var(--s1);
   width: 300px; max-height: calc(100vh - 220px); overflow: auto; padding: var(--s3); background: var(--surface); color: var(--ink);

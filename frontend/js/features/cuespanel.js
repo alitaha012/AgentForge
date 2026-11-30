@@ -3,7 +3,7 @@
 // the pill has a "Show cues" button while the camera is on. Shows words and
 // bars only. No picture, no history, nothing is sent anywhere.
 
-const CUEP = { open: false, el: null, rows: {}, head: null };
+const CUEP = { open: false, el: null, rows: {}, head: null, fuse: null, fuseAt: -9 };
 
 const CUE_LABELS = {
   smile: "Smile", frown: "Mouth turned down", brow_furrow: "Brows drawn together", brow_raise: "Brows raised",
@@ -48,14 +48,25 @@ function cuesPanelRender() {
     row.append(name, bar, lvl); el.append(row);
     CUEP.rows[n] = { row, fill, lvl };
   }
+  const fuse = document.createElement("p"); fuse.className = "cam-fuse"; fuse.setAttribute("aria-live", "off");
+  el.append(fuse); CUEP.fuse = fuse; CUEP.fuseAt = -9;
   (typeof camDock === "function" ? camDock() : document.body).append(el);
   CUEP.el = el; CUEP.head = head;
   cuesCalUpdate(typeof calStatus === "function" ? calStatus() : null);
   if (typeof cuesSnapshot === "function" && cuesSnapshot()) cuesPanelUpdate(cuesSnapshot());
 }
 
+// What the agent would be told right now, refreshed about once a second. Test view only.
+function cuesFuseUpdate(snap) {
+  if (!CUEP.fuse || typeof fuseNow !== "function" || snap.t - CUEP.fuseAt < 1) return;
+  CUEP.fuseAt = snap.t;
+  const f = fuseNow(null);
+  CUEP.fuse.textContent = f.empty ? "Would tell the agent: nothing worth saying." : "Would tell the agent: " + f.line;
+}
+
 function cuesPanelUpdate(snap) {
   if (!CUEP.el) return;
+  cuesFuseUpdate(snap);
   CUEP.head.textContent = !snap.present ? "No face in view"
     : "Face found" + (snap.calibrated ? " · compared with your own rest" : "") + (snap.provisional && !snap.calibrated ? " · body cues compared with the last minute" : "") + " · blinks " + snap.blinkPerMin + "/min";
   for (const n of CUE_NAMES) {

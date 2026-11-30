@@ -256,6 +256,14 @@ function cuesWindow(ms) {
   return out;
 }
 
+// How many readings in the last `ms` had a face in view (so a window with no data says so).
+function cuesCount(ms) {
+  const S = CUES.S;
+  if (!S.hist.length) return { frames: 0, face: 0 };
+  const rows = S.hist.filter(h => h.t >= S.t - ms / 1000);
+  return { frames: rows.length, face: rows.filter(h => h.present).length };
+}
+
 // Follow the detector.
 if (typeof detOn === "function") {
   detOn((d) => {
