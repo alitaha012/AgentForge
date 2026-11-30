@@ -290,3 +290,17 @@ window.addEventListener("pagehide", () => { if (CAM.stream) camStop(); });
   b.onclick = () => camToggle(document.getElementById("rail-acct"));
   anchor.after(b);
 })();
+
+// And a button beside the microphone, so it does not have to be found in a menu.
+(function camButton() {
+  const mic = document.getElementById("mic");
+  if (!mic || document.getElementById("cam-btn")) return;
+  const b = document.createElement("button");
+  b.type = "button"; b.id = "cam-btn"; b.className = mic.className;
+  b.title = "Camera awareness (optional, off by default)";
+  b.setAttribute("aria-label", "Camera awareness"); b.setAttribute("aria-pressed", "false");
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm12 3.5 6-3v9l-6-3z" fill="currentColor"/></svg>';
+  b.onclick = () => camToggle(b);
+  mic.before(b);
+  camOn(() => b.setAttribute("aria-pressed", String(CAM.state === "on" || CAM.state === "asking")));
+})();
