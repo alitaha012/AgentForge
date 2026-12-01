@@ -26,5 +26,3 @@ node_modules/
 # junk
 desktop.ini
 *.tar.gz
-# stale snapshots
-Claude outputs/
