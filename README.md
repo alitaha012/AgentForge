@@ -38,7 +38,7 @@ Dictation is optional and installed separately:
 backend/            the API
   app.py              creates the FastAPI app: middleware, routers, startup (warms the voice model)
   main.py             entry point (uvicorn)
-  cli.py              command line: users, teams, voice ID (voice group), camera models
+  cli/                command line, one module per area: teams, agents, runs, voice, camera...
   config.py           every setting, read from the environment / .env
   container.py        wires the one global Runtime -> Orchestrator -> Architect
   core/               shared plumbing
