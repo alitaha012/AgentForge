@@ -91,7 +91,18 @@ def to_16k(data: bytes) -> bytes:
     return out.getvalue()
 
 
+def need(module: str, why: str) -> None:
+    import importlib.util
+    if importlib.util.find_spec(module) is None:
+        print(f"\n{module} is not installed in this Python ({sys.executable}), "
+              f"and {why}.\nInstall the voice packages with:\n  "
+              f'"{sys.executable}" -m pip install --default-timeout=120 '
+              f"--retries 10 -r requirements/voice.txt")
+        sys.exit(2)
+
+
 def bench_tts() -> list:
+    need("piper", "the TTS benchmark needs it")
     from backend.features.voice import tts
     rows = []
     for lang, lines in SENTENCES.items():
@@ -131,6 +142,10 @@ def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
     os.environ["AGENTFORGE_WHISPER_DEVICE"] = device
     os.environ["AGENTFORGE_WHISPER_BEAM"] = str(beam)
     from backend.features.voice import service
+    need("faster_whisper", "the STT benchmark needs it")
+    if not folder:
+        need("piper", "the test sentences are spoken with it (or pass --clips "
+                      "with your own NAME.wav + NAME.txt files)")
     clips = collect_clips(folder)
     rows = []
     for name in models:
