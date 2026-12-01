@@ -1,0 +1,181 @@
+"""Measure the voice pipeline on this machine: Piper speed and whisper speed/accuracy.
+
+    python scripts/voice_bench.py tts
+    python scripts/voice_bench.py stt --models base,small --device auto
+    python scripts/voice_bench.py stt --clips my_clips/   # NAME.wav + NAME.txt
+
+The stt test speaks its own test sentences with Piper (English and Arabic),
+so it needs no recordings, but synthetic speech is clean: use --clips with
+your own recordings for numbers that reflect your microphone and room.
+Results print as a table and are saved to --out (JSON) so a run before and
+after a change can be compared.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import re
+import sys
+import time
+import wave
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+SENTENCES = {
+    "en": ["Hello, can you hear me.",
+           "Start the research agent and send me the summary when it is done.",
+           "The build finished and three files are ready for you to review."],
+    "ar": ["مرحبا كيف حالك اليوم.",
+           "انتهى البناء وثلاثة ملفات جاهزة للمراجعة."],
+}
+
+
+def rss_mb() -> float:
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss / 1e6
+    except Exception:
+        try:
+            import resource
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+        except Exception:
+            return 0.0
+
+
+def edit_distance(a, b) -> int:
+    prev = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        cur = [i]
+        for j, y in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[-1] + 1, prev[j - 1] + (x != y)))
+        prev = cur
+    return prev[-1]
+
+
+def norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", text.lower())).strip()
+
+
+def wer(ref: str, hyp: str) -> float:
+    r, h = norm(ref).split(), norm(hyp).split()
+    return edit_distance(r, h) / max(1, len(r))
+
+
+def cer(ref: str, hyp: str) -> float:
+    r, h = norm(ref), norm(hyp)
+    return edit_distance(r, h) / max(1, len(r))
+
+
+def wav_seconds(data: bytes) -> float:
+    with wave.open(io.BytesIO(data)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+def to_16k(data: bytes) -> bytes:
+    import numpy as np
+    with wave.open(io.BytesIO(data)) as w:
+        rate = w.getframerate()
+        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    if rate != 16000:
+        n = int(len(pcm) * 16000 / rate)
+        pcm = np.interp(np.linspace(0, len(pcm) - 1, n),
+                        np.arange(len(pcm)), pcm).astype(np.int16)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(pcm.tobytes())
+    return out.getvalue()
+
+
+def bench_tts() -> list:
+    from backend.features.voice import tts
+    rows = []
+    for lang, lines in SENTENCES.items():
+        t = time.perf_counter(); tts._load(tts.voice_name(lang))
+        load = time.perf_counter() - t
+        tts.synthesize(lines[0], lang)
+        for line in lines:
+            t = time.perf_counter(); data = tts.synthesize(line, lang)
+            took = time.perf_counter() - t
+            audio = wav_seconds(data)
+            rows.append({"kind": "tts", "lang": lang, "chars": len(line),
+                         "load_s": round(load, 2), "synth_s": round(took, 3),
+                         "audio_s": round(audio, 2), "rtf": round(took / audio, 3)})
+            print(rows[-1])
+    return rows
+
+
+def collect_clips(folder: str | None) -> list:
+    if folder:
+        out = []
+        for wav in sorted(Path(folder).glob("*.wav")):
+            ref = wav.with_suffix(".txt")
+            if ref.is_file():
+                lang = "ar" if re.search(r"[؀-ۿ]", ref.read_text("utf8")) else "en"
+                out.append((wav.name, lang, ref.read_text("utf8").strip(), wav.read_bytes()))
+        return out
+    from backend.features.voice import tts
+    out = []
+    for lang, lines in SENTENCES.items():
+        for i, line in enumerate(lines):
+            out.append((f"{lang}{i}", lang, line, to_16k(tts.synthesize(line, lang))))
+    return out
+
+
+def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
+    import tempfile
+    os.environ["AGENTFORGE_WHISPER_DEVICE"] = device
+    os.environ["AGENTFORGE_WHISPER_BEAM"] = str(beam)
+    from backend.features.voice import service
+    clips = collect_clips(folder)
+    rows = []
+    for name in models:
+        os.environ["AGENTFORGE_WHISPER_MODEL"] = name
+        service._MODEL = None
+        before = rss_mb()
+        t = time.perf_counter(); service._load()
+        load = time.perf_counter() - t
+        print(f"{name}: loaded in {load:.1f}s on {service.runtime()['device']}, "
+              f"+{rss_mb() - before:.0f} MB RAM")
+        for cid, lang, ref, data in clips:
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+                f.write(data)
+            try:
+                service.transcribe(f.name, lang)  # warm
+                t = time.perf_counter(); out = service.transcribe(f.name, lang)
+                took = time.perf_counter() - t
+            finally:
+                os.unlink(f.name)
+            row = {"kind": "stt", "model": name, "clip": cid, "lang": lang,
+                   "device": service.runtime()["device"], "load_s": round(load, 2),
+                   "audio_s": out["seconds"], "infer_s": round(took, 3),
+                   "rtf": round(took / max(0.1, out["seconds"]), 3),
+                   "wer": round(wer(ref, out["text"]), 3),
+                   "cer": round(cer(ref, out["text"]), 3), "heard": out["text"]}
+            rows.append(row)
+            print(row)
+    return rows
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("what", choices=["tts", "stt"])
+    ap.add_argument("--models", default="base")
+    ap.add_argument("--device", default="auto", help="auto, cpu or cuda")
+    ap.add_argument("--beam", type=int, default=5)
+    ap.add_argument("--clips", help="folder of NAME.wav + NAME.txt pairs")
+    ap.add_argument("--out", default="voice_bench.json")
+    a = ap.parse_args()
+    rows = bench_tts() if a.what == "tts" else bench_stt(
+        a.models.split(","), a.device, a.beam, a.clips)
+    Path(a.out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), "utf8")
+    print("saved", a.out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
