@@ -38,12 +38,15 @@ fw = types.ModuleType("faster_whisper")
 class WM:
     def __init__(self, name, device, compute_type):
         calls.append(device)
-        if device == "cuda": raise RuntimeError("no cuda libs")
+        self.device = device
+    def transcribe(self, audio, **kw):
+        if self.device == "cuda": raise RuntimeError("cublas64_12.dll not found")
+        return iter([]), None
 fw.WhisperModel = WM
 sys.modules["faster_whisper"] = fw
 service._MODEL = None
 os.environ["AGENTFORGE_WHISPER_DEVICE"] = "cuda"
 service._load()
-chk("a GPU load error falls back to the CPU", calls == ["cuda", "cpu"] and service.runtime()["device"] == "cpu/int8")
+chk("a GPU that fails its self-test at load falls back to the CPU", calls == ["cuda", "cpu"] and service.runtime()["device"] == "cpu/int8")
 print(f"{ok} passed, {bad} failed")
 sys.exit(1 if bad else 0)

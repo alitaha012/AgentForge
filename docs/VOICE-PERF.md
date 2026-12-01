@@ -29,6 +29,20 @@ changing them needs a run of the benchmark on your own microphone and GPU.
 - Gap between sentences, simulated with 150 ms synthesis / 200 ms playback, 3 sentences: 1055 ms before, 754 ms after (`tests/frontend_speaker.mjs`).
   On this VM's real Piper times the saved gap per sentence is about 0.2–0.5 s.
 
+## Measured on Ali's PC (Windows, CPU int8; GPU libraries missing)
+Clean Piper-spoken test sentences, 3 English and 2 Arabic (5 clips, 1.4–5.4 s):
+
+| Model | Load | Time per clip | RTF | English WER | Arabic WER / CER |
+|---|---|---|---|---|---|
+| base | 14.4 s | 0.33–0.41 s | 0.08–0.24 | 0 | 0 / 0 |
+| small | 403 s (includes first download) | 1.0–1.2 s | 0.22–0.71 | 0 | 0.17–0.25 / 0.03–0.05 |
+
+- `base` is 3× faster than `small` and was at least as accurate on this set, so `base` stays the default.
+- Piper on this PC: RTF 0.022 English, 0.054–0.079 Arabic; voices load in 0.5–1.2 s.
+- The GPU was detected but cuBLAS (`cublas64_12.dll`) is missing, so it ran on the CPU. The fallback worked, but only at the first transcription. Since then the GPU is self-tested at load, and pip-installed NVIDIA DLLs are found automatically.
+- Caveat: five clean synthetic clips. Real microphone speech, noise and accents need `--clips`.
+- `large-v3-turbo` did not finish in that run; run it alone once the GPU libraries are installed.
+
 ## Not measured here
 Whisper speed, WER/CER, GPU/VRAM, end-of-speech → first-audio latency: the VM
 cannot download whisper models or reach your microphone. Run on your machine:
