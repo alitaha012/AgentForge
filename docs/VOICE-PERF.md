@@ -43,6 +43,16 @@ Clean Piper-spoken test sentences, 3 English and 2 Arabic (5 clips, 1.4–5.4 s)
 - Caveat: five clean synthetic clips. Real microphone speech, noise and accents need `--clips`.
 - `large-v3-turbo` did not finish in that run; run it alone once the GPU libraries are installed.
 
+## GPU (Ali's PC, whisper base, cuda/float16, after `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12`)
+| | CPU int8 | GPU float16 |
+|---|---|---|
+| Time per clip | 0.33–0.41 s | 0.06–0.20 s |
+| RTF | 0.07–0.24 | 0.02–0.06 |
+| WER (5 clips) | 0–0.17 (varies by run) | 0 on all |
+| Load | 3.7–14 s | 40 s (first load; CUDA start-up, runs in the background warm-up) |
+
+About 3–5× faster than the CPU. The fix that made it work: the NVIDIA DLL folders must be on `PATH`, not only registered with `os.add_dll_directory`.
+
 ## Not measured here
 Whisper speed, WER/CER, GPU/VRAM, end-of-speech → first-audio latency: the VM
 cannot download whisper models or reach your microphone. Run on your machine:
