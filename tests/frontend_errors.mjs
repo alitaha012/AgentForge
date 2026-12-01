@@ -1,7 +1,7 @@
 import pkg from "jsdom";
 import fs from "node:fs";
 const { JSDOM, VirtualConsole } = pkg;
-const ROOT = process.argv[2];
+const ROOT = process.argv[2] || "frontend";
 const vc = new VirtualConsole(); vc.on("jsdomError", ()=>{}); vc.on("error", ()=>{});
 const dom = new JSDOM("<!doctype html><html><body></body></html>",
   { runScripts: "dangerously", virtualConsole: vc, url: "http://localhost:8000/" });

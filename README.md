@@ -142,7 +142,8 @@ is safe; moving something into `main.js` or out of it is not.
 
 ```
 python tests/full_test.py
-node tests/frontend_camera.mjs      # and the other frontend_*.mjs, one per file
+node tests/frontend_camera.mjs      # one frontend test file
+python tests/run_all.py            # every frontend and small Python test; add --full for tests/full_test.py
 ```
 
 It starts its own server on a free port against a throwaway database, so it
