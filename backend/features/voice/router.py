@@ -1,3 +1,4 @@
+"""Voice endpoints: transcribe a clip and speak a reply."""
 from __future__ import annotations
 
 import asyncio

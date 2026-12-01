@@ -1,3 +1,4 @@
+"""The SQLite connection, the table definitions and a lock shared by all repositories."""
 from __future__ import annotations
 
 import sqlite3

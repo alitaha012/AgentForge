@@ -1,3 +1,4 @@
+"""A team's workspace files: list, upload, download, delete and adopt."""
 from __future__ import annotations
 
 from typing import Any, Dict, List

@@ -1,3 +1,4 @@
+"""Connect, pair and switch a team's Telegram bot."""
 from __future__ import annotations
 
 from typing import Any, Dict

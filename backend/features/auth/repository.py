@@ -1,3 +1,4 @@
+"""Users, their admin flag and the toolsets each user may give to teams."""
 from __future__ import annotations
 
 import json

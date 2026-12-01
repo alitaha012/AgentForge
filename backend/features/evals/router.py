@@ -1,3 +1,4 @@
+"""Team tests: add, edit and delete cases, run them, and schedule runs."""
 from __future__ import annotations
 
 from typing import Any, Dict, List

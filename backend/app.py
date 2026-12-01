@@ -1,3 +1,4 @@
+"""Builds the FastAPI app: routers, security headers, static files and the startup work."""
 from __future__ import annotations
 
 from fastapi import FastAPI, Request

@@ -1,3 +1,4 @@
+"""Password hashing and rules, session tokens, and the sign-up and sign-in steps."""
 from __future__ import annotations
 
 import hashlib

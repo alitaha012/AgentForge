@@ -1,3 +1,4 @@
+"""A team's knowledge: upload files, add text or a web page, and search them."""
 from __future__ import annotations
 
 from typing import Any, Dict, List

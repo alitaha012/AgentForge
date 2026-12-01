@@ -1,3 +1,4 @@
+"""Teams and their saved versions: save, snapshot, restore and delete."""
 from __future__ import annotations
 
 import json

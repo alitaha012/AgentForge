@@ -1,3 +1,4 @@
+"""Hermes profiles, one per role, created on demand with the model each role should use."""
 from __future__ import annotations
 
 import hashlib

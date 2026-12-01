@@ -1,3 +1,4 @@
+"""Run a team and follow it, replay, compare, resume, decide approvals and rate a run."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional

@@ -1,3 +1,4 @@
+"""Stored test cases for a team and the results of each test run."""
 from __future__ import annotations
 
 import json

@@ -1,3 +1,4 @@
+"""Reads uploaded files from a request and describes them for the agents."""
 from __future__ import annotations
 
 from pathlib import Path

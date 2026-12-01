@@ -1,3 +1,4 @@
+"""Remembers which workspace files the team produced and which the user supplied."""
 from __future__ import annotations
 
 import json

@@ -1,3 +1,4 @@
+"""The build chat: start a session, send messages, read and confirm the team spec."""
 from __future__ import annotations
 
 from typing import Any, Dict

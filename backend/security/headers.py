@@ -1,3 +1,4 @@
+"""Security headers for every response, including a Content-Security-Policy built from the page's inline scripts."""
 from __future__ import annotations
 
 import base64

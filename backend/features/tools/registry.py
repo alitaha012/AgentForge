@@ -1,3 +1,4 @@
+"""The tools and toolsets a team can be given, and what the architect is told about them."""
 from __future__ import annotations
 
 import json

@@ -1,3 +1,4 @@
+"""Instance-wide lists and counts (users, teams, runs) for the Admin page."""
 from __future__ import annotations
 
 import json

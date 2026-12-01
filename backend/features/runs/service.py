@@ -1,3 +1,4 @@
+"""Streams one run to the browser as server-sent events."""
 from __future__ import annotations
 
 from typing import Optional

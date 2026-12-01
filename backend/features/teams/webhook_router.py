@@ -1,3 +1,4 @@
+"""A team's webhook: token, trigger, run status and the Dify tool schema."""
 from __future__ import annotations
 
 import hmac

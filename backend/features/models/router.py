@@ -1,3 +1,4 @@
+"""Which model each agent runs on, the price list and a team's model policy."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional

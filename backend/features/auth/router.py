@@ -1,3 +1,4 @@
+"""Sign up, sign in, sign out, password change and the list of your sessions."""
 from __future__ import annotations
 
 from typing import Any, Dict, Optional

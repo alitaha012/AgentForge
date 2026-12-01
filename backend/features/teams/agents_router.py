@@ -1,3 +1,4 @@
+"""Edit, clone and delete one agent of a team, and read or write its memory."""
 from __future__ import annotations
 
 from pathlib import Path

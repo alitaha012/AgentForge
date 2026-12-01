@@ -1,3 +1,4 @@
+"""Runs a team: the supervisor delegates to agents, tools are checked and the run is stopped on time or on failure."""
 from __future__ import annotations
 
 import queue

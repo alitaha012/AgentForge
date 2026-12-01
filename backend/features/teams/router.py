@@ -1,3 +1,4 @@
+"""Teams: list, details, org chart, project, sharing and deletion."""
 from __future__ import annotations
 
 from typing import Any, Dict, List

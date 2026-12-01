@@ -1,3 +1,4 @@
+"""Checks a team's answer before it is returned: files it mentions must exist, and what it cites is compared with the sources."""
 from __future__ import annotations
 
 import io

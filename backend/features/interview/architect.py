@@ -1,3 +1,4 @@
+"""The architect: talks with the user, tracks what it has learned and produces the team spec."""
 from __future__ import annotations
 
 import json

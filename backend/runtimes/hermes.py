@@ -1,3 +1,4 @@
+"""Runs the Hermes agent as a subprocess: its environment, its reply, token usage and cancelling."""
 from __future__ import annotations
 
 import json

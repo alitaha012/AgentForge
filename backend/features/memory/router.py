@@ -1,3 +1,4 @@
+"""Notes the agents keep, per team, per person or per project, and the memory settings."""
 from __future__ import annotations
 
 from typing import Any, Dict

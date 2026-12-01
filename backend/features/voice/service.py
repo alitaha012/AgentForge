@@ -1,3 +1,4 @@
+"""Speech to text with whisper: loading the model, decoding audio and transcribing."""
 from __future__ import annotations
 
 import logging

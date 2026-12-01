@@ -1,3 +1,4 @@
+"""Starts teams on their weekly schedule; checks every 30 seconds."""
 from __future__ import annotations
 
 import asyncio

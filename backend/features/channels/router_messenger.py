@@ -1,3 +1,4 @@
+"""Connect, pair and switch a team's Facebook Messenger page, and receive its webhook."""
 from __future__ import annotations
 
 import json
