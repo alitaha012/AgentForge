@@ -36,15 +36,19 @@ def _meta(run: Dict[str, Any]) -> Dict[str, Any]:
 def _diff(a: str, b: str) -> List[Dict[str, str]]:
     a_lines = (a or "")[:MAX_DIFF_CHARS].splitlines()
     b_lines = (b or "")[:MAX_DIFF_CHARS].splitlines()
+    # Line-level opcodes stay fast on long answers; ndiff compares similar
+    # lines pairwise and takes minutes on two 10,000-line texts.
+    matcher = difflib.SequenceMatcher(None, a_lines, b_lines, autojunk=False)
     out: List[Dict[str, str]] = []
-    for line in difflib.ndiff(a_lines, b_lines):
-        tag, text = line[:2], line[2:]
-        if tag == "? ":
-            continue
-        out.append({"op": {"+ ": "+", "- ": "-"}.get(tag, " "), "text": text})
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            out.extend({"op": " ", "text": t} for t in a_lines[i1:i2])
+        else:
+            out.extend({"op": "-", "text": t} for t in a_lines[i1:i2])
+            out.extend({"op": "+", "text": t} for t in b_lines[j1:j2])
         if len(out) >= MAX_DIFF_LINES:
             break
-    return out
+    return out[:MAX_DIFF_LINES]
 
 def _activity(trace: List[Dict[str, Any]]) -> Counter:
     return Counter((t["agent"], t["kind"]) for t in trace
