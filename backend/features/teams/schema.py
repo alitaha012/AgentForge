@@ -1,7 +1,7 @@
 """The team spec (main agent, sub-agents, handoffs, schedule) and its validation."""
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List
 from pydantic import BaseModel, Field, field_validator
 
 REASONING_LEVELS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}

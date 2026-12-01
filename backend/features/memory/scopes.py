@@ -20,7 +20,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from ...core.db import DB, LOCK, nid
-from .repository import MAX_LEN, MAX_NOTES, PROMPT_BUDGET, clean
+from .repository import MAX_NOTES, PROMPT_BUDGET, clean
 
 SCOPES = ("user", "project")
 PROJECT_NAME_MAX = 40

@@ -12,9 +12,7 @@ from ..runs import approvals
 from .. import audit
 from ..auth import repository as accounts
 from . import access, repository, service
-from ..tools.registry import REGISTRY
 from .models import ActiveIn, CloneTeamIn, MemberIn, ProjectIn
-from .schema import validate_spec
 from .schema import Schedule, TeamSpec, org_chart
 from ..memory import scopes as memory_scopes
 
@@ -76,7 +74,7 @@ def team_members(team_id: str, user: dict = Depends(current_user)) -> Dict[str, 
 def share_team(team_id: str, username: str, body: MemberIn,
                user: dict = Depends(current_user)) -> Dict[str, Any]:
     """Share the team with another account as a viewer or operator."""
-    team = team_or_404(team_id, user)
+    team_or_404(team_id, user)
     if body.role not in access.MEMBER_ROLES:
         raise HTTPException(400, "Role must be one of: "
                                  + ", ".join(access.MEMBER_ROLES))

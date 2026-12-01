@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict
 
 from ...config import TEAMS_DIR
 from .schema import SubAgent, TeamSpec

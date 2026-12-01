@@ -7,7 +7,6 @@ import os
 import re
 import secrets
 import time
-from pathlib import Path
 from typing import Optional, Tuple
 
 from . import repository as store
