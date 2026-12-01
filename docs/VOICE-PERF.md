@@ -42,6 +42,6 @@ Pick the model from that table (best WER/CER whose RTF stays well under 0.3), th
 
 ## Next, in order of expected value
 1. Run the benchmark, choose the model/beam from it.
-2. Stream the LLM reply into the sentence splitter so speech starts at the first sentence.
+2. (Decided against for now) Streaming LLM tokens into speech: the supervisor's reply carries control markers (final answer tag, memory scopes) that are parsed and stripped after the whole reply arrives, and the team's answer can be revised or fail verification. Speaking tokens early would read out markers and unverified text. Speech already starts at the first sentence of the final answer.
 3. Server-side Piper streaming per sentence (first audio before the whole reply is synthesised).
 4. Partial whisper results on long utterances.
