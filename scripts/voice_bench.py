@@ -167,10 +167,12 @@ def collect_clips(folder: str | None) -> list:
     return out
 
 
-def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
+def bench_stt(models: list, device: str, beam: int, folder: str | None,
+              hotwords: str = "") -> list:
     import tempfile
     os.environ["AGENTFORGE_WHISPER_DEVICE"] = device
     os.environ["AGENTFORGE_WHISPER_BEAM"] = str(beam)
+    os.environ["AGENTFORGE_WHISPER_HOTWORDS"] = hotwords
     from backend.features.voice import service
     need("faster_whisper", "the STT benchmark needs it")
     if not folder:
@@ -208,18 +210,37 @@ def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
     return rows
 
 
+def summarise(rows: list) -> None:
+    """Average WER/CER and time per model and kind of clip."""
+    groups: dict = {}
+    for r in rows:
+        kind = {"ar": "arabic", "mx": "mixed", "en": "english"}.get(r["clip"][:2], "other")
+        if r["clip"].startswith(("noisy", "pause", "long")):
+            kind = r["clip"].rstrip("0123456789.wavm4pfl")[:5] or kind
+        groups.setdefault((r["model"], kind), []).append(r)
+    print("\nmodel            clips   WER    CER   s/clip")
+    for (model, kind), rs in sorted(groups.items()):
+        n = len(rs)
+        print(f"{model:<12} {kind:<8} {n:>2}  {sum(x['wer'] for x in rs)/n:5.2f}  "
+              f"{sum(x['cer'] for x in rs)/n:5.2f}  {sum(x['infer_s'] for x in rs)/n:5.2f}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("what", choices=["tts", "stt"])
     ap.add_argument("--models", default="base")
     ap.add_argument("--device", default="auto", help="auto, cpu or cuda")
     ap.add_argument("--beam", type=int, default=5)
+    ap.add_argument("--hotwords", default="",
+                    help='names to lean towards, e.g. "Dify, AgentForge, MCP"')
     ap.add_argument("--clips", help="folder of NAME.wav + NAME.txt pairs")
     ap.add_argument("--out", default="voice_bench.json")
     a = ap.parse_args()
     rows = bench_tts() if a.what == "tts" else bench_stt(
-        a.models.split(","), a.device, a.beam, a.clips)
+        a.models.split(","), a.device, a.beam, a.clips, a.hotwords)
     Path(a.out).write_text(json.dumps(rows, ensure_ascii=False, indent=1), "utf8")
+    if a.what == "stt" and rows:
+        summarise(rows)
     print("saved", a.out)
     return 0
 

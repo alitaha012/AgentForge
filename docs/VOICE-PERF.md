@@ -62,6 +62,20 @@ About 3–5× faster than the CPU. The fix that made it work: the NVIDIA DLL fol
 - First GPU load took 15 s (CUDA start-up); loading the next model took 1.4 s, so the start-up cost is paid once per process.
 - `large-v3-turbo` and `large-v3` did not appear in that output (probably still downloading); rerun them alone.
 
+## Real recordings (Ali's voice, Realtek mic array, GPU float16, 19 clips)
+Averages over the clips of each kind; WER/CER as fractions (0 = perfect).
+
+| Model | English WER (6) | Arabic WER / CER (5) | Mixed AR+EN WER (4) | Time per clip |
+|---|---|---|---|---|
+| base | 0.24 | 0.75 / 0.26 | 0.94 | 0.11–0.34 s (one 1.19 s outlier) |
+| small | 0.17 | 0.45 / 0.16 | 0.79 | 0.16–0.55 s |
+
+- Clean synthetic speech hid all of this: on your real voice `base` is poor in Arabic and nearly unusable on mixed sentences.
+- `small` is better everywhere, still not good enough for Arabic and mixed speech.
+- Product words are the common failure ("Dify" → "Divine", "agent" and "formatter" in Arabic sentences): a vocabulary hint (`AGENTFORGE_WHISPER_HOTWORDS`) will be tested.
+- The pause clip: `base` heard "send it to the server" for "Sara"; `small` got it right.
+- `large-v3-turbo` and `large-v3` have not run yet (the output stopped after `small` twice).
+
 ## Not measured here
 Whisper speed, WER/CER, GPU/VRAM, end-of-speech → first-audio latency: the VM
 cannot download whisper models or reach your microphone. Run on your machine:
