@@ -53,6 +53,15 @@ Clean Piper-spoken test sentences, 3 English and 2 Arabic (5 clips, 1.4–5.4 s)
 
 About 3–5× faster than the CPU. The fix that made it work: the NVIDIA DLL folders must be on `PATH`, not only registered with `os.add_dll_directory`.
 
+## GPU, models side by side (RTX 5060 Laptop 8 GB, float16, 5 clean clips)
+| Model | VRAM | Time per clip | Arabic WER / CER | English WER |
+|---|---|---|---|---|
+| base | 159 MB | 0.11–0.21 s | 0 / 0 | 0 |
+| small | 648 MB | 0.18–0.31 s | 0.17–0.25 / 0.05 | 0 |
+
+- First GPU load took 15 s (CUDA start-up); loading the next model took 1.4 s, so the start-up cost is paid once per process.
+- `large-v3-turbo` and `large-v3` did not appear in that output (probably still downloading); rerun them alone.
+
 ## Not measured here
 Whisper speed, WER/CER, GPU/VRAM, end-of-speech → first-audio latency: the VM
 cannot download whisper models or reach your microphone. Run on your machine:
