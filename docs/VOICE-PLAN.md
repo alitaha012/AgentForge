@@ -1,0 +1,105 @@
+# Voice: plan to get the most from this laptop
+
+Status date: 2026-12-03. Everything marked **measured** has a number in
+`docs/VOICE-PERF.md`; everything else is a hypothesis to be measured before it ships.
+
+## 1. Where we are
+
+| Stage | Today | Measured |
+|---|---|---|
+| Capture + VAD | Silero VAD v5 in the browser, 700 ms silence ends a turn | not measured end to end |
+| STT | faster-whisper `base`, GPU float16 (when cuBLAS/cuDNN are installed in the `.venv`), whole clip after upload | 0.06–0.20 s per clip (GPU), 0.33–0.41 s (CPU) |
+| Voice ID | TitaNet-small via sherpa-onnx, CPU, runs before whisper | not measured |
+| Reply | Architect/supervisor through the Hermes CLI | first greeting 5–7 s warm, 17 s with a new profile |
+| TTS | Piper, one WAV per sentence, next sentence prefetched | RTF 0.02 (English), 0.05–0.08 (Arabic) |
+| Barge-in | VAD at 320 ms of strong speech, browser echo cancellation + text overlap check | not measured |
+
+Fixed in this round: GPU selection with self-test and CPU fallback; GPU DLLs found on Windows;
+silence hallucinations (English and Arabic subtitle credits, and segments whisper marks silent);
+audio decoded once per request instead of twice when Voice ID is on; per-turn timing in the browser.
+
+## 2. What the research says (December 2026)
+
+- **Whisper size.** large-v3-turbo has 4 decoder layers instead of 32. On a LibriSpeech benchmark
+  faster-whisper turbo used about 2.5 GB VRAM in fp16 (1.5 GB in int8) with WER 1.92, against 2.39 for
+  distil-large-v3. Distil models are English-focused, so they do not fit an Arabic + English product.
+- **Arabic is the risk.** One 2025 study found large-v3-turbo much worse than large-v3 on children's
+  Arabic speech, and a community fine-tune exists for dialectal Arabic. Do not assume turbo wins:
+  decide on your own recordings.
+- **Streaming ASR.** `whisper_streaming` is described by its authors as outdated (replaced by
+  SimulStreaming); WhisperLiveKit packages incremental decoding with VAD and runs locally. sherpa-onnx
+  has true streaming models, mostly English/Chinese; I found no Arabic streaming model there.
+- **TTS.** Piper's maintained code is now GPL-3.0-or-later and each voice has its own licence;
+  Kokoro-82M (Apache-2.0) is the usual open pick for natural English on CPU or GPU but has no Arabic;
+  Qwen3-TTS (Apache-2.0) is reported at about 100 ms to first audio and streams: its Arabic quality is unverified.
+- **Silence hallucinations.** Whisper invents text on silence (Arabic: "Translation by Nancy Qunqar").
+  Standard fix: VAD first, `condition_on_previous_text=False` (already on), and drop segments with
+  high no-speech probability AND low log-probability (now on).
+
+## 3. Decisions
+
+1. Keep Piper for Arabic (the only Arabic voice we have working), keep it for English until a natural-voice test favours Kokoro.
+2. Keep whisper through `faster-whisper`/CTranslate2: it is already working on the GPU. Candidates are `base` (now), `small`, `large-v3-turbo`, `large-v3`: chosen by T1 on real clips.
+3. Do not stream LLM tokens into speech (control markers and verification, see VOICE-PERF.md).
+4. Licence check before shipping Piper in anything distributed: GPL-3.0 engine, per-voice licences.
+
+## 4. Tasks (do them in this order; each ends with a number or a test)
+
+### T0. Know the laptop (10 min)
+- Run `.venv\\Scripts\\python.exe scripts/hw_probe.py` and paste it. VRAM decides T1/T7.
+- Done when: GPU name, VRAM, RAM, CPU cores are in this file.
+
+### T1. Record the real test set and choose the whisper model (1 evening)
+- Record 12–20 clips of you: 6 English, 6 Arabic, 4 mixed, 2 noisy, each with a `name.txt` of what you said.
+- `python scripts/voice_bench.py stt --clips clips/ --models base,small,large-v3-turbo,large-v3 --device cuda`
+- Choose by WER/CER first, then time; keep the table in VOICE-PERF.md. Set `AGENTFORGE_WHISPER_MODEL`.
+- If Arabic WER of every model is bad, test the dialectal Arabic fine-tune converted with `ct2-transformers-converter` (check its licence).
+
+### T2. Cut the wait after you stop talking
+- Measure first: `console.table(voiceTurns)` after ~10 live turns.
+- Speculative decode: start whisper at 250–300 ms of silence; discard it if speech resumes; confirm at the real endpoint. Expected saving: most of the 400 ms between the early start and the 700 ms endpoint, since whisper itself takes about 0.1 s on the GPU.
+- Adaptive endpoint: shorter silence after a finished sentence, longer after a trailing "and…/و…". Settings stay in `live.py` env.
+- Done when: `total_ms` median drops against the T2 baseline, with no rise in cut-off sentences in the T1 pause clips.
+
+### T3. Architect first-message latency
+- Provision the per-user Hermes profile in the background at sign-in (saves ~12 s on the first message).
+- Read `/api/health` `retries`/`fallbacks_used` after a slow turn to find the 68 s cause; fix what it shows.
+- Done when: first message after sign-in is within ~2 s of a warm one.
+
+### T4. Server-side streamed TTS
+- `POST /api/voice/speak/stream`: Piper yields audio per phrase; the browser plays chunks as they arrive (first audio after the first phrase, not the whole sentence).
+- Add a small phrase cache for repeated narration lines ("Working…", "Agent X finished").
+- Done when: first-audio time for a 25-word sentence drops against the T4 baseline from `voice_bench.py tts`.
+
+### T5. Streaming partial transcripts for long speech
+- Evaluate WhisperLiveKit and a local-agreement loop over faster-whisper behind `AGENTFORGE_STT_STREAM=1`.
+- Show partial text while talking; send the final text at the endpoint.
+- Done when: a 20 s utterance returns its final text within 0.5 s of the endpoint (measure), and WER is not worse.
+
+### T6. Better voice
+- Blind-listen test: Piper vs Kokoro-82M for English, and the best Arabic Piper-compatible voice (e.g. the OpenVoiceOS ar-SA model, check its licence).
+- Done when: you pick by listening; the choice is a setting (`AGENTFORGE_TTS_VOICE_*`) not code.
+
+### T7. Resource budget on this laptop
+- Record VRAM and RAM with whisper loaded, TTS loaded and Ollama/Hermes running together; set the model sizes so they fit with headroom.
+- Unload whisper after N idle minutes if VRAM is needed elsewhere (setting).
+- Done when: a table of idle/peak VRAM and RAM is in VOICE-PERF.md.
+
+### T8. Reliability
+- Mic unplugged / device changed: detect `track.onended` and `devicechange`, show a clear state, recover without reload.
+- Timeouts on STT/TTS requests with a visible state ("speech model is slow", not a silent hang).
+- Structured per-turn log line (stt/reply/tts ms, device, model) and `/api/voice/metrics`.
+- Never lose speech: queue a clip if the server is busy; never answer the same clip twice.
+
+### T9. Echo and barge-in
+- Test with speakers (not headphones): play a long reply and measure false barge-ins in 10 minutes.
+- Tune `barge_ms` and the echo overlap threshold from that test; keep headphone mode as the safe default advice.
+
+### T10. Regression
+- Keep the T1 clips and their baseline JSON in `tests/voice_clips/` (no private data).
+- `scripts/voice_bench.py` run before/after every voice change; fail the check if WER rises or latency rises more than 20 %.
+
+## 5. Known issues not caused by voice
+- `tests/full_test.py`: "every agent got an available model" fails against the current `.env` model setup (2059 pass, 1 fail). Needs a look at the model policy test.
+- The `.venv` needed its own NVIDIA libraries (installed); the system Python and `.venv` are different environments.
+- `voice_bench.json` is written to the repo root by the benchmark; delete it or add it to `.gitignore`.
