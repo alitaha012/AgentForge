@@ -183,6 +183,8 @@ def bench_stt(models: list, device: str, beam: int, folder: str | None,
     for name in models:
         os.environ["AGENTFORGE_WHISPER_MODEL"] = name
         service._MODEL = None
+        print(f"loading {name} (a first run downloads it: base 140 MB, small "
+              f"480 MB, large-v3-turbo 1.6 GB, large-v3 3 GB)...", flush=True)
         before, vram_before = rss_mb(), vram_mb()
         t = time.perf_counter(); service._load()
         load = time.perf_counter() - t
@@ -226,6 +228,12 @@ def summarise(rows: list) -> None:
 
 
 def main() -> int:
+    import faulthandler
+    faulthandler.enable()            # a native crash prints where it happened
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("what", choices=["tts", "stt"])
     ap.add_argument("--models", default="base")
