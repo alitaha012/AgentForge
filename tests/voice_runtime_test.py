@@ -48,5 +48,15 @@ service._MODEL = None
 os.environ["AGENTFORGE_WHISPER_DEVICE"] = "cuda"
 service._load()
 chk("a GPU that fails its self-test at load falls back to the CPU", calls == ["cuda", "cpu"] and service.runtime()["device"] == "cpu/int8")
+
+# silence hallucinations: filler phrases and segments whisper marks as silent
+chk("English filler is recognised", service.is_filler("Thank you."))
+chk("an Arabic subtitle credit is recognised", service.is_filler("ترجمة نانسي قنقر"))
+chk("real speech is not filler", not service.is_filler("Start the research agent"))
+class Seg:
+    def __init__(self, text, ns, lp): self.text, self.no_speech_prob, self.avg_logprob = text, ns, lp
+segs = [Seg("hello there", 0.05, -0.2), Seg("made up", 0.9, -1.8), Seg("quiet but sure", 0.9, -0.3)]
+chk("only segments that are both silent and unsure are dropped",
+    service._join(segs) == "hello there quiet but sure")
 print(f"{ok} passed, {bad} failed")
 sys.exit(1 if bad else 0)

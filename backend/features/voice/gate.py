@@ -40,12 +40,12 @@ OFF = {"band": "off", "match": True, "score": 0.0, "threshold": 0.0}
 
 READ_BANDS = {"off", "match", "short"}
 
-def check(user_id: str, path: str) -> Dict[str, Any]:
+def check(user_id: str, path: str, pcm=None) -> Dict[str, Any]:
     row = voiceprints.get(user_id)
     if not voiceprints.enrolled(row) or not speaker.available():
         return dict(OFF)
     try:
-        pcm = service.decode(path)
+        pcm = pcm if pcm is not None else service.decode(path)
         out = speaker.verify(pcm, row["vectors"], row.get("strictness") or "normal")
     except Exception:
         out = {"band": "other", "match": False, "score": 0.0, "threshold": 0.0,
