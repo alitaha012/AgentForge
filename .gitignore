@@ -36,3 +36,6 @@ tests/voice_clips/*.webm
 tests/voice_clips/*.ogg
 tests/voice_clips/*.flac
 voice_bench*.json
+
+# downloaded speech models
+models/
