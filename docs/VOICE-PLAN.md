@@ -48,6 +48,8 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 ### T0. Know the laptop (10 min)
 - Run `.venv\\Scripts\\python.exe scripts/hw_probe.py` and paste it. VRAM decides T1/T7.
 - Done when: GPU name, VRAM, RAM, CPU cores are in this file.
+- **Done 2026-12-03:** Windows 11, Intel 24 logical cores, 31.6 GB RAM, NVIDIA RTX 5060 Laptop GPU with 8 GB VRAM (driver 591.91), CTranslate2 4.9.0 sees the GPU (float16, int8_float16 supported). onnxruntime is CPU-only here, which is fine for the VAD, Voice ID and Piper.
+- Consequence: an 8 GB card fits whisper turbo (about 2.5 GB) or large-v3 (about 4.5 GB, check) next to Piper, but not next to a local 14B model: `qwen2.5:14b` (the cheap tier) needs about 9 GB on its own, so Ollama and a large whisper would fight for VRAM. T7 measures this.
 
 ### T1. Record the real test set and choose the whisper model (1 evening)
 - Record 12–20 clips of you: 6 English, 6 Arabic, 4 mixed, 2 noisy, each with a `name.txt` of what you said.

@@ -46,6 +46,22 @@ def rss_mb() -> float:
             return 0.0
 
 
+def vram_mb() -> int:
+    """GPU memory in use right now, from nvidia-smi (0 when there is none)."""
+    import shutil
+    import subprocess
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return 0
+    try:
+        out = subprocess.run([smi, "--query-gpu=memory.used",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return int(out.strip().splitlines()[0])
+    except Exception:
+        return 0
+
+
 def edit_distance(a, b) -> int:
     prev = list(range(len(b) + 1))
     for i, x in enumerate(a, 1):
@@ -151,11 +167,12 @@ def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
     for name in models:
         os.environ["AGENTFORGE_WHISPER_MODEL"] = name
         service._MODEL = None
-        before = rss_mb()
+        before, vram_before = rss_mb(), vram_mb()
         t = time.perf_counter(); service._load()
         load = time.perf_counter() - t
+        vram = vram_mb() - vram_before
         print(f"{name}: loaded in {load:.1f}s on {service.runtime()['device']}, "
-              f"+{rss_mb() - before:.0f} MB RAM")
+              f"+{rss_mb() - before:.0f} MB RAM, +{vram} MB VRAM")
         for cid, lang, ref, data in clips:
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 f.write(data)
@@ -167,6 +184,7 @@ def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
                 os.unlink(f.name)
             row = {"kind": "stt", "model": name, "clip": cid, "lang": lang,
                    "device": service.runtime()["device"], "load_s": round(load, 2),
+                   "vram_mb": vram,
                    "audio_s": out["seconds"], "infer_s": round(took, 3),
                    "rtf": round(took / max(0.1, out["seconds"]), 3),
                    "wer": round(wer(ref, out["text"]), 3),
