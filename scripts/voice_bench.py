@@ -72,7 +72,13 @@ def edit_distance(a, b) -> int:
     return prev[-1]
 
 
+_ARABIC_FOLD = {
+    ord("أ"): "ا", ord("إ"): "ا", ord("آ"): "ا", ord("ٱ"): "ا",
+    ord("ى"): "ي", ord("ـ"): None}
+
+
 def norm(text: str) -> str:
+    text = text.translate(_ARABIC_FOLD)
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", text.lower())).strip()
 
 
@@ -139,17 +145,25 @@ def bench_tts() -> list:
 def collect_clips(folder: str | None) -> list:
     if folder:
         out = []
-        for wav in sorted(Path(folder).glob("*.wav")):
-            ref = wav.with_suffix(".txt")
-            if ref.is_file():
-                lang = "ar" if re.search(r"[؀-ۿ]", ref.read_text("utf8")) else "en"
-                out.append((wav.name, lang, ref.read_text("utf8").strip(), wav.read_bytes()))
+        exts = {".wav", ".m4a", ".mp3", ".webm", ".ogg", ".flac", ".mp4"}
+        for audio in sorted(p for p in Path(folder).iterdir()
+                            if p.suffix.lower() in exts):
+            ref = audio.with_suffix(".txt")
+            if not ref.is_file():
+                continue
+            text = ref.read_text("utf8").strip()
+            arabic = len(re.findall("[\u0600-\u06ff]", text))
+            latin = len(re.findall("[A-Za-z]", text))
+            # one language per clip; mixed clips go in as auto-detect ("")
+            # so code-switching is what is being tested
+            lang = "" if arabic and latin else ("ar" if arabic else "en")
+            out.append((audio.name, lang, text, audio.read_bytes(), audio.suffix))
         return out
     from backend.features.voice import tts
     out = []
     for lang, lines in SENTENCES.items():
         for i, line in enumerate(lines):
-            out.append((f"{lang}{i}", lang, line, to_16k(tts.synthesize(line, lang))))
+            out.append((f"{lang}{i}", lang, line, to_16k(tts.synthesize(line, lang)), ".wav"))
     return out
 
 
@@ -173,8 +187,8 @@ def bench_stt(models: list, device: str, beam: int, folder: str | None) -> list:
         vram = vram_mb() - vram_before
         print(f"{name}: loaded in {load:.1f}s on {service.runtime()['device']}, "
               f"+{rss_mb() - before:.0f} MB RAM, +{vram} MB VRAM")
-        for cid, lang, ref, data in clips:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        for cid, lang, ref, data, ext in clips:
+            with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as f:
                 f.write(data)
             try:
                 service.transcribe(f.name, lang)  # warm

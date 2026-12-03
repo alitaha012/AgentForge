@@ -14,6 +14,7 @@
 # Anchored with a leading slash: a bare `teams/` also matches
 # backend/features/teams/, which silently dropped the whole feature.
 /teams/
+/voices/
 
 # python
 /.venv/
@@ -26,3 +27,12 @@ node_modules/
 # junk
 desktop.ini
 *.tar.gz
+
+# voice test recordings (texts stay tracked)
+tests/voice_clips/*.wav
+tests/voice_clips/*.m4a
+tests/voice_clips/*.mp3
+tests/voice_clips/*.webm
+tests/voice_clips/*.ogg
+tests/voice_clips/*.flac
+voice_bench*.json
