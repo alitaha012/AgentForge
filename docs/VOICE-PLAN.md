@@ -105,3 +105,18 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 - `tests/full_test.py`: "every agent got an available model" fails against the current `.env` model setup (2059 pass, 1 fail). Needs a look at the model policy test.
 - The `.venv` needed its own NVIDIA libraries (installed); the system Python and `.venv` are different environments.
 - `voice_bench.json` is written to the repo root by the benchmark; delete it or add it to `.gitignore`.
+
+## 6. Research update (2026-12-04) and what it changed
+
+| Finding (source) | Meaning for this laptop | Action |
+|---|---|---|
+| Best open English ASR on the Open ASR leaderboard: Qwen3-ASR-1.7B 5.4 % WER, Parakeet TDT 0.6B v2 6.0 %, Whisper large-v3 7.2 %. The top models are batch-style and need 2-7 GB and a GPU (Microsoft on-device ASR paper, Apr 2026; pinggy leaderboard summary, Oct 2026). | Our turbo is not the accuracy leader for English, but Parakeet v2/v3 is English/European only and Qwen3-ASR (1.7B) would compete for the same 8 GB as Ollama. | Keep whisper turbo (it is the only one we measured on Arabic). Test Qwen3-ASR later, only if its Arabic is good on our clips. |
+| Arabic: whisper-large-v3-turbo fine-tuned for dialectal Arabic reached WER 0.34 vs 0.59 zero-shot on one 932-clip dialect set (community model card). | Our turbo already scores 0.27 on clean clips; dialect fine-tune may help Lebanese speech. Licence and quality unverified. | Optional T1b: convert one fine-tune with ct2-transformers-converter and run it on the same 19 clips. |
+| Turn detection: LiveKit and Pipecat Smart Turn v3.2 (open weights, audio-based, 23 languages) decide if a pause is the end of the turn. | Smart Turn runs on CPU, so it does not touch the VRAM budget. | T2b: after the speculative endpoint is measured, test Smart Turn to decide between short and long waits. |
+| TTS: Kokoro-82M (Apache-2.0, English, fast on CPU); Voxtral TTS reports Arabic and ~90 ms first audio but needs ~16 GB GPU; Piper engine is GPL-3.0. | Voxtral TTS does not fit 8 GB next to whisper. | Keep Piper for Arabic. T6 listening test Piper vs Kokoro for English. |
+
+### T2 started: speculative end of turn (done in code, not yet measured live)
+- The browser VAD now closes a segment after `AGENTFORGE_VOICE_EARLY_MS` (default 300 ms) of silence and sends the clip to whisper at once.
+- The turn is confirmed at `AGENTFORGE_VOICE_SILENCE_MS` (700 ms). If the person speaks again before that, the early result is dropped and both pieces are joined into one clip.
+- Expected: whisper's time (about 0.5-0.9 s with turbo) overlaps the 400 ms confirm wait, so `stt_ms` should drop by up to 400 ms. Set `AGENTFORGE_VOICE_EARLY_MS=0` to turn it off.
+- To measure: 10 live turns with `AGENTFORGE_VOICE_EARLY_MS=0`, then 10 with the default; compare `console.table(voiceTurns)` medians.
