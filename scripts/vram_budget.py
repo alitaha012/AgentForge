@@ -44,7 +44,14 @@ def main() -> int:
     if not gpu:
         print("nvidia-smi not found or no NVIDIA GPU: nothing to measure.")
         return 1
-    name, total, used, free = gpu[0][0], *(int(float(x)) for x in gpu[0][1:4])
+    def mb(x: str) -> int:
+        try:
+            return int(float(x))
+        except ValueError:
+            return -1
+    name, total, used, free = gpu[0][0], mb(gpu[0][1]), mb(gpu[0][2]), mb(gpu[0][3])
+    if used <= 0 < total and free >= 0:
+        used = total - free          # some Windows drivers report 0 for used
     print(f"GPU {name}: total {total} MiB, used {used} MiB, free {free} MiB")
     apps = smi(["--query-compute-apps=pid,process_name,used_memory"])
     if apps:
