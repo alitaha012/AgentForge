@@ -149,3 +149,9 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 - whisper turbo load 2.5 s; first Arabic clip 894 ms (includes warm-up); Piper first synth 1.2 s (en) and 1.9 s (ar) including voice load.
 - With whisper loaded 5.6 GB is free: a local model up to about 5 GB (for example a 7-8B model at 4-bit) fits; `qwen2.5:14b` (about 9 GB) does not fit either way and would spill into RAM. With `AGENTFORGE_WHISPER_IDLE_MIN` the 2 GB come back when you are not talking.
 - Ollama was not running during this measurement; run `scripts/vram_budget.py` again with it loaded to confirm its real size.
+
+### T8 started: reliability (code done, tested in node and Python; not yet exercised with a real unplugged mic)
+- **No lost speech on a hiccup:** a whisper request that times out (45 s), fails the network or returns 5xx is retried twice (0.4 s, 0.8 s); the screen shows "Speech model is slow - trying again". A 4xx refusal is not retried. If all tries fail the person is told once per three failures, with the reason (timeout / server error / unreachable), instead of the sentence silently vanishing.
+- **Mic unplugged or taken by another app:** the audio track's `ended` event is caught; live mode says so, stops, and restarts by itself when the browser reports a device change.
+- **Metrics:** `GET /api/voice/metrics` returns turns, errors, heard vs nothing-heard, whisper median/p95/max ms, device and model, last errors (last 200 turns since start).
+- Not done yet from T8: queueing a clip while the server is busy (whisper already runs one clip at a time behind a lock; the retry covers a busy server), and an automatic test with a real device change (needs a mic to unplug).
