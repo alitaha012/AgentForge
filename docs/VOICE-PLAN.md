@@ -132,3 +132,9 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 - `splitForSpeech` now cuts a long opening sentence (over 140 characters) at a comma, so audio starts after about a clause (about 0.7 s for the same Arabic sentence, by calculation); the rest is made while that plays. No comma near the start, no cut.
 - `tts.synthesize` keeps the last 64 short lines (up to 120 characters) per voice and speed, so repeated narration ("Working…", "Agent X finished") costs nothing the second time.
 - To measure: `voiceTurns[].tts_ms` before/after on a reply that opens with a long sentence.
+
+### T7 started: resource budget (code done, numbers need your laptop)
+- `AGENTFORGE_WHISPER_IDLE_MIN=N` (default 0 = never) drops whisper from memory after N minutes without speech and reloads it on the next clip (turbo loaded in 2.5 s on this laptop). Use it if a local LLM needs the GPU.
+- `scripts/vram_budget.py [--need-mb 9000]` prints VRAM total/used/free, RAM, and whether a model of that size fits next to what is loaded. Measured so far: whisper turbo 2258 MB, small 648 MB, base 159 MB (voice_bench, float16).
+- To fill in the table: start the server, make one voice turn, run the script; then start Ollama with the model you use and run it again. Paste both outputs.
+- Ollama unloads idle models by itself after its keep-alive time (`OLLAMA_KEEP_ALIVE`), so the two can share the GPU if whisper is also set to unload.
