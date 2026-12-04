@@ -58,5 +58,12 @@ class Seg:
 segs = [Seg("hello there", 0.05, -0.2), Seg("made up", 0.9, -1.8), Seg("quiet but sure", 0.9, -0.3)]
 chk("only segments that are both silent and unsure are dropped",
     service._join(segs) == "hello there quiet but sure")
+chk("a plain model name is passed through", service.model_source("small") == "small")
+import tempfile, pathlib
+from backend import config as _cfg
+d = pathlib.Path(tempfile.mkdtemp()); (d / "models").mkdir()
+old_root = _cfg.PROJECT_ROOT; _cfg.PROJECT_ROOT = d
+chk("a downloaded model folder resolves inside the project", service.model_source("models") == str(d / "models"))
+_cfg.PROJECT_ROOT = old_root
 print(f"{ok} passed, {bad} failed")
 sys.exit(1 if bad else 0)

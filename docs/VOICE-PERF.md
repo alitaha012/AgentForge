@@ -74,7 +74,20 @@ Averages over the clips of each kind; WER/CER as fractions (0 = perfect).
 - `small` is better everywhere, still not good enough for Arabic and mixed speech.
 - Product words are the common failure ("Dify" → "Divine", "agent" and "formatter" in Arabic sentences): a vocabulary hint (`AGENTFORGE_WHISPER_HOTWORDS`) will be tested.
 - The pause clip: `base` heard "send it to the server" for "Sara"; `small` got it right.
-- `large-v3-turbo` and `large-v3` have not run yet (the output stopped after `small` twice).
+- `large-v3-turbo` result below.
+
+### large-v3-turbo (local folder, GPU float16, 2258 MB VRAM, loads in 2.5 s)
+| Kind | WER | CER | s/clip |
+|---|---|---|---|
+| English (6) | 0.12 | 0.05 | 0.48 |
+| Arabic (5) | 0.27 | 0.06 | 0.55 |
+| Mixed AR+EN (4) | 0.60 | 0.48 | 0.82 |
+| Noisy (2) | 0.16 | 0.08 | 0.52 |
+| Pause clip | 0.00 | 0.00 | 0.47 |
+| Long (16 s) | 0.22 | 0.07 | 0.61 |
+
+Against `small` (English 0.17, Arabic 0.45 / 0.16, mixed 0.79) and `base` (0.24, 0.75 / 0.26, 0.94): turbo is the best of the three on every kind and still runs in about half a second. Chosen as the default (`AGENTFORGE_WHISPER_MODEL=models/whisper/large-v3-turbo`).
+Mixed speech is the weak spot: whisper writes English words in Arabic letters ("ريسرش ايجنت") which scores as errors against the Latin reference but is readable by the model downstream, and `mx03` lost its English half. Still to test: word hints, and `large-v3` (3 GB, the download ran at 0.2–0.5 MB/s here).
 
 ## Not measured here
 Whisper speed, WER/CER, GPU/VRAM, end-of-speech → first-audio latency: the VM
