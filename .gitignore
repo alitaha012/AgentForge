@@ -40,3 +40,4 @@ voice_bench*.json
 # downloaded speech models
 models/
 voice_budget*.txt
+turn_*.txt

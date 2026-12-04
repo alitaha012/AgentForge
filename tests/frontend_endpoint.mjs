@@ -13,7 +13,7 @@ function check(what, ok, note = "") {
 const dom = new JSDOM("<!doctype html>", { url: "http://localhost", runScripts: "outside-only" });
 const w = dom.window;
 w.eval(fs.readFileSync(ROOT + "/js/features/listener.js", "utf8")
-       + "\nwindow.createEndpointHold = createEndpointHold;");
+       + "\nwindow.createEndpointHold = createEndpointHold; window.turnWait = turnWait;");
 
 // fake clock: timers fire when we advance time
 let now = 0, timers = [];
@@ -30,11 +30,11 @@ const advance = (ms) => {
 };
 const tick = () => new Promise(r => setImmediate(r));
 
-function make() {
+function make(decide) {
   timers = []; now = 0;
   const log = { sent: [], confirmed: [] };
   const hold = w.createEndpointHold({
-    early_ms: 300, confirm_ms: 700, setTimer, clearTimer,
+    early_ms: 300, confirm_ms: 700, setTimer, clearTimer, now: () => now, decide,
     transcribe: async (audio) => { log.sent.push(audio.length); return { text: "len " + audio.length }; },
     confirm: async (result) => { log.confirmed.push((await result).text); },
   });
@@ -66,5 +66,43 @@ function make() {
   const { hold } = make();
   check("resumed with nothing pending does nothing", hold.resumed() === false);
 }
+{
+  const { hold, log } = make(async () => 400);
+  hold.ended(new w.Float32Array(10));
+  await tick();
+  advance(99); await tick();
+  check("a finished-sounding sentence is confirmed sooner", log.confirmed.length === 0);
+  advance(1); await tick();
+  check("confirmed at the shorter wait", log.confirmed.length === 1);
+}
+{
+  const { hold, log } = make(async () => 1300);
+  hold.ended(new w.Float32Array(10));
+  await tick();
+  advance(450); await tick();
+  check("an unfinished-sounding sentence is not confirmed at 700 ms", log.confirmed.length === 0);
+  advance(550); await tick();
+  check("it is confirmed at the longer wait", log.confirmed.length === 1);
+}
+{
+  const { hold, log } = make(async () => 1300);
+  hold.ended(new w.Float32Array(10)); await tick();
+  advance(600);
+  hold.resumed();
+  advance(2000); await tick();
+  check("speech resuming still cancels a longer wait", log.confirmed.length === 0);
+}
+{
+  const { hold, log } = make(async () => null);
+  hold.ended(new w.Float32Array(10)); await tick();
+  advance(400); await tick();
+  check("no verdict keeps the fixed wait", log.confirmed.length === 1);
+}
+const cfg = { turn_mode: "extend", fast_ms: 400, slow_ms: 1300 };
+check("extend mode lengthens when unsure", w.turnWait({ state: "unsure" }, cfg) === 1300);
+check("extend mode does not shorten", w.turnWait({ state: "done" }, cfg) === null);
+check("full mode shortens when done", w.turnWait({ state: "done" }, { ...cfg, turn_mode: "full" }) === 400);
+check("maybe keeps the fixed wait", w.turnWait({ state: "maybe" }, cfg) === null);
+check("no verdict keeps the fixed wait (turnWait)", w.turnWait({}, cfg) === null && w.turnWait(null, cfg) === null);
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
