@@ -120,3 +120,9 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 - The turn is confirmed at `AGENTFORGE_VOICE_SILENCE_MS` (700 ms). If the person speaks again before that, the early result is dropped and both pieces are joined into one clip.
 - Expected: whisper's time (about 0.5-0.9 s with turbo) overlaps the 400 ms confirm wait, so `stt_ms` should drop by up to 400 ms. Set `AGENTFORGE_VOICE_EARLY_MS=0` to turn it off.
 - To measure: 10 live turns with `AGENTFORGE_VOICE_EARLY_MS=0`, then 10 with the default; compare `console.table(voiceTurns)` medians.
+
+### T3 started: first-message latency (done in code, not yet measured live)
+- `profiles.warm(username)` creates the user's interview, supervisor and worker profiles in a background thread. It runs on sign-in, sign-up and every `/api/auth/me` (page load) and does nothing once they exist.
+- Creation is now serialised per profile, so two simultaneous first messages cannot both run `hermes profile create`.
+- Every Hermes call logs `hermes call role=… profile=… N.Ns`; calls over 20 s log a warning with the model. The next 60 s+ reply will show whether the time is in Hermes (model, tools) or elsewhere (retries: check `/api/health`).
+- Done when: first message after sign-in is within ~2 s of a warm one, and the slow-call log explains any reply over 20 s.
