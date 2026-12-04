@@ -138,3 +138,14 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 - `scripts/vram_budget.py [--need-mb 9000]` prints VRAM total/used/free, RAM, and whether a model of that size fits next to what is loaded. Measured so far: whisper turbo 2258 MB, small 648 MB, base 159 MB (voice_bench, float16).
 - To fill in the table: start the server, make one voice turn, run the script; then start Ollama with the model you use and run it again. Paste both outputs.
 - Ollama unloads idle models by itself after its keep-alive time (`OLLAMA_KEEP_ALIVE`), so the two can share the GPU if whisper is also set to unload.
+
+### T7 measured on the RTX 5060 Laptop (2026-12-04, `tools/measure_budget.bat`)
+| State | VRAM used | VRAM free |
+|---|---|---|
+| Windows + browsers only | 252 MiB | 7899 MiB |
+| whisper large-v3-turbo loaded and used (float16) | 2260 MiB (turbo itself about 2008 MiB) | 5640 MiB |
+| + Piper English and Arabic | 2260 MiB (Piper runs on the CPU, no VRAM) | 5640 MiB |
+
+- whisper turbo load 2.5 s; first Arabic clip 894 ms (includes warm-up); Piper first synth 1.2 s (en) and 1.9 s (ar) including voice load.
+- With whisper loaded 5.6 GB is free: a local model up to about 5 GB (for example a 7-8B model at 4-bit) fits; `qwen2.5:14b` (about 9 GB) does not fit either way and would spill into RAM. With `AGENTFORGE_WHISPER_IDLE_MIN` the 2 GB come back when you are not talking.
+- Ollama was not running during this measurement; run `scripts/vram_budget.py` again with it loaded to confirm its real size.
