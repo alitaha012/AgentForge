@@ -105,3 +105,14 @@ Pick the model from that table (best WER/CER whose RTF stays well under 0.3), th
 2. (Decided against for now) Streaming LLM tokens into speech: the supervisor's reply carries control markers (final answer tag, memory scopes) that are parsed and stripped after the whole reply arrives, and the team's answer can be revised or fail verification. Speaking tokens early would read out markers and unverified text. Speech already starts at the first sentence of the final answer.
 3. Server-side Piper streaming per sentence (first audio before the whole reply is synthesised).
 4. Partial whisper results on long utterances.
+
+## Hotwords (recorded clips, large-v3-turbo, GPU float16)
+
+| set | EN WER | AR WER (CER) | mixed WER (CER) | pause | long |
+|---|---|---|---|---|---|
+| turbo alone | 0.12 | 0.27 (0.06) | 0.60 (0.48) | 0.00 | 0.22 |
+| turbo + hotwords | 0.10 | 0.33 (0.09) | 0.42 (0.21) | 0.12 | 0.28 |
+
+Decision: hotwords help mixed Arabic/English speech and English, but hurt pure Arabic.
+`AGENTFORGE_WHISPER_HOTWORDS` is therefore skipped when the language is fixed to Arabic
+(`service.hotwords_for`). To be re-measured with the same command after this change.

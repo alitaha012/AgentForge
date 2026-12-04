@@ -65,5 +65,10 @@ d = pathlib.Path(tempfile.mkdtemp()); (d / "models").mkdir()
 old_root = _cfg.PROJECT_ROOT; _cfg.PROJECT_ROOT = d
 chk("a downloaded model folder resolves inside the project", service.model_source("models") == str(d / "models"))
 _cfg.PROJECT_ROOT = old_root
+os.environ["AGENTFORGE_WHISPER_HOTWORDS"] = "Dify, MCP"
+chk("the hint is used for auto-detect and English", service.hotwords_for("") == "Dify, MCP" and service.hotwords_for("en") == "Dify, MCP")
+chk("the hint is left out for Arabic", service.hotwords_for("ar") is None and service.hotwords_for("ar-LB") is None)
+os.environ.pop("AGENTFORGE_WHISPER_HOTWORDS")
+chk("no setting, no hint", service.hotwords_for("en") is None)
 print(f"{ok} passed, {bad} failed")
 sys.exit(1 if bad else 0)
