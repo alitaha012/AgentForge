@@ -126,3 +126,9 @@ audio decoded once per request instead of twice when Voice ID is on; per-turn ti
 - Creation is now serialised per profile, so two simultaneous first messages cannot both run `hermes profile create`.
 - Every Hermes call logs `hermes call role=… profile=… N.Ns`; calls over 20 s log a warning with the model. The next 60 s+ reply will show whether the time is in Hermes (model, tools) or elsewhere (retries: check `/api/health`).
 - Done when: first message after sign-in is within ~2 s of a warm one, and the slow-call log explains any reply over 20 s.
+
+### T4 reworked after reading the code: shorter first phrase + phrase cache (done in code, not yet measured live)
+- The browser already speaks sentence by sentence and prefetches the next one, so server-side streaming would add little. The remaining wait is the *first* sentence: up to 240 characters is synthesised before any audio plays (about 1.3 s for Arabic at RTF 0.08, by calculation from the measured RTF).
+- `splitForSpeech` now cuts a long opening sentence (over 140 characters) at a comma, so audio starts after about a clause (about 0.7 s for the same Arabic sentence, by calculation); the rest is made while that plays. No comma near the start, no cut.
+- `tts.synthesize` keeps the last 64 short lines (up to 120 characters) per voice and speed, so repeated narration ("Working…", "Agent X finished") costs nothing the second time.
+- To measure: `voiceTurns[].tts_ms` before/after on a reply that opens with a long sentence.
