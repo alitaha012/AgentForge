@@ -42,3 +42,6 @@ models/
 voice_budget*.txt
 turn_*.txt
 voice_regress_log.txt
+npm_install_log.txt
+full_test_log.txt
+diag_log.txt

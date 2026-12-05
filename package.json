@@ -1,0 +1,7 @@
+{
+  "name": "agentforge-tests",
+  "private": true,
+  "description": "Only used to run the browser tests in tests/frontend_*.mjs",
+  "scripts": { "test": "python tests/run_all.py" },
+  "devDependencies": { "jsdom": "^31.0.1" }
+}

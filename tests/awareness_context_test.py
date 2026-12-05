@@ -1,5 +1,5 @@
 import os, sys
-os.environ.setdefault("AGENTFORGE_DB","/tmp/x24c.db"); os.environ.setdefault("AGENTFORGE_WARM_MODELS","0")
+os.environ.setdefault("AGENTFORGE_DB", os.path.join(__import__("tempfile").gettempdir(), "x24c.db")); os.environ.setdefault("AGENTFORGE_WARM_MODELS","0")
 sys.path.insert(0,".")
 from backend.features.awareness import context as A
 ok=bad=0

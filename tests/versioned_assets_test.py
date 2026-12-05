@@ -1,5 +1,5 @@
 import os, re, sys
-os.environ.setdefault("AGENTFORGE_DB", "/tmp/versioned.db"); os.environ.setdefault("AGENTFORGE_WARM_MODELS", "0")
+os.environ.setdefault("AGENTFORGE_DB", os.path.join(__import__("tempfile").gettempdir(), "versioned.db")); os.environ.setdefault("AGENTFORGE_WARM_MODELS", "0")
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient
 from backend.app import app
