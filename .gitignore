@@ -41,3 +41,4 @@ voice_bench*.json
 models/
 voice_budget*.txt
 turn_*.txt
+voice_regress_log.txt

@@ -116,3 +116,10 @@ Pick the model from that table (best WER/CER whose RTF stays well under 0.3), th
 Decision: hotwords help mixed Arabic/English speech and English, but hurt pure Arabic.
 `AGENTFORGE_WHISPER_HOTWORDS` is therefore skipped when the language is fixed to Arabic
 (`service.hotwords_for`). To be re-measured with the same command after this change.
+
+## Baseline after the hotwords-except-Arabic change (2026-12-05, `scripts/voice_regress.py`)
+
+large-v3-turbo, GPU float16, beam 5, hotwords on (skipped for Arabic), 19 recorded clips:
+WER 0.229, CER 0.089; English 0.096, Arabic 0.274, mixed 0.419, noisy 0.164, pause 0.125, long 0.281; median whisper time 0.283 s per clip.
+This confirms the Arabic exclusion: Arabic is back to 0.27 (0.33 with hotwords applied) and mixed stays at 0.42.
+A second run reproduced WER exactly (0.229) and the median time within 0.004 s.

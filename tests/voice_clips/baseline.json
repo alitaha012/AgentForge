@@ -1,0 +1,115 @@
+{
+ "model": "models/whisper/large-v3-turbo",
+ "device": "cuda/float16",
+ "hotwords": "Dify, AgentForge, MCP, agent, dashboard",
+ "beam": 5,
+ "date": "2026-12-05",
+ "clips": {
+  "ar01.wav": {
+   "wer": 0.0,
+   "cer": 0.0,
+   "infer_s": 0.27
+  },
+  "ar02.wav": {
+   "wer": 0.25,
+   "cer": 0.07,
+   "infer_s": 0.298
+  },
+  "ar03.wav": {
+   "wer": 0.333,
+   "cer": 0.069,
+   "infer_s": 0.317
+  },
+  "ar04.wav": {
+   "wer": 0.286,
+   "cer": 0.051,
+   "infer_s": 0.301
+  },
+  "ar05.wav": {
+   "wer": 0.5,
+   "cer": 0.129,
+   "infer_s": 0.281
+  },
+  "en01.wav": {
+   "wer": 0.0,
+   "cer": 0.0,
+   "infer_s": 0.241
+  },
+  "en02.wav": {
+   "wer": 0.077,
+   "cer": 0.016,
+   "infer_s": 0.272
+  },
+  "en03.wav": {
+   "wer": 0.182,
+   "cer": 0.1,
+   "infer_s": 0.268
+  },
+  "en04.wav": {
+   "wer": 0.1,
+   "cer": 0.019,
+   "infer_s": 0.268
+  },
+  "en05.wav": {
+   "wer": 0.125,
+   "cer": 0.05,
+   "infer_s": 0.267
+  },
+  "en06.wav": {
+   "wer": 0.091,
+   "cer": 0.06,
+   "infer_s": 0.283
+  },
+  "long01.wav": {
+   "wer": 0.281,
+   "cer": 0.08,
+   "infer_s": 0.362
+  },
+  "mx01.wav": {
+   "wer": 0.375,
+   "cer": 0.102,
+   "infer_s": 0.476
+  },
+  "mx02.wav": {
+   "wer": 0.667,
+   "cer": 0.485,
+   "infer_s": 0.485
+  },
+  "mx03.wav": {
+   "wer": 0.3,
+   "cer": 0.102,
+   "infer_s": 0.48
+  },
+  "mx04.wav": {
+   "wer": 0.333,
+   "cer": 0.167,
+   "infer_s": 0.48
+  },
+  "noisy01.wav": {
+   "wer": 0.077,
+   "cer": 0.016,
+   "infer_s": 0.279
+  },
+  "noisy02.wav": {
+   "wer": 0.25,
+   "cer": 0.14,
+   "infer_s": 0.304
+  },
+  "pause01.wav": {
+   "wer": 0.125,
+   "cer": 0.028,
+   "infer_s": 0.25
+  }
+ },
+ "wer": 0.2291,
+ "cer": 0.0886,
+ "wer_by_kind": {
+  "arabic": 0.2738,
+  "english": 0.0958,
+  "long": 0.281,
+  "mixed": 0.4188,
+  "noisy": 0.1635,
+  "pause": 0.125
+ },
+ "median_infer_s": 0.283
+}
