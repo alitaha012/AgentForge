@@ -123,7 +123,7 @@ def user_for_token(token: str) -> Optional[dict]:
     if not row:
         return None
     store.touch_auth_session(token_hash(token))
-    if row["expires"] < time.time():
+    if (row["expires"] or 0) < time.time():
         store.delete_auth_session(row["token_hash"])
         return None
     return store.get_user(row["user_id"])

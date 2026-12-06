@@ -70,5 +70,13 @@ chk("the hint is used for auto-detect and English", service.hotwords_for("") == 
 chk("the hint is left out for Arabic", service.hotwords_for("ar") is None and service.hotwords_for("ar-LB") is None)
 os.environ.pop("AGENTFORGE_WHISPER_HOTWORDS")
 chk("no setting, no hint", service.hotwords_for("en") is None)
+service._MODEL, service._DEVICE, service._LAST_USED = object(), "cuda/float16", 1000.0
+os.environ["AGENTFORGE_WHISPER_IDLE_MIN"] = "0"
+chk("idle unload is off by default", service.unload_if_idle(now=10**9) is False and service._MODEL is not None)
+os.environ["AGENTFORGE_WHISPER_IDLE_MIN"] = "5"
+chk("a recently used model stays loaded", service.unload_if_idle(now=1000.0 + 299) is False)
+chk("an idle model is dropped", service.unload_if_idle(now=1000.0 + 301) is True and service._MODEL is None)
+chk("dropping twice is harmless", service.unload_if_idle(now=10**9) is False)
+os.environ.pop("AGENTFORGE_WHISPER_IDLE_MIN")
 print(f"{ok} passed, {bad} failed")
 sys.exit(1 if bad else 0)

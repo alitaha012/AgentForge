@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import ALLOW_ORIGINS, FRONTEND_DIR
@@ -29,6 +29,8 @@ from .features.system.router import router as system_router
 from .features.teams.agents_router import router as agents_router
 from .features.teams.router import router as teams_router
 from .features.teams.webhook_router import router as webhook_router
+from .features.voice import service as voice_service
+from .features.voice import tts as voice_tts
 from .features.voice.router import router as voice_router
 from .features.voice.id_router import router as voice_id_router
 from .features.vision.router import router as vision_router
@@ -38,8 +40,43 @@ from .security import versioned
 
 INDEX = FRONTEND_DIR / "index.html"
 
+def _logging() -> None:
+    """Show our own log lines (model call timings, slow calls) in the console."""
+    import logging
+    import os
+    log = logging.getLogger("agentforge")
+    if not log.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(levelname)s:  [%(name)s] %(message)s"))
+        log.addHandler(h)
+        log.propagate = False
+    log.setLevel(os.getenv("AGENTFORGE_LOG", "INFO").upper())
+
+    class _QuietStatic(logging.Filter):
+        """Hide '304 Not Modified' for static files: the browser reusing its
+        cached copy is normal, and dozens of them bury the real lines."""
+        def filter(self, record: logging.LogRecord) -> bool:
+            msg = record.getMessage()
+            return not ("/static/" in msg and msg.rstrip().endswith(" 304"))
+
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _QuietStatic) for f in access.filters):
+        access.addFilter(_QuietStatic())
+
+
 def create_app() -> FastAPI:
+    _logging()
     app = FastAPI(title="AgentForge", version="0.3")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def _favicon() -> Response:
+        # No icon file ships; answer "nothing here" instead of a 404 line.
+        return Response(status_code=204)
+
+    @app.on_event("startup")
+    def _warm_voice() -> None:
+        voice_service.warm_in_background()
+        voice_tts.warm_in_background()
 
     @app.on_event("startup")
     def _warm_models() -> None:

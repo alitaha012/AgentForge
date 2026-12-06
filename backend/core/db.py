@@ -218,7 +218,47 @@ def _connect() -> sqlite3.Connection:
 
 LOCK = threading.RLock()
 
-DB = _connect()
+
+class _SafeDB:
+    """One shared connection used from many request threads.
+
+    Python's commit() checks "is a transaction open?" and then sends COMMIT; a
+    second thread committing in between makes the first fail with "cannot
+    commit - no transaction is active" (a 500 on, say, opening a session).
+    Every statement and commit now takes the same re-entrant lock the
+    repositories already use, so each one finishes before the next starts.
+    """
+
+    _LOCKED = ("execute", "executemany", "executescript", "commit", "rollback")
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        object.__setattr__(self, "_c", conn)
+
+    def __getattr__(self, name):
+        attr = getattr(self._c, name)
+        if name in self._LOCKED:
+            def locked(*a, **k):
+                with LOCK:
+                    return attr(*a, **k)
+            return locked
+        return attr
+
+    def __setattr__(self, name, value):
+        setattr(self._c, name, value)
+
+    def __enter__(self):
+        LOCK.acquire()
+        self._c.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            return self._c.__exit__(*exc)
+        finally:
+            LOCK.release()
+
+
+DB = _SafeDB(_connect())
 
 DB.executescript(_SCHEMA)
 for _stmt in _MIGRATIONS:

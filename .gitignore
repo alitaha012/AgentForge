@@ -45,3 +45,7 @@ voice_regress_log.txt
 npm_install_log.txt
 full_test_log.txt
 diag_log.txt
+
+hermes_probe_log.txt
+architect_probe_log.txt
+architect_probe2_log.txt

@@ -15,6 +15,20 @@
     vertical-align:top; color:var(--ink-soft);
   }
   .pill-s { font-size:12px; }
-  .pill-s.running { color:var(--running); }
-  .pill-s.failed  { color:var(--fault); }
-  .pill-s.done    { color:var(--muted); }
+  .pill-s.running     { color:var(--running); }
+  .pill-s.failed      { color:var(--fault); }
+  .pill-s.done        { color:var(--muted); }
+  .pill-s.cancelled   { color:var(--pending); }
+  .pill-s.interrupted { color:var(--quiet); }
+
+  .dash-stop {
+    font-size:12px; padding:3px 9px; border-radius:var(--radius-sm, 5px);
+    border:1px solid var(--rule-strong); background:none; color:var(--muted);
+    cursor:pointer;
+  }
+  .dash-stop:hover:not(:disabled) { color:var(--fault); border-color:var(--fault); }
+  .dash-stop:disabled { color:var(--faint); cursor:default; }
+
+  .dash-trace { margin-top:14px; padding:10px 14px; border:1px solid var(--rule-strong);
+                border-radius:6px; max-height:320px; overflow-y:auto; }
+  .dash-trace[hidden] { display:none; }

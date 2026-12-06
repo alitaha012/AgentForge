@@ -243,12 +243,28 @@ async function toggleRecording() {
   .livebar[data-state="hearing"] { color:var(--accent); }
   .livebar[data-state="speaking"] { color:var(--ink-soft); }
   .livebar[data-state="missed"] { color:var(--fault); }
-  .livebar { display:flex; align-items:center; gap:9px; }
+  .livebar { display:flex; flex-direction:column; gap:3px; }
+  .livebar-row { display:flex; align-items:center; gap:9px; }
+  .livecaption { font-style:italic; opacity:.75; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; }
+  .livecaption:empty { display:none; }
   .livebar .meter { flex:0 0 72px; height:4px; border-radius:2px;
                     background:var(--rule); overflow:hidden; }
   .livebar .meter i { display:block; height:100%; width:0;
                       background:var(--muted); transition:width .06s linear; }
   .livebar .meter[data-over="1"] i { background:var(--accent); }
+  .livebar #speakrate { width:56px; height:4px; accent-color:var(--accent);
+    margin-inline-start:auto; cursor:pointer; }
+  .livebar .ptt { display:flex; align-items:center; gap:4px; font-size:11px;
+    cursor:pointer; user-select:none; white-space:nowrap; }
+  .livebar .ptt input { cursor:pointer; }
+  .wakebar { display:flex; align-items:center; gap:8px; margin:4px 0; }
+  .wakebar .ptt { display:flex; align-items:center; gap:4px; font-size:11px;
+    cursor:pointer; user-select:none; white-space:nowrap; }
+  .wakebar .ptt input { cursor:pointer; }
+  .wakebar #wakephrase { flex:0 1 160px; font-size:11px; padding:2px 6px;
+    border:1px solid var(--rule); border-radius:4px; background:var(--surface);
+    color:var(--ink); }
   .chip .mark { font-size:10px; letter-spacing:.04em; color:var(--accent);
                 border:1px solid var(--accent); border-radius:4px;
                 padding:0 3px; }

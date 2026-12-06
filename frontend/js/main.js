@@ -239,19 +239,69 @@ document.addEventListener("focusin", (e) => {
 $("mic").onclick = toggleRecording;
 $("golive").onclick = liveToggle;
 
+const _speakrate = $("speakrate");
+if (_speakrate) {
+  _speakrate.value = String(prefs().speakRate || 1.0);
+  _speakrate.oninput = () => liveSetRate(_speakrate.value);
+}
 
-micSupported().then(s => {
-  if (!s.available) {
-    $("mic").classList.add("off");
+const _ptt = $("ptt");
+if (_ptt) {
+  _ptt.checked = !!prefs().pushToTalk;
+  _ptt.onchange = () => livePttToggle(_ptt.checked);
+}
 
+const _autolang = $("autolang");
+if (_autolang) {
+  _autolang.checked = prefs().autoLang !== false;
+  _autolang.onchange = () => liveAutoLangToggle(_autolang.checked);
+}
 
-    $("golive").disabled = true;
-    $("golive").title = s.install || "Voice input is not set up";
-    micLabel(s.install || "Voice input is not set up");
-  } else {
-    micLabel(`Record a message (${s.model} model, runs on this machine)`);
-  }
+const _wakeword = $("wakeword");
+const _wakephrase = $("wakephrase");
+if (_wakephrase) _wakephrase.value = String(prefs().wakePhrase || "let start build");
+if (_wakeword) {
+  _wakeword.checked = !!prefs().wakeWord;
+  _wakeword.onchange = () => liveWakeWordToggle(
+    _wakeword.checked, _wakephrase ? _wakephrase.value : undefined);
+  if (_wakeword.checked) standbyStart();
+}
+if (_wakephrase) {
+  _wakephrase.onchange = () => liveWakeWordToggle(
+    _wakeword ? _wakeword.checked : true, _wakephrase.value);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Alt" || e.repeat) return;
+  liveHoldStart();
 });
+document.addEventListener("keyup", (e) => {
+  if (e.key !== "Alt") return;
+  liveHoldEnd();
+});
+window.addEventListener("blur", liveHoldEnd);
+
+
+function voiceControls() {
+  return micSupported().then(s => {
+    if (!s.available && !dictSupported()) {
+      $("mic").classList.add("off");
+      $("golive").disabled = true;
+      $("golive").title = s.install || "Voice input is not set up";
+      micLabel(s.install || "Voice input is not set up");
+    } else if (!s.available) {
+      $("mic").classList.remove("off");
+      $("golive").disabled = false;
+      micLabel(dictLabel());
+    } else {
+      $("mic").classList.remove("off");
+      $("golive").disabled = false;
+      micLabel(dictSupported() ? dictLabel()
+        : `Record a message (${s.model} model, runs on this machine)`);
+    }
+  });
+}
+voiceControls();
 
 
 (function keeper() {
@@ -339,6 +389,7 @@ $("authform").addEventListener("submit", async (e) => {
     $("whoami").textContent = j.username;
     rememberAccount(j.username); renderAccountMenu();
     hideGate();
+    voiceControls();
     await start();
   } catch (err) { $("au-err").textContent = err.message; }
   finally { $("au-go").disabled = false; }

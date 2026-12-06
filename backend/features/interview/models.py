@@ -8,6 +8,7 @@ class ChatIn(BaseModel):
     session_id: str
     message: str
     awareness: Optional[Dict[str, Any]] = None
+    voice: bool = False
 
 class ConfirmIn(BaseModel):
     spec: Optional[Dict[str, Any]] = None

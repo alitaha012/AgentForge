@@ -171,7 +171,13 @@
       </button>
       <button class="primary" id="send" type="submit">Send</button>
     </form>
-    <div class="livebar" id="livebar" hidden><span id="livetext" role="status" aria-live="polite"></span><span class="meter" id="livemeter" aria-hidden="true"><i></i></span></div>
+    <div class="wakebar">
+      <label class="ptt" title="Say the phrase below to start live mode hands-free">
+        <input type="checkbox" id="wakeword">Wake word</label>
+      <input type="text" id="wakephrase" maxlength="40" value="let start build"
+             title="Wake phrase" aria-label="Wake phrase" placeholder="let start build">
+    </div>
+    <div class="livebar" id="livebar" hidden><div class="livebar-row"><span id="livetext" role="status" aria-live="polite"></span><span class="meter" id="livemeter" aria-hidden="true"><i></i></span><input type="range" id="speakrate" min="0.7" max="1.6" step="0.05" value="1" title="Speaking rate" aria-label="Speaking rate"><label class="ptt" title="Hold Alt to talk instead of auto-detecting speech"><input type="checkbox" id="ptt">PTT</label><label class="ptt" title="Keep detecting the spoken language every turn instead of locking to the first one (whisper engine only)"><input type="checkbox" id="autolang">Auto language</label></div><div class="livecaption" id="livecaption" aria-live="polite"></div></div>
   </section>
 
   <div class="divider" id="divider" role="separator" aria-orientation="vertical"
@@ -196,14 +202,14 @@
     <div class="tfilter" id="tfilter" hidden></div>
     <div class="scroll" id="right" aria-live="polite" aria-relevant="additions"
          ><div class="empty">Describe the work on the left. The team takes shape here as the picture gets clearer.</div></div>
+    <div class="scroll teammap" id="teammap" hidden aria-label="Team map"></div>
+    <div class="office" id="office3d" hidden aria-label="3D office"></div>
     <div class="bar" id="buildbar">
       <span class="grow" id="buildnote">Nothing drafted yet.</span>
       <button class="ghost" id="btn-reset">Start over</button>
       <button class="primary" id="btn-create" disabled>Create team</button>
     </div>
     <div class="vgrip" id="files-grip" role="separator" tabindex="0"
-    <div class="scroll teammap" id="teammap" hidden aria-label="Team map"></div>
-    <div class="office" id="office3d" hidden aria-label="3D office"></div>
          aria-orientation="horizontal" style="display:none"
          aria-label="Resize the workspace — drag, or use the arrow keys"
          title="Drag to resize · double-click to reset"></div>
@@ -384,15 +390,15 @@
          placeholder="Key or token (optional, e.g. Bearer abc…)"
          style="width:100%;box-sizing:border-box;margin:0 0 4px">
   <label class="ptt"><input type="checkbox" id="cn-dify"> This is a Dify app (address like http://localhost/v1, key starts with app-)</label>
+  <label class="ptt"><input type="checkbox" id="cn-kb"> This is a Dify knowledge base (address like http://localhost/v1, a knowledge-base key, and its id below)</label>
+  <input id="cn-dataset" type="text" maxlength="64" placeholder="Knowledge base id (only for a Dify knowledge base)"
+         style="width:100%;box-sizing:border-box;margin:0 0 4px">
   <button class="row" id="cn-add" type="button">Connect</button>
   <div class="sep"></div>
   <div class="label">Who can use them in this team</div>
   <div id="cn-grants"></div>
 </div>
 
-  <label class="ptt"><input type="checkbox" id="cn-kb"> This is a Dify knowledge base (address like http://localhost/v1, a knowledge-base key, and its id below)</label>
-  <input id="cn-dataset" type="text" maxlength="64" placeholder="Knowledge base id (only for a Dify knowledge base)"
-         style="width:100%;box-sizing:border-box;margin:0 0 4px">
 <div class="pop" id="knowledge-pop" hidden role="menu" aria-label="Knowledge"
      style="max-height:75vh;overflow:auto;min-width:360px">
   <div class="label">Documents this team's agents can search: handbooks, policies, price lists, web pages.</div>
@@ -535,6 +541,8 @@
 <script src="/static/js/features/awareness.js"></script>
 <script src="/static/js/features/cuespanel.js"></script>
 <script src="/static/js/features/voicegate.js"></script>
+<script src="/static/js/features/listener.js"></script>
+<script src="/static/js/features/dictation.js"></script>
 <script src="/static/js/features/voice.js"></script>
 <script src="/static/js/features/live.js"></script>
 <script src="/static/js/features/workspace.js"></script>
@@ -545,6 +553,9 @@
 <script src="/static/js/features/memory.js"></script>
 <script src="/static/js/features/agents.js"></script>
 <script src="/static/js/features/trace.js"></script>
+<script src="/static/js/features/teammap.js"></script>
+<script src="/static/js/features/office3d.js"></script>
+<script src="/static/js/features/teambot.js"></script>
 <script src="/static/js/features/interview.js"></script>
 <script src="/static/js/features/rating.js"></script>
 <script src="/static/js/features/runs.js"></script>
@@ -553,9 +564,6 @@
 <script src="/static/js/features/dashboard.js"></script>
 <script src="/static/js/core/modes.js"></script>
 <script src="/static/js/features/drawer.js"></script>
-<script src="/static/js/features/teammap.js"></script>
-<script src="/static/js/features/office3d.js"></script>
-<script src="/static/js/features/teambot.js"></script>
 <script src="/static/js/main.js"></script>
 <script src="/static/js/features/studio.js"></script>
 <script src="/static/js/features/feedback.js"></script>

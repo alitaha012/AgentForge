@@ -28,6 +28,28 @@ WORKER_BASE_URL = (os.getenv("HERMES_WORKER_BASE_URL", "").strip()
 CHEAP_BASE_URL = (os.getenv("HERMES_CHEAP_BASE_URL", "").strip()
                   or _LOCAL_ENDPOINTS.get(CHEAP_PROVIDER, ""))
 
+SUPERVISOR_MODEL = os.getenv("HERMES_SUPERVISOR_MODEL", "").strip()
+SUPERVISOR_PROVIDER = os.getenv("HERMES_SUPERVISOR_PROVIDER", "").strip()
+SUPERVISOR_BASE_URL = (os.getenv("HERMES_SUPERVISOR_BASE_URL", "").strip()
+                       or _LOCAL_ENDPOINTS.get(SUPERVISOR_PROVIDER, ""))
+
+
+def _endpoint(kind: str):
+    if kind == "cheap":
+        return CHEAP_PROVIDER, CHEAP_BASE_URL, CHEAP_MODEL
+    if kind == "supervisor":
+        return SUPERVISOR_PROVIDER, SUPERVISOR_BASE_URL, SUPERVISOR_MODEL
+    if kind == "worker":
+        return WORKER_PROVIDER, WORKER_BASE_URL, WORKER_MODEL
+    return "", "", ""
+
+
+def supervisor_split() -> bool:
+    if MODE != "per_user" or not SUPERVISOR_PROVIDER:
+        return False
+    return ((SUPERVISOR_PROVIDER, SUPERVISOR_BASE_URL)
+            != (WORKER_PROVIDER, WORKER_BASE_URL))
+
 
 def cheap_available() -> bool:
     return MODE == "per_user" and bool(CHEAP_MODEL)
@@ -36,16 +58,22 @@ _lock = threading.Lock()
 _known: Optional[Set[str]] = None
 _provisioned: Set[str] = set()
 _failures: Dict[str, str] = {}
+_create_locks: Dict[str, threading.Lock] = {}
+_warming: Set[str] = set()
 
 
 def _bin() -> str:
     return os.getenv("HERMES_CLI_BIN", "hermes")
 
 
-def profile_id(username: str, *, worker: bool = False, cheap: bool = False) -> str:
+def profile_id(username: str, *, worker: bool = False, cheap: bool = False,
+               supervisor: bool = False) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", (username or "").lower()).strip("-")
     digest = hashlib.sha256((username or "").encode("utf-8")).hexdigest()[:6]
-    suffix = ("-wc" if cheap else "-w") if worker else ""
+    if supervisor:
+        suffix = "-s"
+    else:
+        suffix = ("-wc" if cheap else "-w") if worker else ""
     room = 64 - len(PREFIX) - 1 - 1 - len(digest) - len(suffix)
     slug = (slug[:room] or "user").strip("-") or "user"
     pid = f"{PREFIX}-{slug}-{digest}{suffix}"
@@ -104,32 +132,42 @@ _endpoint_done: Set[str] = set()
 
 
 def _ensure_worker_endpoint(pid: Optional[str], worker: bool,
-                            cheap: bool) -> None:
-    if not pid or not worker or cheap or not WORKER_BASE_URL:
+                            cheap: bool, supervisor: bool = False) -> None:
+    if not pid:
+        return
+    kind = "supervisor" if supervisor else "" if cheap else "worker" if worker else ""
+    if not kind:
+        return
+    provider, base_url, model = _endpoint(kind)
+    if not base_url:
         return
     with _lock:
         if pid in _endpoint_done:
             return
         _endpoint_done.add(pid)
-    if not _configure_endpoint(pid, WORKER_PROVIDER, WORKER_BASE_URL,
-                               WORKER_MODEL):
+    if not _configure_endpoint(pid, provider, base_url, model):
         with _lock:
             _endpoint_done.discard(pid)
 
 
-def ensure(username: str, *, worker: bool = False,
-           cheap: bool = False) -> Optional[str]:
-    pid = _ensure(username, worker=worker, cheap=cheap)
-    _ensure_worker_endpoint(pid, worker, cheap)
+def ensure(username: str, *, worker: bool = False, cheap: bool = False,
+           supervisor: bool = False) -> Optional[str]:
+    pid = _ensure(username, worker=worker, cheap=cheap, supervisor=supervisor)
+    _ensure_worker_endpoint(pid, worker, cheap, supervisor)
     return pid
 
 
-def _ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Optional[str]:
+def _ensure(username: str, *, worker: bool = False, cheap: bool = False,
+            supervisor: bool = False) -> Optional[str]:
     if MODE != "per_user" or not username:
         return None
     if cheap and not cheap_available():
         cheap = False
-    pid = profile_id(username, worker=worker, cheap=cheap)
+    if supervisor and not supervisor_split():
+        supervisor = False
+        worker = True
+    pid = profile_id(username, worker=worker, cheap=cheap,
+                     supervisor=supervisor)
 
     with _lock:
         if pid in _provisioned:
@@ -137,6 +175,20 @@ def _ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Opti
         if pid in _failures:
             return None
 
+    with _lock:
+        gate = _create_locks.setdefault(pid, threading.Lock())
+    with gate:
+        return _create(pid, username, worker=worker, cheap=cheap,
+                       supervisor=supervisor)
+
+
+def _create(pid: str, username: str, *, worker: bool, cheap: bool,
+            supervisor: bool) -> Optional[str]:
+    with _lock:
+        if pid in _provisioned:
+            return pid
+        if pid in _failures:
+            return None
     if pid in list_profiles():
         with _lock:
             _provisioned.add(pid)
@@ -144,7 +196,10 @@ def _ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Opti
 
     args = ["profile", "create", pid, "--no-alias",
             "--description",
-            (f"AgentForge cheap-tier workers for '{username}' on "
+            (f"AgentForge supervisor runs for '{username}' on "
+             f"{SUPERVISOR_PROVIDER}/{SUPERVISOR_MODEL}. Delegates, calls no tools."
+             if supervisor else
+             f"AgentForge cheap-tier workers for '{username}' on "
              f"{CHEAP_PROVIDER}/{CHEAP_MODEL}. Mechanical steps only."
              if cheap else
              f"AgentForge worker runs for user '{username}'. Isolated: runs sub-agents, "
@@ -170,8 +225,8 @@ def _ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Opti
             _failures[pid] = err
         return None
 
-    if cheap and not _configure_endpoint(
-            pid, CHEAP_PROVIDER, CHEAP_BASE_URL, CHEAP_MODEL):
+    kind = "supervisor" if supervisor else "cheap" if cheap else ""
+    if kind and not _configure_endpoint(pid, *_endpoint(kind)):
         return None
     with _lock:
         _provisioned.add(pid)
@@ -180,7 +235,49 @@ def _ensure(username: str, *, worker: bool = False, cheap: bool = False) -> Opti
     return pid
 
 
+def warm(username: str) -> bool:
+    """Create this user's profiles in the background so the first message
+    does not pay for `hermes profile create` (about 12 s measured).
+
+    Returns True when a background job was started. Safe to call on every
+    page load: it does nothing once the profiles exist.
+    """
+    if MODE != "per_user" or not username:
+        return False
+    with _lock:
+        if username in _warming:
+            return False
+        _warming.add(username)
+
+    def go() -> None:
+        try:
+            for_role(username, "interview")
+            for_role(username, "supervisor")
+            for_role(username, "worker")
+        except Exception:
+            pass
+        finally:
+            with _lock:
+                _warming.discard(username)
+
+    threading.Thread(target=go, name="warm-profiles", daemon=True).start()
+    return True
+
+
+def is_warm(username: str) -> bool:
+    if MODE != "per_user" or not username:
+        return True
+    with _lock:
+        return profile_id(username) in _provisioned
+
+
 def for_role(username: str, role: str, tier: str = "") -> Optional[str]:
+    if role == "supervisor":
+        if supervisor_split():
+            got = ensure(username, supervisor=True)
+            if got:
+                return got
+        role = "worker"
     if role == "worker" and WORKER_SUBPROFILE:
         if tier == "cheap" and cheap_available():
             got = ensure(username, worker=True, cheap=True)
@@ -203,6 +300,12 @@ def status(username: str = "") -> Dict[str, object]:
         out["worker_profile"] = (profile_id(username, worker=True)
                                  if WORKER_SUBPROFILE else out["profile"])
         out["provisioned"] = out["profile"] in _provisioned
+    out["supervisor_tier"] = (
+        {"enabled": True, "model": SUPERVISOR_MODEL,
+         "provider": SUPERVISOR_PROVIDER, "base_url": SUPERVISOR_BASE_URL,
+         "profile": profile_id(username, supervisor=True) if username else None}
+        if supervisor_split() else
+        {"enabled": False, "shares": "worker profile"})
     out["cheap_tier"] = (
         {"enabled": True, "model": CHEAP_MODEL, "provider": CHEAP_PROVIDER,
          "base_url": CHEAP_BASE_URL,

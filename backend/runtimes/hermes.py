@@ -2,24 +2,27 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import tempfile
 import time
 import shutil
 import subprocess
 import threading
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Protocol
+from typing import Any, Dict, List, Optional, Protocol, Set
 
 from ..config import int_env
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 _THINK_TAG = re.compile(r"<(think|thinking|reasoning)>.*?</\1>", re.S | re.I)
+log = logging.getLogger("agentforge.hermes")
+
 _THINK_OPEN = re.compile(r"<(think|thinking|reasoning)>.*\Z", re.S | re.I)
 _THINK_CLI = re.compile(r"^\s*Thinking\.\.\..*?\.\.\.done thinking\.\s*",
                         re.S | re.I)
-
 
 def strip_reasoning(text: str) -> str:
 
@@ -32,7 +35,6 @@ _BOX = re.compile(r"^[\s─-╿⠀-⣿█░▭●]*$")
 _REPLY_MARKER = re.compile(r"^[\s─-╿]*(?:☤|✦)?\s*(?:Hermes|claude[\w.\-]*)\s*$",
                            re.I)
 
-
 _ENV_KEEP = (
     "PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC", "WINDIR",
     "TEMP", "TMP", "TMPDIR",
@@ -43,7 +45,6 @@ _ENV_KEEP = (
     "PYTHONIOENCODING", "SHELL", "USER", "USERNAME", "LOGNAME",
 )
 
-
 def agent_env() -> Dict[str, str]:
 
     keep = set(_ENV_KEEP)
@@ -53,7 +54,6 @@ def agent_env() -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k.upper() in keep}
     env.setdefault("PYTHONIOENCODING", "utf-8")
     return env
-
 
 def redact_argv(argv: List[str]) -> str:
 
@@ -68,7 +68,6 @@ def redact_argv(argv: List[str]) -> str:
         else:
             out.append(a)
     return " ".join(out)
-
 
 def extract_reply(raw: str) -> str:
 
@@ -99,7 +98,6 @@ def extract_reply(raw: str) -> str:
     out = "\n".join(kept).strip()
     return re.sub(r"^(ASSISTANT|Assistant)\s*:\s*", "", out).strip()
 
-
 def flatten(messages: List[Dict[str, str]]) -> str:
 
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
@@ -115,6 +113,97 @@ def flatten(messages: List[Dict[str, str]]) -> str:
                  "Output only the reply itself, with no role label and no commentary.")
     return "\n\n".join(parts)
 
+class RunCancelled(RuntimeError):
+    """Raised when a model call was killed because the run it belongs to was
+    cancelled, so callers can tell this apart from a real crash or timeout."""
+
+_PROC_LOCK = threading.Lock()
+_RUNNING: Dict[str, Set["subprocess.Popen"]] = {}
+_CANCELLED: Set[str] = set()
+
+def _register(run_id: str, proc: "subprocess.Popen") -> None:
+    with _PROC_LOCK:
+        _RUNNING.setdefault(run_id, set()).add(proc)
+
+def _unregister(run_id: str, proc: "subprocess.Popen") -> None:
+    with _PROC_LOCK:
+        procs = _RUNNING.get(run_id)
+        if procs is not None:
+            procs.discard(proc)
+            if not procs:
+                _RUNNING.pop(run_id, None)
+
+def _was_cancelled(run_id: str) -> bool:
+    with _PROC_LOCK:
+        return run_id in _CANCELLED
+
+_USAGE_LOCK = threading.Lock()
+_USAGE: Dict[str, Dict[str, float]] = {}
+_USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_read_tokens",
+                 "reasoning_tokens", "api_calls")
+
+def _accumulate_usage(run_id: str, usage: Dict[str, Any]) -> None:
+    if not run_id or not usage:
+        return
+    with _USAGE_LOCK:
+        totals = _USAGE.setdefault(run_id, {})
+        for f in _USAGE_FIELDS:
+            v = usage.get(f)
+            if isinstance(v, (int, float)):
+                totals[f] = totals.get(f, 0) + v
+        cost = usage.get("estimated_cost_usd")
+        if isinstance(cost, (int, float)):
+            totals["estimated_cost_usd"] = totals.get("estimated_cost_usd", 0) + cost
+        status = usage.get("cost_status")
+        if status and status != "unknown":
+            totals["cost_status"] = status
+        elif "cost_status" not in totals:
+            totals["cost_status"] = status or ""
+
+def drain_usage(run_id: str) -> Dict[str, float]:
+    """Pop and return the accumulated usage totals for a run (empty dict if
+    none were recorded), resetting the registry entry so a later run reusing
+    the same id -- shouldn't normally happen, but costs nothing to guard --
+    starts clean."""
+    if not run_id:
+        return {}
+    with _USAGE_LOCK:
+        return _USAGE.pop(run_id, {})
+
+def peek_usage(run_id: str) -> Dict[str, float]:
+    """A copy of the usage totals so far for a run, without clearing them."""
+    if not run_id:
+        return {}
+    with _USAGE_LOCK:
+        return dict(_USAGE.get(run_id, {}))
+
+def _read_usage_file(path: str) -> Optional[Dict[str, Any]]:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+def cancel_process(run_id: str) -> bool:
+    """Kill whatever hermes CLI process(es) are in flight for this run right
+    now. Returns whether a live process was actually found and signalled --
+    the cooperative check in the orchestrator is what stops a run between
+    turns; this is what stops it *during* one."""
+    if not run_id:
+        return False
+    with _PROC_LOCK:
+        _CANCELLED.add(run_id)
+        procs = list(_RUNNING.get(run_id, ()))
+    killed = False
+    for proc in procs:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                killed = True
+            except OSError:
+                pass
+    return killed
 
 class Runtime(Protocol):
     name: str
@@ -125,7 +214,6 @@ class Runtime(Protocol):
              max_tokens: int = 1200, **kwargs) -> str: ...
 
     def health(self) -> Dict[str, object]: ...
-
 
 class HermesCliRuntime:
     name = "hermes-cli"
@@ -181,7 +269,7 @@ class HermesCliRuntime:
             argv += ["--provider", use_provider]
         if use_model:
             argv += ["--model", use_model]
-        if role == "interview" and not toolsets:
+        if (role == "interview" or stage == "supervisor") and not toolsets:
             argv += ["--toolsets", self.interview_toolsets]
             if self.interview_lean:
                 argv.append("--ignore-rules")
@@ -202,31 +290,74 @@ class HermesCliRuntime:
              reasoning: str = "", session: str = "", workdir: str = "",
              role: str = "interview", profile: str = "", timeout_s: int = 0,
              model: str = "", provider: str = "", stage: str = "",
-             cwd: str = "") -> str:
+             cwd: str = "", run_id: str = "") -> str:
         argv = self._argv(flatten(messages), toolsets=toolsets, skills=skills,
                           reasoning=reasoning, session=session, workdir=workdir,
                           role=role, profile=profile, model=model,
                           provider=provider, stage=stage)
         limit = timeout_s or self.timeout
+        began = time.time()
+
+        usage_path = ""
+        if any(a in ("-z", "--oneshot") for a in argv):
+            fd, usage_path = tempfile.mkstemp(prefix="hermes_usage_", suffix=".json")
+            os.close(fd)
+            argv = argv + ["--usage-file", usage_path]
+
         try:
-            p = subprocess.run(argv, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace",
-                               timeout=limit,
-                               env=agent_env(),
-                               cwd=(cwd if cwd and os.path.isdir(cwd) else None))
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True,
+                                    encoding="utf-8", errors="replace",
+                                    env=agent_env(),
+                                    cwd=(cwd if cwd and os.path.isdir(cwd) else None))
         except FileNotFoundError:
+            if usage_path:
+                try:
+                    os.remove(usage_path)
+                except OSError:
+                    pass
             raise RuntimeError(f"hermes binary not found: {self.bin}")
-        except subprocess.TimeoutExpired:
+
+        if run_id:
+            _register(run_id, proc)
+        try:
+            try:
+                out, err = proc.communicate(timeout=limit)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, err = proc.communicate()
+                if run_id and _was_cancelled(run_id):
+                    raise RunCancelled(f"{self.bin} call was cancelled")
+                raise RuntimeError(
+                    f"hermes call exceeded {limit}s. If this agent does web research "
+                    f"or many tool calls, raise its timeout_s, or HERMES_CLI_TIMEOUT.")
+        finally:
+            if run_id:
+                _unregister(run_id, proc)
+            if usage_path:
+                usage = _read_usage_file(usage_path)
+                if usage and run_id:
+                    _accumulate_usage(run_id, usage)
+                try:
+                    os.remove(usage_path)
+                except OSError:
+                    pass
+
+        if proc.returncode != 0:
+            if run_id and _was_cancelled(run_id):
+                raise RunCancelled(f"{self.bin} was cancelled")
             raise RuntimeError(
-                f"hermes call exceeded {limit}s. If this agent does web research "
-                f"or many tool calls, raise its timeout_s, or HERMES_CLI_TIMEOUT.")
-        if p.returncode != 0:
-            raise RuntimeError(
-                f"hermes exited {p.returncode}: "
-                f"{(p.stderr or p.stdout).strip()[:500]}"
+                f"hermes exited {proc.returncode}: "
+                f"{(err or out).strip()[:500]}"
                 f"  ·  command: {redact_argv(argv)}"
             )
-        return extract_reply(p.stdout)
+        spent = time.time() - began
+        who = profile or (self.worker_profile if role == "worker" else self.profile)
+        log.info("hermes call role=%s profile=%s %.1fs", role, who or "-", spent)
+        if spent > 20:
+            log.warning("slow hermes call: %.1fs role=%s profile=%s model=%s",
+                        spent, role, who or "-", model or "default")
+        return extract_reply(out)
 
     def _label(self, role: str, stage: str = "") -> str:
         m, pr = self._for_role(role, "", "", stage)
@@ -252,7 +383,6 @@ class HermesCliRuntime:
                     "worker_profile": self.worker_profile or "(same as default)"}
         except Exception as e:
             return {"ok": False, "runtime": "hermes-cli", "error": str(e)}
-
 
 class HermesRuntime:
     name = "hermes"
@@ -299,7 +429,6 @@ class HermesRuntime:
             return {"ok": True, "runtime": "hermes", "base_url": self.base_url, "models": ids}
         except Exception as e:
             return {"ok": False, "runtime": "hermes", "base_url": self.base_url, "error": str(e)}
-
 
 class MockHermes:
     name = "mock"
@@ -398,9 +527,7 @@ class MockHermes:
         return {"ok": True, "runtime": "mock", "base_url": "in-process",
                 "models": ["mock-hermes"]}
 
-
 _BUDGET_LOCK = threading.RLock()
-
 
 class BudgetedRuntime:
 
@@ -435,6 +562,8 @@ class BudgetedRuntime:
         t0 = time.monotonic()
         try:
             out = self.inner.chat(messages, **kw)
+        except RunCancelled:
+            raise
         except Exception as e:
             self.last_error = str(e)[:600]
             self.last_ok = False
@@ -470,7 +599,6 @@ class BudgetedRuntime:
             h["last_error"] = self.last_error
             h["ok"] = False
         return h
-
 
 class HybridRuntime:
     name = "hybrid"
@@ -512,7 +640,6 @@ class HybridRuntime:
         h["stage_models"] = self.stage_models
         h["calls_by_stage"] = self.stage_counts
         return h
-
 
 def build_runtime() -> Runtime:
     transport = os.getenv("HERMES_TRANSPORT",

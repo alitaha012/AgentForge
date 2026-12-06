@@ -39,7 +39,8 @@ def policy(index_path: Path) -> str:
     scripts, _styles = inline_hashes(index_path)
     return "; ".join([
         "default-src 'self'",
-        "script-src 'self' " + " ".join(scripts),
+        "script-src 'self' 'wasm-unsafe-eval' " + " ".join(scripts),
+        "worker-src 'self' blob:",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "media-src 'self' blob:",

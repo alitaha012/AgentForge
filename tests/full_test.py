@@ -1445,7 +1445,7 @@ def test_tts_backend():
     check("english has a default voice", tts.voice_name("en"),
           "en_US-lessac-medium")
     check("arabic has a default voice", tts.voice_name("ar-LB"),
-          "ar_JO-hfc_female-medium")
+          "ar_JO-kareem-medium")
     check("an unconfigured language falls back to english",
           tts.voice_name("fr"), tts.voice_name("en"))
     check("an env override wins", (lambda: (
@@ -1488,7 +1488,7 @@ def test_tts_backend():
 
         tts.synthesize("\u0645\u0631\u062d\u0628\u0627", "ar-LB", 1.0)
         check("an arabic locale loads the arabic voice",
-              loaded[-1], "ar_JO-hfc_female-medium")
+              loaded[-1], "ar_JO-kareem-medium")
 
     try:
         tts.synthesize("   ", "en")
@@ -1513,7 +1513,7 @@ def test_tts_backend():
                     ticks.append(time.time())
                     await asyncio.sleep(0.05)
             t = asyncio.create_task(ticker())
-            out = await asyncio.to_thread(tts.synthesize, "x", "en", 1.0)
+            out = await asyncio.to_thread(tts.synthesize, "an uncached line for the thread check", "en", 1.0)
             await t
             return out, ticks
         out, ticks = asyncio.run(go())
@@ -3147,10 +3147,12 @@ def test_model_routing():
 
         os.environ["HERMES_SUPERVISOR_MODEL"] = "claude-haiku-4-5"
         os.environ["HERMES_SUPERVISOR_PROVIDER"] = "anthropic"
+        _sup = HermesCliRuntime()._argv("x", role="worker", stage="supervisor")
         check("HERMES_SUPERVISOR_MODEL is honoured",
-              HermesCliRuntime()._argv("x", role="worker",
-                                       stage="supervisor")[-2:],
+              _sup[_sup.index("--model"):_sup.index("--model") + 2],
               ["--model", "claude-haiku-4-5"])
+        check("the supervisor runs lean (no tools, no rules)",
+              ("--ignore-rules" in _sup, "--toolsets" in _sup), (True, True))
 
         seen = {}
         r = HermesCliRuntime()
@@ -5157,7 +5159,7 @@ def test_voice_prosody():
     real_available = service.available
     try:
         service.available = lambda: True
-        service.transcribe = lambda path, lang=None: {"text": "hello there", "language": "en", "language_probability": 1.0, "seconds": 6.0}
+        service.transcribe = lambda path, lang=None, pcm=None: {"text": "hello there", "language": "en", "language_probability": 1.0, "seconds": 6.0}
         files = {"clip": ("c.wav", clip, "audio/wav")}
         r = client.post("/api/voice", files=files).json()
         check("without the field, a turn carries no prosody", "prosody" in r, False)
@@ -5166,7 +5168,7 @@ def test_voice_prosody():
         check("and no audio and no text of its own", sorted(r["prosody"]), sorted(["enough", "seconds", "speech_seconds", "pauses", "longest_pause", "syllables", "turns_known", "compared", "cues"]))
         r = client.post("/api/voice", files=files, data={"prosody": "1", "verify": "1"}).json()
         check("an unchecked voice (no voiceprint) still gets it", r["prosody"]["enough"], True)
-        service.transcribe = lambda path, lang=None: {"text": "", "language": "", "language_probability": 0.0, "seconds": 6.0}
+        service.transcribe = lambda path, lang=None, pcm=None: {"text": "", "language": "", "language_probability": 0.0, "seconds": 6.0}
         r = client.post("/api/voice", files=files, data={"prosody": "1"}).json()
         check("a turn with no words gets none", "prosody" in r, False)
         check("signed-out people cannot send audio", anon.post("/api/voice", files=files, data={"prosody": "1"}).status_code, 401)
@@ -5535,7 +5537,7 @@ def test_voice_id():
         from backend.features.voice import service as _vs
         real_tr, real_va = _vs.transcribe, _vs.available
         heard = []
-        def fake_tr(path, language=None):
+        def fake_tr(path, language=None, pcm=None):
             heard.append(path)
             return {"text": "hello builder", "language": "en", "language_probability": 1.0, "seconds": 1.6}
         _vs.transcribe, _vs.available = fake_tr, lambda: True
@@ -5709,10 +5711,10 @@ def test_dify():
             if body.get("response_mode") == "streaming":
                 self._stream(body)
                 return
-            elif self.path == "/v1/completion-messages":
-                self._send(200, {"answer": "completed: " + body["inputs"]["query"]})
             if self.path == "/v1/chat-messages":
                 self._send(200, {"answer": "We open at nine.", "conversation_id": "conv-12345678"})
+            elif self.path == "/v1/completion-messages":
+                self._send(200, {"answer": "completed: " + body["inputs"]["query"]})
             elif self.path == "/v1/workflows/run":
                 if body["inputs"].get("boom"):
                     self._send(200, {"data": {"status": "failed", "error": "node exploded"}})
@@ -5785,9 +5787,9 @@ def test_dify():
         check("a completion app gets the query as an input", "completed: hi" in msvc.call(uid, name, '{"query": "hi"}'), True)
         state["mode"] = "workflow"
         check("a workflow returns its single output", "42" in msvc.call(uid, name, '{"query": "go"}'), True)
+        check("a workflow runs in streaming mode", seen[-1][1]["response_mode"], "streaming")
         check("a workflow with no inputs given sends the query", seen[-1][1]["inputs"], {"query": "go"})
         msvc.call(uid, name, '{"query": "go", "inputs": {"month": "May"}}')
-        check("a workflow runs in streaming mode", seen[-1][1]["response_mode"], "streaming")
         check("named inputs are passed through", seen[-1][1]["inputs"], {"month": "May"})
         check("a failed workflow says why", "node exploded" in msvc.call(uid, name, '{"query": "x", "inputs": {"boom": 1}}'), True)
         state["mode"] = "agent-chat"
@@ -5802,10 +5804,10 @@ def test_dify():
         state["mode"] = "chat"
         out = msvc.call(uid, name, '{"query": "hi"}')
         check("a blocking chat app also gives its conversation id", "[conversation_id: conv-12345678]" in out, True, out)
-        state["info"] = True
-        check("an empty query is refused", "needs a query" in msvc.call(uid, name, "{}"), True)
         state["info"] = False
         check("an older Dify without /info is treated as a chat app", "We open at nine." in msvc.call(uid, name, '{"query": "q"}'), True)
+        state["info"] = True
+        check("an empty query is refused", "needs a query" in msvc.call(uid, name, "{}"), True)
         state["key"] = "Bearer rotated"
         check("a key that stops working says so", "refused the app key" in msvc.call(uid, name, '{"query": "q"}'), True)
         state["key"] = "Bearer app-good"
@@ -5894,7 +5896,6 @@ def test_dify():
         check("an app that never finishes is given up on", ("still working after 1 seconds" in stopped, _time.time() - t0 < 4), (True, True), stopped)
         state["mode"] = "chat"
         client.patch(f"/api/mcp/servers/{sid}", json={"url": base, "header_value": "app-good"})
-
         check("an agent without the grant cannot call it", msvc.call("someone-else", name, '{"query": "q"}').startswith("[mcp__faq__ask is not available"), True)
         check("an ordinary MCP connector still reports its kind", client.post("/api/mcp/servers", json={"name": "plain", "url": base}).json()["kind"], "mcp")
 
@@ -5934,6 +5935,7 @@ def test_dify():
         check("a knowledge base needs its id when edited", client.patch(f"/api/mcp/servers/{v['id']}", json={"url": "http://localhost/v1"}).status_code, 400)
         r = client.patch(f"/api/mcp/servers/{v['id']}", json={"url": base, "dataset_id": DS, "header_value": "app-good"})
         check("editing recomposes the address", (r.status_code, r.json()["url"], r.json()["last_error"]), (200, f"{base}/datasets/{DS}", ""), r.text)
+
         spec = TeamSpec(team_name="ask test", main_agent=MainAgent(goal="do the thing", system_prompt="p" * 40))
         tid = teams_repo.save_team("dify-sess", spec.model_dump(by_alias=True), "local", "", uid)
         ratelimit.clear(f"webhook:{tid}")
@@ -7581,10 +7583,10 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("the CLI shows no Telegram bot yet", "No bot connected" in af("telegram", "status", tname).output, True)
     check("the CLI refuses a junk Telegram token", af("telegram", "connect", tname, "--token", "junk").exit_code != 0, True)
     check("the CLI prints a Dify tool schema", '"ask_team"' in af("dify", "schema", tname).output, True)
-    check("the CLI cannot add a Dify app without a key", af("dify", "app", "faq", "--url", "http://localhost/v1").exit_code != 0, True)
-    check("the CLI says LiveKit is not set up", af("livekit", "token", tname).exit_code != 0, True)
     check("the CLI connects a knowledge base only with its id and key", af("dify", "kb", "docs", "--url", "http://localhost/v1").exit_code != 0, True)
     check("the CLI checks a Dify app only with a key", af("dify", "check", "--url", "http://localhost/v1").exit_code != 0, True)
+    check("the CLI cannot add a Dify app without a key", af("dify", "app", "faq", "--url", "http://localhost/v1").exit_code != 0, True)
+    check("the CLI says LiveKit is not set up", af("livekit", "token", tname).exit_code != 0, True)
     check("the CLI cannot pair without a bot", af("telegram", "pair", tname).exit_code != 0, True)
     res = af("logout")
     check("logout forgets the session",
@@ -7734,8 +7736,6 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("it needs a sign-in", Client(base).call(f"/api/teams/{team_id}/workflow")[1], 401)
     ali.call(f"/api/teams/{team_id}/workflow", method="PUT", body={"workflow": "auto"})
 
-    section("5c8. Telegram builder bot")
-    b0, code = ali.call("/api/builder-bot")
     section("5c10. Review step for learning")
     lr, code = ali.call(f"/api/teams/{team_id}/learning")
     check("a team learns right away by default", (code, lr["mode"], lr["options"]), (200, "auto", ["auto", "review"]))
@@ -7772,11 +7772,11 @@ def run_all(base: str, tmp: Path, args) -> None:
     check("turning on a bot that is not there is refused", ali.call("/api/builder-bot/enable", method="POST")[1], 400)
     check("it needs a sign-in", Client(base).call("/api/builder-bot")[1], 401)
     check("accounts do not share a builder bot", stranger.call("/api/builder-bot")[0]["configured"], False)
-
     cb, code = ali.call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")
     check("asking for a team bot with no builder bot says so", (code, cb["state"]), (200, "no-bot"))
     check("a stranger cannot ask for a bot for this team", stranger.call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")[1], 404)
     check("it needs a sign-in", Client(base).call(f"/api/teams/{team_id}/telegram/create-bot", method="POST")[1], 401)
+
     section("5c2. Audit log and company roles")
     ev = ali.call("/api/audit?limit=200")[0].get("events", [])
     acts = {e["action"] for e in ev}
@@ -7956,9 +7956,9 @@ def run_all(base: str, tmp: Path, args) -> None:
     test_supervisor_carries_a_summary()
     test_delegations_name_files()
     test_team_workflow()
+    test_learning_review()
     test_model_tier_is_choosable()
     test_name_mismatch_is_resolved()
-    test_learning_review()
     test_claims_and_disclaimers()
     test_parallel_and_plan()
     test_provenance()

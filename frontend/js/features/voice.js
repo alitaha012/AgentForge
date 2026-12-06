@@ -4,13 +4,17 @@ let voiceReady = null;
 
 async function micSupported() {
   if (voiceReady !== null) return voiceReady;
+  // Only a real answer is kept. A 401 (signed out) or a network error must
+  // not stick, or voice stays "unavailable" after the person signs in.
   try {
-    const s = await (await api("/api/voice")).json();
-    voiceReady = s;
-  } catch {
-    voiceReady = { available: false, install: "Voice input is unavailable." };
-  }
-  return voiceReady;
+    const res = await api("/api/voice");
+    const s = await res.json();
+    if (res.ok && s && typeof s.available === "boolean") {
+      voiceReady = s;
+      return s;
+    }
+  } catch {}
+  return { available: false, install: "Voice input is unavailable." };
 }
 
 function micLabel(text) {
@@ -23,6 +27,8 @@ async function toggleRecording() {
     recorder.stop();
     return;
   }
+  if (typeof vgLoad === "function" && !VG.loaded) await vgLoad();
+  if (dictSupported()) { dictToggle(); return; }
   const status = await micSupported();
   if (!status.available) {
     bubble("system", status.install || "Voice input is not set up.");
@@ -67,9 +73,13 @@ async function toggleRecording() {
       const body = new FormData();
       body.append("clip", blob, "clip." + (
         recorder.mimeType.includes("mp4") ? "mp4" : "webm"));
+      if (typeof VG !== "undefined" && VG.on) body.append("verify", "1");
       const out = await (await api("/api/voice",
                                    { method: "POST", body })).json();
-      if (!out.text) {
+      const refused = typeof vgRefusal === "function" ? vgRefusal(out) : "";
+      if (refused) {
+        bubble("system", refused);
+      } else if (!out.text) {
         bubble("system", "Nothing was heard in that recording.");
       } else {
 

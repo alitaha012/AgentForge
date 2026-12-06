@@ -41,11 +41,20 @@ async function sendBuild(text) {
   bubble("you", text, "me");
   const ph = bubble("architect", "…");
   stage("thinking", "Thinking that through…", "");
+  // A spoken conversation must not go silent: say so while the model works.
+  const cues = [];
+  if (typeof liveOn !== "undefined" && liveOn) {
+    const ar = String(typeof liveLang !== "undefined" ? liveLang : "").startsWith("ar");
+    cues.push(setTimeout(() => liveSpeak(ar ? "لحظة من فضلك." : "One moment."), 6000));
+    cues.push(setTimeout(() => liveSpeak(ar
+      ? "ما زلت أعمل على ذلك. تصميم الفريق قد يستغرق دقيقة."
+      : "Still working on it. Designing the team can take about a minute."), 25000));
+  }
   try {
     await ensureSession();
     let r;
     try {
-      r = await jpost("/api/chat", { session_id: sessionId, message: text });
+      r = await jpost("/api/chat", { session_id: sessionId, message: text, voice: !!liveOn });
     } catch (e) {
 
 
@@ -54,7 +63,7 @@ async function sendBuild(text) {
       await ensureSession();
       bubble("system", "The server had lost this conversation, so I started a "
                      + "fresh one. You may need to repeat the last thing you said.");
-      r = await jpost("/api/chat", { session_id: sessionId, message: text });
+      r = await jpost("/api/chat", { session_id: sessionId, message: text, voice: !!liveOn });
     }
     ph.textContent = r.reply || "(no reply)";
     liveSpeak(r.reply || "");
@@ -80,6 +89,8 @@ async function sendBuild(text) {
   } catch (e) {
     ph.textContent = e.message;
     stage("idle", "That didn't go through.", "The reason is in the message on the left.");
+  } finally {
+    cues.forEach(clearTimeout);
   }
 }
 

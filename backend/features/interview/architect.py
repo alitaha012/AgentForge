@@ -15,7 +15,8 @@ from ..teams.schema import TeamSpec, ValidationIssue, validate_spec
 _log = logging.getLogger("agentforge.interview")
 
 ASK_REASONING = os.getenv("HERMES_INTERVIEW_REASONING", "low").strip()
-DESIGN_REASONING = os.getenv("HERMES_DESIGN_REASONING", "high").strip()
+DESIGN_REASONING = os.getenv("HERMES_DESIGN_REASONING", "medium").strip()
+VOICE_REASONING = os.getenv("HERMES_VOICE_REASONING", "low").strip()
 
 _SPEC_BLOCK = re.compile(r"<spec>\s*(\{.*?\})\s*</spec>", re.S)
 _PROGRESS_BLOCK = re.compile(r"<progress>\s*(\{.*?\})\s*</progress>", re.S)
@@ -85,6 +86,17 @@ def extract_progress(text: str) -> Optional[dict]:
             pass
     found = _json_around(text, "filled")
     return _shape(found[0]) if found and isinstance(found[0], dict) else None
+
+VOICE_STYLE = (
+    "\n\nTHIS MESSAGE WAS SPOKEN, AND YOUR REPLY WILL BE READ ALOUD\n"
+    "Keep the visible reply to one or two short sentences, at most one "
+    "question, in plain spoken words: no emoji, no markdown, no lists, no "
+    "symbols. Answer in the language of the user's message (Arabic or English). "
+    "Speech-to-text sometimes mishears: if the message is a fragment that makes "
+    "no sense, say you did not catch it and ask them to repeat, in English "
+    "unless it is clearly Arabic. Everything else in these instructions, "
+    "including the progress block, still applies unchanged."
+)
 
 SLOTS = ("outcome", "deliverable", "steps", "sources", "trigger", "limits",
          "success")
@@ -330,7 +342,7 @@ class Architect:
     def turn(self, history: List[Dict[str, str]], user_message: str,
              owner: str = "", files: Optional[List[dict]] = None,
              allowed: Optional[set] = None, force_design: bool = False,
-             context: str = ""
+             context: str = "", voice: bool = False
              ) -> Tuple[str, Optional[TeamSpec], List[ValidationIssue],
                         List[Dict[str, str]], Optional[dict]]:
         history = history + [{"role": "user", "content": user_message}]
@@ -356,6 +368,8 @@ class Architect:
                          "\nDo not give any agent a toolset outside this list. "
                          "If the work seems to need one, say so in words and "
                          "design the team without it.")
+        if voice:
+            sys_text += VOICE_STYLE
         prior = progress_so_far(history)
         still = [s for s in SLOTS if s not in prior]
         if prior:
@@ -392,7 +406,8 @@ class Architect:
             messages, temperature=0.4, max_tokens=2500,
             role="interview",
             stage=("design" if designing else "interview"),
-            reasoning=(DESIGN_REASONING if designing else ASK_REASONING),
+            reasoning=(DESIGN_REASONING if designing else
+                       (VOICE_REASONING if voice else ASK_REASONING)),
             profile=profiles.for_role(owner, "interview") or "" if owner else "",
         )
         history = history + [{"role": "assistant", "content": reply}]

@@ -32,6 +32,15 @@ def _guard(username: str, request: Request) -> None:
                 headers={"Retry-After": str(secs)})
 
 
+def _warm_profiles(username: str) -> None:
+    """Prepare the user's agent profiles while they are still reading the page."""
+    try:
+        from ...runtimes import profiles
+        profiles.warm(username.strip())
+    except Exception:
+        pass
+
+
 @router.post("/signup")
 def signup(body: CredsIn, response: Response, request: Request) -> Dict[str, Any]:
     _guard(body.username, request)
@@ -67,6 +76,7 @@ def login(body: CredsIn, response: Response, request: Request) -> Dict[str, Any]
         raise HTTPException(401, err or "Could not sign in.")
     ratelimit.clear(*_buckets(body.username, request))
     set_session_cookie(response, token)
+    _warm_profiles(body.username)
     _who = repository.find_user(body.username.strip()) or {}
     audit.record({"id": _who.get("id", ""), "username": body.username.strip()},
                  "auth.login", status=200, ip=client_ip(request))
@@ -84,6 +94,8 @@ def logout(response: Response,
 @router.get("/me")
 def me(agentforge_session: Optional[str] = Cookie(default=None)) -> Dict[str, Any]:
     user = service.user_for_token(agentforge_session or "")
+    if user:
+        _warm_profiles(user["username"])
     return {
         "signed_in": bool(user),
         "username": user["username"] if user else None,
